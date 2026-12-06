@@ -1,0 +1,47 @@
+/* Elements, type, focus and the small utilities every page uses (spec 027). */
+
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }       /* a component's display never beats the hidden attribute */
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100dvh;
+    background: var(--paper);
+    color: var(--ink);
+    font: var(--text-md) / var(--leading) var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
+  }
+  a { color: var(--accent-ink); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  h1, h2, h3, h4 { text-wrap: balance; margin: 0; }
+  h1 {
+    font: 600 var(--text-2xl) / var(--leading-tight) var(--font-display);
+    letter-spacing: -0.01em;
+  }
+  h1:focus { outline: none; }
+  h1:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: var(--r-xs); }
+  p { margin: 0; }
+  img { max-width: 100%; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width: 1.05rem; height: 1.05rem; margin: 0; flex: none; }
+  code, .mono { font-family: var(--font-mono); font-size: 0.86em; font-variant-ligatures: none; }
+  ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+
+  /* One focus ring for everything you can reach by keyboard. Outlines follow the element's own
+     radius, so nothing changes shape when it gets focus. */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  @media (pointer: coarse) {
+    input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+}

@@ -1,0 +1,383 @@
+import { useMemo, useState } from "react";
+import { api, useApi } from "../api";
+import { useApp } from "../app-context";
+import { PlacePicker } from "../components/PlacePicker";
+import { Async, Button, Chip, Count, EmptyState, IconButton, MenuButton, PlaceSelect, Pill, Skeleton } from "../components/ui";
+import { ago, findPlace, matchItem } from "../format";
+import { touchedAt, touchedWords } from "../lib/answer";
+import { archivedDone, bulkDone, sightingDone } from "../lib/copy";
+import { useMedia } from "../lib/media";
+import { setParam, useTitle } from "../lib/route";
+import { useGate, undoCommit } from "../lib/undo";
+import type { Category, HotItem, Item } from "../types";
+
+type Sort = "name" | "-name" | "seen" | "-seen";
+type InvFilter = "all" | "hot" | "containers" | "out_of_place" | "low_stock" | "on_loan";
+const SORTS: Sort[] = ["name", "-name", "seen", "-seen"];
+const SORT_LABEL: Record<Sort, string> = { name: "Name, A to Z", "-name": "Name, Z to A", seen: "Last seen or used, newest first", "-seen": "Last seen or used, oldest first" };
+
+function CategoryTree({ nodes, active, onPick }: { nodes: Category[]; active: string; onPick: (id: string) => void }) {
+  return (
+    <ul className="tree">
+      {nodes.map((c) => (
+        <li key={c.id}>
+          <button type="button" className="tree-btn" aria-pressed={active === c.id} onClick={() => onPick(c.id)}>
+            <span>{c.name}</span><Count n={c.item_count} />
+          </button>
+          {c.children.length > 0 && <CategoryTree nodes={c.children} active={active} onPick={onPick} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** On a phone the tree is a row of chips: the top level, then the chosen category's own children. */
+function CategoryChips({ tree, active, onPick }: { tree: Category[]; active: string; onPick: (id: string) => void }) {
+  const path: Category[] = [];
+  const find = (nodes: Category[]): boolean => nodes.some((c) => {
+    path.push(c);
+    if (c.id === active || find(c.children)) return true;
+    path.pop();
+    return false;
+  });
+  if (active) find(tree);
+  const rows = [tree, ...path.filter((c) => c.children.length).map((c) => c.children)];
+  return (
+    <nav className="cat-chips" aria-label="Filter by category">
+      {rows.map((nodes, depth) => (
+        <div key={depth} className="chip-scroll">
+          {depth === 0 && <Chip pressed={active === ""} onClick={() => onPick("")}>All</Chip>}
+          {nodes.filter((c) => c.item_count > 0 || c.id === active || path.includes(c)).map((c) => (
+            <Chip key={c.id} pressed={active === c.id || (depth < rows.length - 1 && path[depth]?.id === c.id)}
+              onClick={() => onPick(active === c.id ? (c.parent ?? "") : c.id)}>
+              {c.name} <span className="muted">{c.item_count}</span>
+            </Chip>
+          ))}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+/** "Last seen" sorts by the newer of the last sighting and the last use or wear (spec 030). */
+const seenAt = (i: Item) => touchedAt(i);
+
+/** "21 d ago · worn yesterday" */
+function SeenWhen({ i, empty }: { i: Item; empty: string }) {
+  if (!i.last_seen && !i.last_touched) return <>{empty}</>;
+  return (
+    <>
+      <span className="nowrap">{i.last_seen ? ago(i.last_seen.at) : "not seen"}</span>
+      {i.last_touched && <> · <span className="touched nowrap">{touchedWords(i.last_touched)}</span></>}
+    </>
+  );
+}
+
+function sortItems(list: Item[], sort: Sort): Item[] {
+  const byName = (a: Item, b: Item) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+  const out = [...list];
+  if (sort === "name") out.sort(byName);
+  else if (sort === "-name") out.sort((a, b) => byName(b, a));
+  else {
+    const dir = sort === "seen" ? -1 : 1;
+    // never seen sorts last either way
+    out.sort((a, b) => {
+      const x = seenAt(a), y = seenAt(b);
+      if (x === null || y === null) return x === y ? byName(a, b) : x === null ? 1 : -1;
+      return x === y ? byName(a, b) : (x - y) * dir;
+    });
+  }
+  return out;
+}
+
+export function ItemsPage({ params }: { params: URLSearchParams }) {
+  useTitle("Items");
+  const { categories, places, changed, fail, openAddItem, openAddMany, openLog } = useApp();
+  const phone = useMedia("(max-width: 559.98px)");          // rows become cards
+  const narrow = useMedia("(max-width: 859.98px)");         // the category tree becomes chips
+  // Every filter is in the address (spec 029), so opening a thing and coming Back finds the same list.
+  const [category, setCategoryState] = useState(params.get("category") ?? "");
+  const [place, setPlaceState] = useState(params.get("location") ?? "");
+  const [text, setTextState] = useState(params.get("q") ?? "");
+  const [sort, setSortState] = useState<Sort>(() => (SORTS.includes(params.get("sort") as Sort) ? params.get("sort") as Sort : "name"));
+  const [archived, setArchivedState] = useState(params.get("archived") === "1");
+  const [invFilter, setInvFilter] = useState<InvFilter>(() => {
+    const f = params.get("filter") as InvFilter | null;
+    return f && ["all", "hot", "containers", "out_of_place", "low_stock", "on_loan"].includes(f) ? f : "all";
+  });
+  const setCategory = (c: string) => { setCategoryState(c); setParam("category", c || null); };
+  const setPlace = (p: string) => { setPlaceState(p); setParam("location", p || null); };
+  const setText = (t: string) => { setTextState(t); setParam("q", t.trim() ? t : null); };
+  const setSort = (s: Sort) => { setSortState(s); setParam("sort", s === "name" ? null : s); };
+  const setArchived = (a: boolean) => { setArchivedState(a); setParam("archived", a ? "1" : null); };
+  const changeInvFilter = (f: InvFilter) => { setInvFilter(f); setParam("filter", f === "all" ? null : f); };
+
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [target, setTarget] = useState("");
+  const query = new URLSearchParams();
+  if (category) query.set("category", category);
+  if (place) query.set("location", place);
+  if (archived) query.set("include_archived", "true");
+  const items = useApi<Item[]>(`/api/items?${query}`, ["items"]);
+  const hot = useApi<HotItem[]>(invFilter === "hot" ? "/api/items/hot?limit=50" : null, ["items", "uses"]);
+  const [moving, setMoving] = useState(false);
+  const gate = useGate();
+
+  const shown = useMemo(() => {
+    const source: Item[] = invFilter === "hot" && hot.data ? hot.data : (items.data ?? []);
+    const byStatus = source.filter((i) => {
+      if (invFilter === "containers") return !!i.is_container;
+      if (invFilter === "out_of_place") return !!i.away_from_home;
+      if (invFilter === "low_stock") {
+        return i.inventory?.quantity != null && i.inventory?.min_quantity != null && i.inventory.quantity <= i.inventory.min_quantity;
+      }
+      if (invFilter === "on_loan") return !!i.loan;
+      return true;
+    }).filter((i) => matchItem(i, text));
+    return invFilter === "hot" ? byStatus : sortItems(byStatus, sort);
+  }, [items.data, hot.data, invFilter, text, sort]);
+  const filtered = !!(category || place || text.trim() || invFilter !== "all");
+
+  const toggle = (id: string) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+
+  async function moveSelected() {
+    if (moving) return;
+    setMoving(true);
+    try {
+      const res = await api.post<{ count: number; commit: string | null }>("/api/sightings/bulk",
+        { items: [...selected], location: target });
+      const names = (items.data ?? []).filter((i) => selected.has(i.id)).map((i) => i.name);
+      changed(bulkDone(names, findPlace(places, target)?.phrase ?? "the new place", res.count),
+        { scopes: ["items"], undo: undoCommit(res.commit, ["items"]) });
+      setSelected(new Set());
+      setTarget("");
+    } catch (e) {
+      fail(e, moveSelected);
+    } finally {
+      setMoving(false);
+    }
+  }
+
+  function restore(i: Item) {
+    void gate.run(`restore:${i.id}`, async () => {
+      try {
+        await api.patch(`/api/items/${encodeURIComponent(i.id)}`, { archived: false });
+        changed(`${i.name} is back.`, {
+          scopes: ["items", "categories"],
+          undo: { run: () => api.del(`/api/items/${encodeURIComponent(i.id)}`), done: archivedDone(i.name), scopes: ["items", "categories"] },
+        });
+      } catch (e) {
+        fail(e, () => restore(i));
+      }
+    });
+  }
+
+  function confirmHere(i: Item) {
+    if (!i.last_seen) return;
+    void gate.run(`confirm:${i.id}`, async () => {
+      try {
+        const r = await api.post<{ commit: string | null }>("/api/sightings", { item: i.id, location: i.last_seen!.location });
+        changed(sightingDone(i.name, i.location?.phrase ?? "there"), { scopes: ["items"], undo: undoCommit(r.commit, ["items"]) });
+      } catch (e) {
+        fail(e, () => confirmHere(i));
+      }
+    });
+  }
+
+  function stepStock(i: Item, delta: number) {
+    void gate.run(`stock:${i.id}`, async () => {
+      try {
+        const r = await api.post<Item & { commit: string | null }>(`/api/items/${encodeURIComponent(i.id)}/stock`, { delta });
+        const q = r.inventory?.quantity ?? 0;
+        const unit = r.inventory?.unit ? ` ${r.inventory.unit}` : "";
+        changed(`${i.name}: stock is now ${q}${unit}`, { scopes: ["items"] });
+      } catch (e) {
+        fail(e, () => stepStock(i, delta));
+      }
+    });
+  }
+
+  const confirmButton = (i: Item) => !i.archived && i.last_seen && !i.loan && (
+    <IconButton icon="check" label={`Confirm ${i.name} is still at ${i.location?.phrase ?? "its place"}`}
+      onClick={() => confirmHere(i)} />
+  );
+  const moveButton = (i: Item) => !i.archived && (
+    <IconButton icon="pin" label={i.last_seen ? `Moved ${i.name}…` : `Log where ${i.name} is…`}
+      onClick={() => openLog(i.id, i.name, "moved")} className="row-move" />
+  );
+  const restoreButton = (i: Item) => i.archived && (
+    <Button size="sm" busy={gate.busy(`restore:${i.id}`)} onClick={() => restore(i)}>Restore</Button>
+  );
+  const itemBadges = (i: Item) => {
+    const qty = i.inventory?.quantity;
+    const min = i.inventory?.min_quantity;
+    const low = qty != null && min != null && qty <= min;
+    return (
+      <>
+        {i.importance === "critical" && <> <Pill tone="crit">critical</Pill></>}
+        {i.is_container && <> <Pill tone="accent">{i.contents_count ?? 0} inside</Pill></>}
+        {i.container_item && <> <Pill>in {i.container_item.name}</Pill></>}
+        {i.away_from_home && <> <Pill tone="warn">out of place</Pill></>}
+        {qty != null && (
+          <span className="stock-inline">
+            <Pill tone={low ? "crit" : "ink"}>qty {qty}{i.inventory?.unit ? ` ${i.inventory.unit}` : ""}</Pill>
+            {!i.archived && (
+              <>
+                <button type="button" className="stock-step" aria-label={`Decrease ${i.name} stock`}
+                  disabled={gate.busy(`stock:${i.id}`) || qty <= 0} onClick={() => stepStock(i, -1)}>−</button>
+                <button type="button" className="stock-step" aria-label={`Increase ${i.name} stock`}
+                  disabled={gate.busy(`stock:${i.id}`)} onClick={() => stepStock(i, 1)}>+</button>
+              </>
+            )}
+          </span>
+        )}
+        {i.archived && <> <Pill tone="warn">archived</Pill></>}
+      </>
+    );
+  };
+  const ariaSort = (col: "name" | "seen") => (sort.replace("-", "") !== col ? "none"
+    : col === "name" ? (sort === "name" ? "ascending" : "descending") : (sort === "seen" ? "descending" : "ascending"));
+  const sortButton = (col: "name" | "seen", label: string) => (
+    <button type="button" className="sort-btn" onClick={() => setSort(col === "name" ? (sort === "name" ? "-name" : "name") : (sort === "seen" ? "-seen" : "seen"))}>
+      {label}<span className="sort-mark" aria-hidden="true">{ariaSort(col) === "ascending" ? "▲" : ariaSort(col) === "descending" ? "▼" : ""}</span>
+    </button>
+  );
+
+  return (
+    <div className="page items-page">
+      <header className="page-head">
+        <h1>Items</h1>
+        <div className="page-actions">
+          <Button icon="list" onClick={() => openAddMany()}>Add many</Button>
+          <Button variant="primary" icon="plus" onClick={() => openAddItem()}>Add item</Button>
+          <MenuButton label="Import and export" actions={[
+            { label: "Import a CSV…", icon: "upload", onSelect: () => openAddMany({ file: true }) },
+            { label: "Export CSV", icon: "download", href: "/api/export/items.csv", download: true, onSelect: () => {} },
+          ]} />
+        </div>
+      </header>
+      <div className="with-sidebar">
+        {narrow ? <CategoryChips tree={categories} active={category} onPick={setCategory} /> : (
+          <aside className="sidebar-filter" aria-label="Filter by category">
+            <button type="button" className="tree-btn" aria-pressed={category === ""} onClick={() => setCategory("")}>
+              <span>All categories</span>
+            </button>
+            <CategoryTree nodes={categories} active={category} onPick={setCategory} />
+          </aside>
+        )}
+        <section aria-label="Your things">
+          <div className="toolbar items-toolbar">
+            <input className="input" type="search" placeholder="Filter by name, brand, tag, place…" value={text}
+              aria-label="Filter items" onChange={(e) => setText(e.target.value)} />
+            <PlaceSelect places={places} value={place} onChange={setPlace} label="Only things last seen at" placeholder="All places" />
+          </div>
+          <div className="chip-scroll inv-filters" role="group" aria-label="Inventory quick filters">
+            {([
+              ["all", "All"],
+              ["hot", "Hot / Frequent"],
+              ["containers", "Containers"],
+              ["out_of_place", "Out of place"],
+              ["low_stock", "Low stock"],
+              ["on_loan", "On loan"],
+            ] as [InvFilter, string][]).map(([id, label]) => (
+              <Chip key={id} pressed={invFilter === id} onClick={() => changeInvFilter(id)}>{label}</Chip>
+            ))}
+          </div>
+          <div className="list-meta">
+            <span className="small muted" aria-live="polite">
+              {items.data ? <><b>{shown.length}</b> of {items.data.length} {items.data.length === 1 ? "thing" : "things"}</> : " "}
+            </span>
+            {phone && (
+              <select className="select small-select" value={sort} aria-label="Sort" onChange={(e) => setSort(e.target.value as Sort)}>
+                {SORTS.map((s) => <option key={s} value={s}>{SORT_LABEL[s]}</option>)}
+              </select>
+            )}
+            <label className="check small">
+              <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Show archived
+            </label>
+          </div>
+          {selected.size > 0 && (
+            <div className="bulkbar" role="region" aria-label="Move the selected things">
+              <span><b>{selected.size}</b> selected. Move to</span>
+              <div className="bulk-place"><PlacePicker id="bulk-target" value={target} onChange={setTarget} label="Move the selected things to" /></div>
+              <Button variant="primary" busy={moving} disabled={!target} onClick={moveSelected}>Move</Button>
+              <Button variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>
+            </div>
+          )}
+          <Async q={items} skeleton={<Skeleton variant="list" count={8} label="Loading your things" />}>{() => (
+            <>
+              {shown.length > 0 && (phone ? (
+                <ul className="item-cards">
+                  {shown.map((i) => (
+                    <li key={i.id} className={[selected.has(i.id) && "sel", i.archived && "archived"].filter(Boolean).join(" ") || undefined}>
+                      <label className="cb"><input type="checkbox" aria-label={`Select ${i.name}`} disabled={i.archived}
+                        checked={selected.has(i.id)} onChange={() => toggle(i.id)} /></label>
+                      <div className="item-card-main">
+                        <span className="item-card-name">
+                          <a href={`#/item/${i.id}`}>{i.name}</a>
+                          {itemBadges(i)}
+                        </span>
+                        <span className="item-card-where">{i.location?.phrase ?? <span className="muted">never placed</span>}</span>
+                        <span className="muted small"><SeenWhen i={i} empty="not seen yet" /></span>
+                      </div>
+                      {confirmButton(i)}{moveButton(i)}{restoreButton(i)}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="table-wrap">
+                  <table className="table items-table">
+                    <thead>
+                      <tr>
+                        <th className="cb"><label><input type="checkbox" aria-label="Select every thing shown"
+                          checked={shown.length > 0 && shown.filter((i) => !i.archived).every((i) => selected.has(i.id))}
+                          onChange={(e) => setSelected(e.target.checked ? new Set(shown.filter((i) => !i.archived).map((i) => i.id)) : new Set())} /></label></th>
+                        <th aria-sort={ariaSort("name")}>{sortButton("name", "Item")}</th>
+                        <th>Category</th><th>Where</th>
+                        <th aria-sort={ariaSort("seen")}>{sortButton("seen", "Last seen")}</th>
+                        <th><span className="sr-only">Actions</span></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shown.map((i) => (
+                        <tr key={i.id} className={[selected.has(i.id) && "sel", i.archived && "archived"].filter(Boolean).join(" ") || undefined}>
+                          <td className="cb"><label><input type="checkbox" aria-label={`Select ${i.name}`} disabled={i.archived}
+                            checked={selected.has(i.id)} onChange={() => toggle(i.id)} /></label></td>
+                          <td>
+                            <a href={`#/item/${i.id}`}>{i.name}</a>
+                            {itemBadges(i)}
+                            <div className="muted small">{[i.brand, i.model].filter(Boolean).join(" · ")}</div>
+                          </td>
+                          <td className="muted">{i.category_path.join(" › ")}</td>
+                          <td>{i.location?.phrase ?? <span className="muted">never placed</span>}</td>
+                          <td className="muted"><SeenWhen i={i} empty="—" /></td>
+                          <td className="row-actions">{confirmButton(i)}{moveButton(i)}{restoreButton(i)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+              {shown.length === 0 && (
+                <EmptyState inline title={filtered ? "Nothing matches these filters." : "No things here yet."}
+                  actions={<>
+                    {text.trim() && <Button size="sm" variant="primary" icon="plus" onClick={() => openAddItem({ name: text.trim() })}>Add “{text.trim()}”</Button>}
+                    {filtered
+                      ? <Button size="sm" variant="ghost" onClick={() => { setText(""); setPlace(""); setCategory(""); changeInvFilter("all"); }}>Clear the filters</Button>
+                      : <>
+                        <Button size="sm" variant="primary" icon="list" onClick={() => openAddMany()}>Add many things at once</Button>
+                        <Button size="sm" icon="plus" onClick={() => openAddItem()}>Add one item</Button>
+                      </>}
+                  </>} />
+              )}
+            </>
+          )}</Async>
+        </section>
+      </div>
+    </div>
+  );
+}

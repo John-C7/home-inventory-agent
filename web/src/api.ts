@@ -1,0 +1,107 @@
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { refreshKey, RefreshCtx, type Scope } from "./lib/refresh";
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string, public body: unknown) {
+    super(message);
+  }
+
+  /** The sentence to show: the API's `detail`, or what went wrong on the way. */
+  get detail(): string {
+    return this.message;
+  }
+}
+
+/** Sent on every request. lastseen refuses writes without it, so a page on another site can't
+ * make changes here (a custom header needs a CORS preflight, which lastseen never grants; SC-040-18). */
+export const APP_HEADER = { "X-Lastseen": "1" } as const;
+
+export const UNREACHABLE = "Can't reach the lastseen API. Is `make api` running?";
+/** Fired on window when a request couldn't reach the API at all, so the health banner checks at once. */
+export const UNREACHABLE_EVENT = "lastseen:unreachable";
+
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, headers: { ...APP_HEADER } };
+  if (body instanceof FormData) {
+    init.body = body;
+  } else if (body !== undefined) {
+    init.body = JSON.stringify(body);
+    (init.headers as Record<string, string>)["Content-Type"] = "application/json";
+  }
+  let res: Response;
+  try {
+    res = await fetch(path, init);
+  } catch {
+    // fetch only rejects when nothing answered: the server is down, or the network is.
+    if (typeof window !== "undefined") window.dispatchEvent(new Event(UNREACHABLE_EVENT));
+    throw new ApiError(0, "api_unreachable", UNREACHABLE, null);
+  }
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  let data: { error?: string; detail?: string } | undefined;
+  try {
+    data = text ? JSON.parse(text) : undefined;
+  } catch {
+    // Not JSON: a proxy page (the dev server's 502 while the API is down) or a crash before the API
+    // could answer. Show its text without the tags, not a parser error.
+    const detail = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    if (!res.ok) throw new ApiError(res.status, "error", detail || res.statusText || `The server answered ${res.status}.`, text);
+    throw new ApiError(res.status, "bad_response", "The server sent something lastseen couldn't read. Try again.", text);
+  }
+  if (!res.ok) {
+    throw new ApiError(res.status, data?.error ?? "error", data?.detail ?? (res.statusText || `The server answered ${res.status}.`), data);
+  }
+  return data as T;
+}
+
+export const api = {
+  get: <T,>(path: string) => request<T>("GET", path),
+  post: <T,>(path: string, body?: unknown) => request<T>("POST", path, body),
+  patch: <T,>(path: string, body: unknown) => request<T>("PATCH", path, body),
+  put: <T,>(path: string, body: unknown) => request<T>("PUT", path, body),
+  del: <T,>(path: string) => request<T>("DELETE", path),
+};
+
+/** The sentence for any thrown value. */
+export function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+export interface ApiState<T> {
+  data: T | undefined;
+  error: ApiError | null;
+  loading: boolean;
+  reload: () => void;
+}
+
+/** Fetch `path`, and again whenever it changes or a write bumps one of `scopes` ("all" for any write;
+ * none: only when the path changes). `path = null` skips the request. Old data stays on screen while
+ * a new request runs, so pages don't flash. */
+export function useApi<T>(path: string | null, scopes?: readonly Scope[] | "all"): ApiState<T> {
+  const counters = useContext(RefreshCtx);
+  const key = scopes ? refreshKey(counters, scopes) : "";
+  const [data, setData] = useState<T | undefined>();
+  const [error, setError] = useState<ApiError | null>(null);
+  const [loading, setLoading] = useState(!!path);
+  const seq = useRef(0);
+
+  const load = useCallback(() => {
+    if (!path) return;
+    const mine = ++seq.current;
+    setLoading(true);
+    api
+      .get<T>(path)
+      .then((d) => {
+        if (mine === seq.current) {
+          setData(d);
+          setError(null);
+        }
+      })
+      .catch((e: unknown) => mine === seq.current
+        && setError(e instanceof ApiError ? e : new ApiError(0, "error", errorText(e), null)))
+      .finally(() => mine === seq.current && setLoading(false));
+  }, [path]);
+
+  useEffect(load, [load, key]);
+  return { data, error, loading, reload: load };
+}

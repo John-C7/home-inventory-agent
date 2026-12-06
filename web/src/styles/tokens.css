@@ -1,0 +1,143 @@
+/* lastseen design tokens (spec 027): "linen and lamp". Warm paper, a deep teal for actions, amber for
+   "last seen". Every colour is defined once with light-dark(); `color-scheme` picks the side, and
+   <html data-theme="light|dark"> pins it (lib/theme.ts). Fills and text get separate tokens: a hue's
+   plain token is for fills and markers (3:1), its -ink twin is for text (4.5:1 on its soft fill, on
+   paper and on surface, in both themes). */
+
+@layer tokens, base, components, pages, utilities;
+
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+
+    /* surfaces and text */
+    --paper: light-dark(#f6f4ef, #121513);
+    --surface: light-dark(#fffdf9, #191d1b);
+    --surface-2: light-dark(#efebe3, #202522);
+    --surface-3: light-dark(#e6e1d7, #0d0f0e);      /* wells; holds ink or ink-2 only */
+    --ink: light-dark(#1e2320, #e9e7e1);
+    --ink-2: light-dark(#565d58, #a8ada6);
+    --ink-3: light-dark(#606762, #8e948d);           /* on paper, surface and surface-2 only */
+    --line: light-dark(#e3ded4, #2b312d);            /* decorative dividers */
+    --line-strong: light-dark(#cfc8bb, #3a423d);
+    --control: light-dark(#8d8578, #6f7871);         /* boundaries of fields and controls: 3:1 */
+
+    /* actions */
+    --accent: light-dark(#0d6661, #5fc4ba);
+    --accent-hover: light-dark(#0a524e, #7fd3ca);
+    --on-accent: light-dark(#ffffff, #062320);
+    --accent-soft: light-dark(#dcede9, #143230);
+    --accent-ink: light-dark(#0a524e, #86d8cf);
+
+    /* the pin: last seen, heat, "check first" */
+    --pin: light-dark(#c47a12, #efa443);
+    --pin-ink: light-dark(#8a4b00, #f3b867);
+    --pin-soft: light-dark(#f8e9d0, #33260f);
+    --on-pin: light-dark(#2a1a03, #241602);
+
+    /* states */
+    --ok: light-dark(#3f7a2a, #9bd36f);
+    --ok-ink: light-dark(#2f5e1e, #b4e08f);
+    --ok-soft: light-dark(#e6f0dc, #1a2a14);
+    --warn: light-dark(#8a5600, #e6b35b);
+    --warn-soft: light-dark(#f7ead2, #2e2410);
+    --crit: light-dark(#b03a1c, #ff9677);
+    --crit-ink: light-dark(#93300f, #ffad95);
+    --crit-soft: light-dark(#f8e2da, #3a1a12);
+    --focus: light-dark(#2b63d9, #8fb4ff);
+
+    /* heat: four steps instead of opacity */
+    --heat-1: light-dark(#f3dfb9, #3a2c14);
+    --heat-2: light-dark(#e9bf72, #7a5420);
+    --heat-3: light-dark(#c47a12, #c98a2e);
+    --heat-4: light-dark(#8a4b00, #f3b867);
+
+    /* diffs */
+    --add: light-dark(#e3f1e6, #14291b);
+    --add-ink: light-dark(#1f5e37, #8ad9a5);
+    --del: light-dark(#f8e2da, #3a1a12);
+    --del-ink: light-dark(#93300f, #ffad95);
+
+    /* toasts sit on ink; their action uses the accent of the other theme */
+    --toast-bg: var(--ink);
+    --toast-ink: var(--surface);
+    --toast-action: light-dark(#7fd3ca, #0d6661);
+
+    /* aliases kept for one iteration (027 → 028) */
+    --bg: var(--paper);
+    --muted: var(--ink-2);
+
+    /* type */
+    --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --font: var(--font-ui);
+    --mono: var(--font-mono);
+    --text-xs: 0.75rem;
+    --text-sm: 0.875rem;
+    --text-md: 1rem;
+    --text-lg: 1.125rem;
+    --text-xl: 1.375rem;
+    --text-2xl: 1.75rem;
+    --text-3xl: clamp(2rem, 1.4rem + 2.5vw, 2.75rem);
+    --leading-tight: 1.2;
+    --leading: 1.5;
+
+    /* space: a 4 px scale */
+    --space-0: 0.125rem;
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-10: 2.5rem;
+
+    /* radius */
+    --r-xs: 4px;
+    --r-sm: 6px;
+    --r-md: 10px;
+    --r-lg: 14px;
+    --r-xl: 20px;
+    --r-pill: 999px;
+    --radius: var(--r-md);
+
+    /* depth */
+    --shadow-ink: light-dark(rgb(40 32 20 / 0.07), rgb(0 0 0 / 0.45));
+    --shadow-1: 0 1px 2px var(--shadow-ink);
+    --shadow-2: 0 1px 2px var(--shadow-ink), 0 6px 18px var(--shadow-ink);
+    --shadow-3: 0 2px 6px var(--shadow-ink), 0 24px 60px var(--shadow-ink);
+    --shadow: var(--shadow-2);
+    --scrim: light-dark(rgb(30 35 32 / 0.38), rgb(0 0 0 / 0.6));
+
+    /* motion: reduced motion sets every duration to 0 (base.css) */
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --dur-1: 120ms;
+    --dur-2: 200ms;
+    --dur-3: 320ms;
+
+    /* stacking */
+    --z-topbar: 10;
+    --z-tabbar: 12;
+    --z-popover: 20;
+    --z-sheet: 30;
+    --z-toast: 40;
+
+    /* controls: 36 px with a mouse, 44 px on a touch screen (below) */
+    --control-h: 36px;
+    --control-h-sm: 30px;
+    --tabbar-h: 3.75rem;
+  }
+
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+
+  @media (pointer: coarse) {
+    :root { --control-h: 44px; --control-h-sm: 44px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root { --dur-1: 0ms; --dur-2: 0ms; --dur-3: 0ms; }
+  }
+}

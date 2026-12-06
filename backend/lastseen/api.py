@@ -1,0 +1,925 @@
+"""HTTP API (FastAPI). Thin: parse → World → JSON. Error bodies: {"error", "detail", ...}."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from fastapi import FastAPI, File, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, StrictBool, StrictInt
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from . import agent_tools
+from . import context as context_module
+from . import seed as seed_module
+from .guard import LocalOnly
+from .photos import MAX_BYTES, PhotoError, blob_path, photo_exists, store_photo
+from .service import DomainError, World
+from .util import now
+from .worldrepo import WorldWriteError
+
+log = logging.getLogger("lastseen")
+Slot = Literal["top", "bottom", "outer", "shoes", "extra", ""]
+Name60 = Annotated[str, Field(min_length=1, max_length=60)]
+
+
+# ── request bodies ──────────────────────────────────────────────────────────
+class CategoryIn(BaseModel):
+    name: str
+    parent: str | None = None
+    icon: str | None = None
+    keywords: list[str] = []
+    stickiness_hours: float | None = Field(default=None, gt=0, le=8760)
+    search_recall: float | None = Field(default=None, ge=0, le=1)
+    slot: Slot | None = None
+    wash_after_wears: StrictInt | None = Field(default=None, ge=0, le=100)
+
+
+class CategoryPatch(BaseModel):
+    """Every field optional; `null` clears a behaviour value so it's inherited again (SC-040-04)."""
+    name: Name60 | None = None
+    parent: str | None = None
+    icon: str | None = Field(default=None, max_length=40)
+    keywords: list[str] | None = Field(default=None, max_length=40)
+    stickiness_hours: float | None = Field(default=None, gt=0, le=8760)
+    search_recall: float | None = Field(default=None, ge=0, le=1)
+    slot: Slot | None = None
+    wash_after_wears: StrictInt | None = Field(default=None, ge=0, le=100)
+
+
+class SuggestIn(BaseModel):
+    name: str
+    brand: str | None = None
+    tags: list[str] = []
+
+
+class LocationIn(BaseModel):
+    name: str
+    kind: str
+    parent: str | None = None
+    phrase: str | None = None
+    search_cost_s: StrictInt | None = Field(default=None, ge=1, le=3600)
+    notes: str | None = None
+
+
+class LocationPatch(BaseModel):
+    name: Name60 | None = None
+    phrase: str | None = Field(default=None, max_length=80)
+    search_cost_s: StrictInt | None = Field(default=None, ge=1, le=3600)
+    notes: str | None = Field(default=None, max_length=200)
+    parent: str | None = Field(default=None, max_length=120)      # move furniture or a spot (spec 031)
+
+
+class ConfirmIn(BaseModel):
+    """"Everything here is still here" (spec 031): every thing last seen in the place, or in `spot`, or `items`."""
+    items: list[str] | None = Field(default=None, max_length=200)
+    spot: str | None = None
+
+
+class PurchaseIn(BaseModel):
+    price: float | None = None
+    currency: str | None = None
+    date: str | None = None
+    serial: str | None = Field(default=None, max_length=100)
+    warranty_until: str | None = Field(default=None, max_length=10)
+    retailer: str | None = Field(default=None, max_length=80)
+
+
+class InventoryIn(BaseModel):
+    quantity: StrictInt | None = Field(default=None, ge=0, le=100_000)
+    min_quantity: StrictInt | None = Field(default=None, ge=0, le=100_000)
+    unit: str | None = Field(default=None, max_length=20)
+    check_every_days: StrictInt | None = Field(default=None, ge=1, le=3650)
+    condition: Literal["new", "good", "fair", "needs_repair"] | None = None
+
+
+class ContainerItemsIn(BaseModel):
+    action: Literal["put", "remove"] = "put"
+    items: list[str] = Field(min_length=1, max_length=100)
+    to: str | None = Field(default=None, max_length=120)
+
+
+class StockIn(BaseModel):
+    delta: StrictInt | None = None
+    quantity: StrictInt | None = Field(default=None, ge=0, le=100_000)
+
+
+class AgentCallIn(BaseModel):
+    tool: str = Field(min_length=1, max_length=60)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    client: str = Field(default="agent", max_length=32)
+
+
+class WardrobeIn(BaseModel):
+    size: str | None = None
+    material: str | None = None
+    seasons: list[str] = []
+    occasions: list[str] = []
+
+
+class ItemIn(BaseModel):
+    name: str
+    brand: str | None = None
+    model: str | None = None
+    category: str | None = None
+    tags: list[str] = []
+    aliases: list[str] = []
+    color: str | None = None
+    notes: str | None = None
+    importance: str | None = None
+    photo: str | None = None
+    purchase: PurchaseIn | None = None
+    wardrobe: WardrobeIn | None = None
+    is_container: StrictBool | None = None
+    container: str | None = Field(default=None, max_length=120)
+    inventory: InventoryIn | None = None
+    location: str | None = None          # where it is now: the item and its first sighting, one commit (029)
+    seen_at: str | None = None
+    home: str | None = Field(default=None, max_length=120)      # where it lives (spec 034)
+
+
+class ItemPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    brand: str | None = Field(default=None, max_length=80)
+    model: str | None = Field(default=None, max_length=80)
+    category: str | None = None
+    tags: list[str] | None = Field(default=None, max_length=30)
+    aliases: list[str] | None = Field(default=None, max_length=30)
+    color: str | None = Field(default=None, max_length=40)
+    notes: str | None = Field(default=None, max_length=1000)
+    importance: Literal["normal", "critical"] | None = None
+    photo: str | None = None
+    purchase: PurchaseIn | None = None
+    wardrobe: WardrobeIn | None = None
+    is_container: StrictBool | None = None
+    container: str | None = Field(default=None, max_length=120)
+    inventory: InventoryIn | None = None
+    archived: bool | None = None
+    pinned: StrictBool | None = None          # spec 030: true pins, false unpins
+    home: str | None = Field(default=None, max_length=120)     # spec 034: where it lives; null clears it
+    owner: str | None = Field(default=None, max_length=120)    # spec 034: whose it is (a person); null = yours
+
+
+class SightingIn(BaseModel):
+    item: str
+    location: str
+    seen_at: str | None = None
+    source: str | None = None
+    confidence: float | None = None
+    note: str | None = None
+    photo: str | None = None
+
+
+class BulkIn(BaseModel):
+    items: list[str] = Field(min_length=1, max_length=200)          # MAX_BULK (SC-040-20)
+    location: str
+    note: str | None = None
+    source: str | None = None
+
+
+class BulkPreviewIn(BaseModel):
+    """Spec 035: a typed or dictated list, or a CSV file's text, and where they all are."""
+    text: str | None = Field(default=None, max_length=20_000)
+    csv: str | None = Field(default=None, max_length=2_000_000)
+    location: str | None = Field(default=None, max_length=120)
+
+
+class BulkRowIn(BaseModel):
+    """One previewed row as the dashboard sends it back; the service checks every field again (spec 035)."""
+    line: StrictInt | None = None
+    name: str = Field(default="", max_length=400)
+    brand: str | None = Field(default=None, max_length=200)
+    model: str | None = Field(default=None, max_length=200)
+    color: str | None = Field(default=None, max_length=100)
+    category: str | None = Field(default=None, max_length=120)
+    category_suggested: bool | None = None
+    location: str | None = Field(default=None, max_length=120)
+    home: str | None = Field(default=None, max_length=120)
+    seen_at: str | None = Field(default=None, max_length=60)
+    tags: list[str] | str | None = None
+    aliases: list[str] | str | None = None
+    price: float | str | None = None
+    currency: str | None = Field(default=None, max_length=20)
+    purchase_date: str | None = Field(default=None, max_length=40)
+    notes: str | None = Field(default=None, max_length=2000)
+    action: Literal["new", "skip", "merge"] = "new"
+    duplicate_of: str | None = Field(default=None, max_length=120)
+
+
+class BulkApplyIn(BaseModel):
+    rows: list[BulkRowIn] = Field(min_length=1, max_length=200)        # bulk.MAX_ROWS
+
+
+class CheckIn(BaseModel):
+    item: str
+    location: str
+    checked_at: str | None = None
+
+
+class PlanIn(BaseModel):
+    places: dict[str, dict | None]
+
+
+class UsesIn(BaseModel):
+    items: list[str]
+    used_at: str | None = None
+    source: str | None = None
+    note: str | None = None
+
+
+class WearIn(BaseModel):
+    items: list[str] = []
+    worn_at: str | None = None
+    note: str | None = None
+
+
+class WashIn(BaseModel):
+    items: list[str]
+    washed_at: str | None = None
+
+
+class OutfitIn(BaseModel):
+    name: str
+    items: list[str]
+    occasion: str | None = None
+    seasons: list[str] = []
+    notes: str | None = None
+
+
+class ListIn(BaseModel):
+    name: str
+    items: list[str] = []
+    target: str | None = None
+    notes: str | None = None
+
+
+class ListPatch(BaseModel):
+    name: Name60 | None = None
+    items: list[str] | None = Field(default=None, max_length=60)
+    target: str | None = None
+    notes: str | None = Field(default=None, max_length=200)
+
+
+class OutfitPatch(BaseModel):
+    name: Name60 | None = None
+    items: list[str] | None = Field(default=None, min_length=1, max_length=12)
+    occasion: str | None = Field(default=None, max_length=80)
+    seasons: list[Literal["spring", "summer", "autumn", "winter"]] | None = None
+    notes: str | None = Field(default=None, max_length=80)
+
+
+class PackIn(BaseModel):
+    """The rows you ticked; packing everything needs `?all=1` (spec 032)."""
+    items: list[str] = Field(default=[], max_length=60)
+
+
+class UnpackIn(BaseModel):
+    """Take things out of the list's place (spec 032): back where they were, or to `to`."""
+    items: list[str] = Field(min_length=1, max_length=60)
+    to: str | None = None
+
+
+class JournalIn(BaseModel):
+    text: str = Field(max_length=400_000)
+    # spec 046: import only these lines (their `ref`s from the preview); all ready lines when left out
+    refs: list[Annotated[str, Field(pattern=r"^[0-9a-f]{12}$")]] | None = Field(default=None, max_length=200)
+
+
+class SetupPlacesIn(BaseModel):
+    # spec 047: rooms, their furniture and spots, and places you go, made in one commit
+    places: list[dict[str, Any]] = Field(max_length=300)
+
+
+class QuickIn(BaseModel):
+    text: str
+    apply: bool = False
+    # {chunk text: item id, or a list of ids for "+ both"}: replaces the fuzzy match for that chunk (029)
+    choices: dict[str, str | Annotated[list[str], Field(min_length=1, max_length=5)]] = Field(default={}, max_length=20)
+
+
+class MoveIn(BaseModel):
+    item: str
+    to: str | None = None
+
+
+class EventIn(BaseModel):
+    title: str
+    kind: str | None = None
+    at: str | None = None
+    place: str | None = None
+    items: list[str] | None = None
+    moves: list[MoveIn] | None = None
+    photo: str | None = None
+    note: str | None = None
+    routine: str | None = None
+    save_routine: bool = False
+
+
+class ReturnIn(BaseModel):
+    at: str | None = None
+    note: str | None = None
+
+
+class RoutineIn(BaseModel):
+    name: str
+    kind: str | None = None
+    place: str | None = None
+    items: list[MoveIn] = []
+    notes: str | None = None
+
+
+class RoutinePatch(BaseModel):
+    name: str | None = None
+    kind: str | None = None
+    place: str | None = None
+    items: list[MoveIn] | None = None
+    notes: str | None = None
+
+
+class RunIn(BaseModel):
+    at: str | None = None
+    note: str | None = None
+    photo: str | None = None
+    skip: list[str] = Field(default=[], max_length=60)
+    add: list[str] = Field(default=[], max_length=60)        # things that come on this run only (spec 032)
+
+
+class StopIn(BaseModel):
+    """One stop of a lost-mode search (spec 033). The session id carries the search's start."""
+    session: str = Field(max_length=40)
+    location: str = Field(max_length=120)
+    result: Literal["not_here", "found"]
+
+
+class EndIn(BaseModel):
+    session: str = Field(max_length=40)
+
+
+class PutBackIn(BaseModel):
+    """Put things back where they live (spec 034). Without `items`, everything out of place."""
+    items: list[str] | None = Field(default=None, min_length=1, max_length=200)
+
+
+class LoanIn(BaseModel):
+    """A loan (spec 034): `person` is a person's id or a name; a new name creates the person in the same commit."""
+    item: str | None = Field(default=None, max_length=120)
+    items: list[str] | None = Field(default=None, min_length=1, max_length=20)
+    person: str = Field(max_length=120)
+    direction: Literal["out", "in"] = "out"
+    due: str | None = Field(default=None, max_length=10)
+    at: str | None = None
+    note: str | None = Field(default=None, max_length=200)
+    location: str | None = Field(default=None, max_length=120)    # borrowed: where it is now
+
+
+class LoanReturnIn(BaseModel):
+    to: str | None = Field(default=None, max_length=120)
+    at: str | None = None
+
+
+def _body(model: BaseModel) -> dict[str, Any]:
+    return model.model_dump(exclude_none=True)
+
+
+def _patch(model: BaseModel) -> dict[str, Any]:
+    """Only the fields the request sent, so `null` still means "clear" and a missing field means
+    "leave it"."""
+    return model.model_dump(exclude_unset=True)
+
+
+def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
+               allowed_hosts: list[str] | None = None) -> FastAPI:
+    """`allowed_hosts`: names to answer besides 127.0.0.1, localhost and [::1] (default:
+    LASTSEEN_ALLOWED_HOSTS). Writes need the `X-Lastseen: 1` header (SC-040-18/19, ADR-0012)."""
+    data_dir = Path(data_dir or os.environ.get("LASTSEEN_DATA")
+                    or Path(__file__).resolve().parents[2] / "data")
+    world = World(data_dir)
+    app = FastAPI(title="lastseen", version="0.1.0",
+                  description="Where did I last see it? A git-versioned memory of your things.")
+    app.state.world = world
+    app.add_middleware(LocalOnly, allowed_hosts=allowed_hosts)
+
+    @app.exception_handler(DomainError)
+    async def _domain(_: Request, exc: DomainError):
+        return JSONResponse({"error": exc.code, "detail": exc.detail, **exc.extra}, exc.status)
+
+    @app.exception_handler(WorldWriteError)
+    async def _world(_: Request, exc: WorldWriteError):
+        return JSONResponse({"error": "world_write_failed",
+                             "detail": "The change couldn't be saved to the world repo. Nothing was changed.",
+                             "git": str(exc)}, 503)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation(_: Request, exc: RequestValidationError):
+        fields = [{"field": ".".join(str(p) for p in e["loc"][1:]), "message": e["msg"]} for e in exc.errors()]
+        named = ", ".join(dict.fromkeys(f["field"] for f in fields if f["field"]))
+        detail = f"Check {named}: {fields[0]['message'].lower()}." if named and len(fields) == 1 else \
+            f"Check {named}." if named else "Some fields are invalid."
+        return JSONResponse({"error": "validation_error", "detail": detail, "fields": fields}, 422)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http(request: Request, exc: StarletteHTTPException):
+        """Unknown routes and wrong methods answer in the same shape as everything else (SC-040-07)."""
+        code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
+        detail = {404: f"There's nothing at {request.url.path}.",
+                  405: f"{request.url.path} doesn't accept {request.method}."}.get(exc.status_code, str(exc.detail))
+        return JSONResponse({"error": code, "detail": detail}, exc.status_code, headers=getattr(exc, "headers", None))
+
+    @app.exception_handler(Exception)
+    async def _crash(request: Request, exc: Exception):
+        log.error("lastseen: %s %s failed", request.method, request.url.path, exc_info=exc)
+        return JSONResponse({"error": "internal", "detail": "Something went wrong; nothing was changed."}, 500)
+
+    # ── meta ────────────────────────────────────────────────────────────────
+    @app.get("/api/health")
+    def health():
+        return {"ok": True, "head": world.repo.head(), "data_dir": str(data_dir)}
+
+    @app.get("/api/summary")
+    def summary():
+        return world.summary() | {"sample": world.is_sample()}
+
+    @app.get("/api/storage/stats")
+    def storage_stats():
+        return world.storage_stats()
+
+    @app.post("/api/storage/compact")
+    def compact_storage():
+        return world.compact_storage()
+
+    @app.get("/api/organise")
+    def organise():
+        return world.organise()
+
+    @app.get("/api/reminders")
+    def reminders():
+        return world.reminders()
+
+    # ── categories ──────────────────────────────────────────────────────────
+    @app.get("/api/categories")
+    def categories():
+        return world.category_tree()
+
+    @app.post("/api/categories", status_code=201)
+    def create_category(body: CategoryIn):
+        return world.create_category(_body(body))
+
+    @app.patch("/api/categories/{cid}")
+    def update_category(cid: str, body: CategoryPatch):
+        return world.update_category(cid, _patch(body))
+
+    @app.delete("/api/categories/{cid}", status_code=204)
+    def delete_category(cid: str):
+        world.delete_category(cid)
+        return Response(status_code=204)
+
+    @app.post("/api/categories/suggest")
+    def suggest(body: SuggestIn):
+        return world.suggest_category(body.name, body.brand or "", body.tags)
+
+    # ── locations ───────────────────────────────────────────────────────────
+    @app.get("/api/locations")
+    def locations():
+        return world.location_tree()
+
+    @app.get("/api/locations/recent")
+    def recent_locations(limit: int = 6):
+        return world.recent_locations(max(1, min(limit, 20)))
+
+    @app.post("/api/locations", status_code=201)
+    def create_location(body: LocationIn):
+        return world.create_location(_body(body))
+
+    @app.patch("/api/locations/{lid}")
+    def update_location(lid: str, body: LocationPatch):
+        return world.update_location(lid, _patch(body))
+
+    @app.delete("/api/locations/{lid}", status_code=204)
+    def delete_location(lid: str):
+        world.delete_location(lid)
+        return Response(status_code=204)
+
+    # ── items ───────────────────────────────────────────────────────────────
+    @app.get("/api/items")
+    def items(category: str | None = None, location: str | None = None,
+              stale_days: int | None = None, include_archived: bool = False):
+        return world.list_items(category, location, stale_days, include_archived)
+
+    @app.get("/api/items/hot")
+    def hot_items(limit: int = 12):
+        return world.hot_items(limit)
+
+    @app.post("/api/items", status_code=201)
+    def create_item(body: ItemIn):
+        return world.create_item(_body(body))
+
+    @app.post("/api/items/bulk/preview")
+    def bulk_preview(body: BulkPreviewIn):
+        return world.bulk_preview(_body(body))
+
+    @app.post("/api/items/bulk/apply", status_code=201)
+    def bulk_apply(body: BulkApplyIn):
+        return world.bulk_apply({"rows": [r.model_dump() for r in body.rows]})
+
+    @app.get("/api/export/items.csv")
+    def export_items_csv():
+        # A byte-order mark, so Excel reads "›" and accents as UTF-8 (other spreadsheets ignore it).
+        stamp = now().strftime("%Y%m%d")
+        return Response("\ufeff" + world.export_csv(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="lastseen-items-{stamp}.csv"',
+                                 "Cache-Control": "no-store"})
+
+    # ── the assistant pack (spec 046) ───────────────────────────────────────
+    @app.get("/api/patterns")
+    def get_patterns(days: int = 90):
+        return world.patterns_view(days)
+
+    @app.get("/api/context")
+    def get_context(format: Literal["json", "md"] = "json", days: int = 90,
+                    people: Literal["names", "initials", "hide"] = "names", notes: bool = True, download: bool = False):
+        pack = world.context_pack(days=days, people=people, notes=notes)
+        stamp = now().strftime("%Y%m%d")
+        headers = {"Cache-Control": "no-store"}
+        if format == "md":
+            if download:
+                headers["Content-Disposition"] = 'attachment; filename="LASTSEEN.md"'
+            return Response(context_module.render_markdown(pack), media_type="text/markdown; charset=utf-8",
+                            headers=headers)
+        if download:
+            headers["Content-Disposition"] = f'attachment; filename="lastseen-context-{stamp}.json"'
+        return JSONResponse(pack, headers=headers)
+
+    @app.get("/api/context/setup")
+    def context_setup():
+        return {"project_prompt": context_module.PROJECT_PROMPT, "instructions": context_module.INSTRUCTIONS,
+                "format": context_module.FORMAT, "version": context_module.VERSION}
+
+    @app.post("/api/context/journal/preview")
+    def journal_preview(body: JournalIn):
+        return world.journal_preview(body.text)
+
+    @app.post("/api/context/journal/apply", status_code=201)
+    def journal_apply(body: JournalIn):
+        return world.journal_apply(body.text, body.refs)
+
+    # ── Get started (spec 047) ──────────────────────────────────────────────
+    @app.post("/api/setup/places", status_code=201)
+    def setup_places(body: SetupPlacesIn):
+        return world.create_places(body.places)
+
+    @app.post("/api/setup/leave-sample", status_code=201)
+    def leave_sample():
+        return world.leave_sample()
+
+    @app.get("/api/items/{iid}")
+    def item(iid: str):
+        return world.item_detail(iid)
+
+    @app.patch("/api/items/{iid}")
+    def update_item(iid: str, body: ItemPatch):
+        return world.update_item(iid, _patch(body))
+
+    @app.delete("/api/items/{iid}")
+    def archive_item(iid: str):
+        return world.archive_item(iid)
+
+    @app.post("/api/items/{iid}/stock")
+    def adjust_stock(iid: str, body: StockIn):
+        return world.adjust_stock(iid, _body(body))
+
+    @app.post("/api/containers/{cid}/items")
+    def container_items(cid: str, body: ContainerItemsIn):
+        return world.container_items(cid, _body(body))
+
+    @app.get("/api/items/{iid}/sightings")
+    def item_sightings(iid: str):
+        return world.sightings(iid)
+
+    @app.get("/api/items/{iid}/versions")
+    def item_versions(iid: str):
+        return world.versions(iid)
+
+    # ── sightings, checks, history ──────────────────────────────────────────
+    @app.post("/api/sightings", status_code=201)
+    def sighting(body: SightingIn):
+        return world.record_sighting(_body(body))
+
+    @app.post("/api/sightings/bulk", status_code=201)
+    def bulk(body: BulkIn):
+        return world.record_bulk(_body(body))
+
+    @app.post("/api/checks", status_code=201)
+    def check(body: CheckIn):
+        return world.record_check(_body(body))
+
+    @app.get("/api/versions/{commit}/diff")
+    def diff(commit: str, path: str):
+        return world.diff(commit, path)
+
+    @app.get("/api/commits")
+    def commits(kind: str | None = None, item: str | None = None, place: str | None = None,
+                event: str | None = None, q: str | None = None, day: str | None = None,
+                before: int | None = None, limit: int = 50, weekday: str | None = None,
+                routine: str | None = None, via: str | None = None):
+        return world.commits(kind, item, place, event, q, day, before, limit, weekday, routine, via)
+
+    @app.get("/api/commits/log.jsonl")
+    def commit_log():
+        """Spec 049: the whole history as JSON lines, oldest first, for pattern mining."""
+        stamp = now().strftime("%Y%m%d")
+        body = "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in world.commit_log())
+        return Response(body, media_type="application/x-ndjson; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="lastseen-log-{stamp}.jsonl"',
+                                 "Cache-Control": "no-store"})
+
+    @app.get("/api/commits/activity")
+    def commit_activity(days: int = 30):
+        return world.activity(days)
+
+    @app.get("/api/commits/{sha}")
+    def commit_detail(sha: str):
+        return world.commit_detail(sha)
+
+    @app.post("/api/commits/{sha}/undo", status_code=201)
+    def undo_commit(sha: str):
+        return world.undo_commit(sha)
+
+    @app.get("/api/commits/{sha}/world")
+    def world_at(sha: str):
+        return world.world_at(sha)
+
+    # ── events and routines (spec 021) ──────────────────────────────────────
+    @app.get("/api/events")
+    def events(limit: int = 50):
+        return world.events(limit)
+
+    @app.post("/api/events", status_code=201)
+    def create_event(body: EventIn):
+        data = body.model_dump(exclude_none=True)
+        save = data.pop("save_routine", False)
+        return world.create_event(data, save_routine=save)       # one commit, routine included (SC-040-10)
+
+    @app.post("/api/events/photo", status_code=201)
+    async def event_photo(file: UploadFile = File(...)):
+        data = await file.read(MAX_BYTES + 1)
+        return world.event_photo(data)
+
+    @app.get("/api/events/suggest")
+    def event_suggest(at: str | None = None):
+        return world.event_suggestions(at)
+
+    @app.get("/api/events/open")
+    def open_events():
+        return world.open_events()
+
+    @app.get("/api/events/{eid}")
+    def event_detail(eid: str):
+        return world.event_detail(eid)
+
+    @app.post("/api/events/{eid}/return", status_code=201)
+    def return_event(eid: str, body: ReturnIn | None = None):
+        return world.return_event(eid, body.model_dump(exclude_none=True) if body else {})
+
+    @app.get("/api/routines")
+    def routines():
+        return world.all_routines()
+
+    @app.post("/api/routines", status_code=201)
+    def create_routine(body: RoutineIn):
+        return world.create_routine(body.model_dump(exclude_none=True))
+
+    @app.patch("/api/routines/{rid}")
+    def update_routine(rid: str, body: RoutinePatch):
+        return world.update_routine(rid, body.model_dump(exclude_none=True))
+
+    @app.delete("/api/routines/{rid}", status_code=204)
+    def delete_routine(rid: str):
+        world.delete_routine(rid)
+        return Response(status_code=204)
+
+    @app.post("/api/routines/{rid}/run", status_code=201)
+    def run_routine(rid: str, response: Response, body: RunIn | None = None, dry: bool = False):
+        """`?dry=1`: what the run would move and what you'd probably miss; nothing is written (spec 032)."""
+        data = body.model_dump(exclude_none=True) if body else {}
+        if dry:
+            response.status_code = 200
+        return world.run_routine(rid, data, dry=dry)
+
+    @app.get("/api/history")
+    def history(limit: int = 50):
+        return world.history(limit)
+
+    # ── lost mode (spec 033) ────────────────────────────────────────────────
+    @app.get("/api/lost/{iid}")
+    def lost(iid: str, session: str | None = None):
+        return world.lost_view(iid, session)
+
+    @app.post("/api/lost/{iid}/stop", status_code=201)
+    def lost_stop(iid: str, body: StopIn):
+        return world.lost_stop(iid, _body(body))
+
+    @app.post("/api/lost/{iid}/end", status_code=201)
+    def lost_end(iid: str, body: EndIn, response: Response):
+        out = world.lost_end(iid, _body(body))
+        if not out["commit"]:
+            response.status_code = 200                  # nothing to keep: no stops yet
+        return out
+
+    # ── homes and loans (spec 034) ──────────────────────────────────────────
+    @app.post("/api/put-back", status_code=201)
+    def put_back(body: PutBackIn | None = None):
+        return world.put_back(_body(body) if body else {})
+
+    @app.get("/api/loans")
+    def loans(open: bool = False):       # noqa: A002 — the query flag's name
+        return world.loan_views(open_only=open)
+
+    @app.post("/api/loans", status_code=201)
+    def lend(body: LoanIn):
+        return world.lend(_body(body))
+
+    @app.post("/api/loans/{loan_id}/return", status_code=201)
+    def return_loan(loan_id: str, body: LoanReturnIn | None = None):
+        return world.return_loan(loan_id, _body(body) if body else {})
+
+    # ── search ──────────────────────────────────────────────────────────────
+    @app.get("/api/search")
+    def do_search(q: str = "", limit: int = 8):
+        return world.search(q, max(1, min(limit, 50)))
+
+    # ── floor plan (spec 014) ───────────────────────────────────────────────
+    @app.get("/api/plan")
+    def get_plan(item: str | None = None):
+        return world.plan(item)
+
+    @app.put("/api/plan")
+    def put_plan(body: PlanIn):
+        return world.save_plan(body.places)
+
+    # ── usage (spec 016) ────────────────────────────────────────────────────
+    @app.post("/api/uses", status_code=201)
+    def uses(body: UsesIn):
+        return world.record_uses(_body(body))
+
+    @app.delete("/api/uses/{uid}")
+    def undo_use(uid: str):
+        return world.retract_use(uid)
+
+    @app.get("/api/today")
+    def today(date: str | None = None):
+        return world.today(date)
+
+    @app.get("/api/usage")
+    def usage(period: str = "week", date: str | None = None, category: str | None = None):
+        return world.usage(period, date, category)
+
+    @app.get("/api/items/{iid}/usage")
+    def item_usage(iid: str, days: int = 91):
+        return world.item_usage(iid, days)
+
+    @app.post("/api/quick")
+    def quick(body: QuickIn):
+        return world.quick(body.text, body.apply, choices=body.choices)
+
+    # ── wardrobe (spec 017) ─────────────────────────────────────────────────
+    @app.get("/api/wardrobe")
+    def wardrobe(period: str = "month", date: str | None = None):
+        return world.wardrobe(period, date)
+
+    @app.get("/api/wardrobe/suggest")
+    def suggest_outfits(occasion: str | None = None, date: str | None = None, n: int = 3):
+        return world.suggest_outfits(occasion, date, max(1, min(n, 6)))
+
+    @app.post("/api/wardrobe/wear", status_code=201)
+    def wear(body: WearIn):
+        return world.wear_items(_body(body))
+
+    @app.post("/api/laundry", status_code=201)
+    def laundry(body: WashIn):
+        return world.record_washes(_body(body))
+
+    @app.get("/api/outfits")
+    def outfits():
+        return world.list_outfits()
+
+    @app.post("/api/outfits", status_code=201)
+    def create_outfit(body: OutfitIn):
+        return world.create_outfit(_body(body))
+
+    @app.patch("/api/outfits/{oid}")
+    def update_outfit(oid: str, body: OutfitPatch):
+        return world.update_outfit(oid, _patch(body))
+
+    @app.delete("/api/outfits/{oid}", status_code=204)
+    def archive_outfit(oid: str):
+        world.archive_outfit(oid)
+        return Response(status_code=204)
+
+    @app.post("/api/outfits/{oid}/wear", status_code=201)
+    def wear_outfit(oid: str, body: WearIn | None = None):
+        return world.wear_outfit(oid, _body(body) if body else {})
+
+    # ── checklists (spec 018) ───────────────────────────────────────────────
+    @app.get("/api/lists")
+    def lists():
+        return world.all_lists()
+
+    @app.post("/api/lists", status_code=201)
+    def create_list(body: ListIn):
+        return world.create_list(_body(body))
+
+    @app.get("/api/lists/{lid}")
+    def get_list(lid: str):
+        return world.list_view(lid)
+
+    @app.patch("/api/lists/{lid}")
+    def update_list(lid: str, body: ListPatch):
+        return world.update_list(lid, _patch(body))
+
+    @app.delete("/api/lists/{lid}", status_code=204)
+    def delete_list(lid: str):
+        world.delete_list(lid)
+        return Response(status_code=204)
+
+    @app.post("/api/lists/{lid}/pack", status_code=201)
+    def pack(lid: str, body: PackIn | None = None, all: bool = False):     # noqa: A002 — the query flag's name
+        return world.pack(lid, _body(body) if body else {}, everything=all)
+
+    @app.post("/api/lists/{lid}/unpack", status_code=201)
+    def unpack(lid: str, body: UnpackIn):
+        return world.unpack(lid, _body(body))
+
+    # ── place view (spec 023) ────────────────────────────────────────────────
+    @app.get("/api/places/{lid}/view")
+    def place_view(lid: str):
+        return world.place_view(lid)
+
+    @app.post("/api/places/{lid}/confirm")
+    def confirm_place(lid: str, body: ConfirmIn):
+        return world.confirm_place(lid, _body(body))
+
+    # ── photos ──────────────────────────────────────────────────────────────
+    @app.post("/api/photos", status_code=201)
+    async def upload_photo(file: UploadFile = File(...)):
+        data = await file.read(MAX_BYTES + 1)
+        try:
+            info = store_photo(world.blobs, data)
+        except PhotoError as exc:
+            raise DomainError(exc.status, exc.code, exc.detail) from exc
+        return info | {"url": f"/api/photos/{info['sha']}"}
+
+    @app.get("/api/photos/{sha}")
+    def get_photo(sha: str):
+        if not photo_exists(world.blobs, sha):
+            raise DomainError(404, "not_found", "No such photo.")
+        return FileResponse(blob_path(world.blobs, sha), media_type="image/jpeg",
+                            headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+    # ── admin ───────────────────────────────────────────────────────────────
+    @app.post("/api/admin/rebuild")
+    def rebuild():
+        return world.rebuild()
+
+    @app.post("/api/admin/seed", status_code=201)
+    def seed():
+        return seed_module.seed(world, rhythm=True)
+
+    # ── personal AI agent bridge (spec 052) ─────────────────────────────────
+    @app.get("/api/agent/tools")
+    def agent_tools_list():
+        return {"tools": agent_tools.AGENT_TOOLS}
+
+    @app.get("/api/agent/briefing")
+    def agent_briefing():
+        return agent_tools.agent_briefing(world)
+
+    @app.post("/api/agent/call")
+    def agent_call(body: AgentCallIn):
+        args = dict(body.arguments)
+        if body.tool == "apply_inventory_action" and "client_name" not in args:
+            args["client_name"] = body.client
+        return agent_tools.execute_tool(world, body.tool, args, via_prefix="agent")
+
+    # ── the built dashboard, if present ─────────────────────────────────────
+    dist = Path(web_dist or Path(__file__).resolve().parents[2] / "web" / "dist")
+    if dist.exists():
+        app.mount("/", StaticFiles(directory=dist, html=True), name="web")
+
+        @app.middleware("http")
+        async def revalidate_the_page(request: Request, call_next):
+            """index.html names the hashed bundles, so it must never be cached, or a browser keeps
+            running yesterday's dashboard. The hashed files under /assets can be cached forever."""
+            response = await call_next(request)
+            path = request.url.path
+            if not path.startswith(("/api/", "/assets/")):
+                response.headers["Cache-Control"] = "no-cache"
+            elif path.startswith("/assets/"):
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            return response
+
+    return app

@@ -1,0 +1,329 @@
+# Architecture
+
+The picture below is the whole system as of iteration 6 (046–048). The sections after it say what each iteration added,
+so read them in order the first time.
+
+```
+┌──────────── web/ (React 19 + Vite) ───────────┐
+│ Shell: top bar, tab bar, More, palette, toasts │
+│ Find · Today · Wardrobe · Map (2D plan)        │
+│ Lists · Events · Items · Places · Categories · │
+│ Organise · History · Item · Place · Lost mode  │
+│ Assistant (046) · Get started (047)            │
+│ components/ui (design system) · lib (pure)     │
+└──────────────────────┬─────────────────────────┘
+                       │ JSON over /api (same origin; Vite proxy in dev); writes send X-Lastseen: 1
+┌──────────────────────▼─────────── backend/lastseen ─────────────────────────┐
+│ guard.py      LocalOnly ASGI middleware: local Host names, write header (040)│
+│ api.py        FastAPI routes, request models, error mapping                  │
+│ service.py    World: every read/write, validation, read models               │
+│   ├─ history.py    commit timeline, detail, time travel, sentences (020/028) │
+│   ├─ events.py     events, routines, run preview, leaving guard (021/032)    │
+│   ├─ placeview.py  one place: spots, items, Confirm all (023/031)            │
+│   ├─ undo.py       undo a commit by appending retractions (028)              │
+│   ├─ lostmode.py   guided search, search records, learnt costs (033)         │
+│   ├─ belongings.py homes, put back, loans, people as places (034)            │
+│   ├─ bulk.py       Add many: typed/CSV preview → one commit, CSV export (035)│
+│   ├─ plan.py       floor-plan geometry, proposed layout, heat (014)          │
+│   ├─ context.py    the assistant pack: JSON/Markdown out, journal back (046) │
+│   ├─ patterns.py   pure: your week, activities, habits per thing (046)       │
+│   ├─ cache.py      HEAD-keyed hot state, query LRU, item frequency (050)     │
+│   ├─ inventory.py  containers, stock, warranties, proactive reminders (051)  │
+│   ├─ agent_tools.py / mcp_server.py  MCP stdio & HTTP agent bridge (052)     │
+│   ├─ usage.py      uses, retractions, today/week/month, streaks (016)        │
+│   ├─ quick.py      "used watch and airpods" → a proposed action (016)        │
+│   ├─ wardrobe.py   outfits, laundry, suggestions (017)                       │
+│   ├─ lists.py      checklists that pack into a place (018)                   │
+│   ├─ worldrepo.py  git transactions, log/blob/diff reads, batch cat-file     │
+│   ├─ store.py      SQLite projection, commit index, retractions (`_live`)    │
+│   ├─ search.py     tokenise → vocabulary match → weighted field scoring      │
+│   ├─ locator.py    recency × habits × negative evidence → p(place)           │
+│   ├─ taxonomy.py   default categories + keyword category suggester           │
+│   ├─ photos.py     EXIF-free re-encode, sha256 content addressing            │
+│   └─ seed.py       invented sample home with backdated commits               │
+│ backup.py     make export / make restore: a self-checked archive (035, CLI)  │
+└──────────┬───────────────────────────────┬───────────────────────────────────┘
+           │ 1. commit                     │ 2. project
+   data/world (git, source of truth)   data/lastseen.db (disposable)   data/blobs (photos)
+                                       data/config (local settings: sample.json, 047)
+```
+
+## Write path
+
+1. `World.record_sighting()` validates the item, the place, the time (not in the future), the source and the photo.
+2. `repo.transaction(message)` remembers the original bytes of every file it touches, appends the JSONL record, rewrites `items/<id>.yaml` if `last_seen` moved forward, then runs `git add` and `git commit -- <paths>`.
+3. On any failure the files are restored byte-for-byte and `WorldWriteError` → HTTP 503. The projection hasn't been touched yet.
+4. On success, one `git cat-file --batch` call resolves the new blob ids, and the projection is updated with the commit sha.
+
+## Read path
+
+- Lists, counts and search read the projection only.
+- Version history reads git directly: `git log -- items/<id>.yaml`, then one `cat-file --batch` for every version's blob and content. The change type (created / moved / seen_again / edited) comes from comparing neighbouring versions.
+- Startup: if `meta.head` ≠ the repo's HEAD (for example after you edited the world repo by hand), the projection is rebuilt from files, and sighting → commit links come from one `git log -p` pass.
+
+## Why these shapes
+
+- One file per item, so `git log -p items/watch.yaml` *is* the item's history, and blob ids version exactly one item.
+- JSONL per day for sightings, so appends never conflict and files stay small.
+- A projection instead of querying git, because git is a history store, not a query engine (ADR-0002).
+
+## Iteration 2 additions
+
+- **World mixins.** `World` composes `PlanMixin`, `UsageMixin`, `WardrobeMixin`, `ListsMixin`, `QuickMixin` and `ScanMixin`. Every write still goes through `repo.transaction()` and then the store.
+- **New world files:**
+  - Append-only logs: `uses/`, `laundry/`.
+  - Small lists stored whole: `outfits.yaml`, `lists.yaml`.
+  - One document per room: `scans/<room>.yaml`.
+  - Additive fields: `geometry` on locations; `purchase` and `wardrobe` on items, left out of the YAML while empty.
+- **Rebuild** covers all of them, and `Store.snapshot()` includes them (SC-003-05, SC-014-08, SC-016-12, SC-017-10, SC-018-05).
+- **Derived files** (`data/maps/`) are keyed by content. The depth cache depends on the photo, the model and the pipeline version. The map's build key also covers the poses, so moving a photo re-lifts it without re-running the network.
+- **SQLite:** one connection per thread, with WAL (ADR-0004). FastAPI serves sync endpoints from a thread pool, and a shared connection returned corrupted rows under concurrent page loads.
+
+## Iteration 3 additions
+
+- **More mixins.** `World` also composes `HistoryMixin` (020) and `EventsMixin` (021).
+- **Structured commits** (ADR-0006). Each message has a subject, one body line per object, and `Kind:` / `Event:` / `Items:` trailers. A `commits` index in SQLite is written by `WorldRepo.on_commit` and rebuilt from one `git log -p` pass. A `schema` meta key makes old databases rebuild once.
+- **Events** (ADR-0007). `events/YYYY/MM/DD.jsonl` plus ordinary sightings plus one rewritten item file per object, all in one commit. Routines live in `routines.yaml`.
+- **The photo map, cleaned up** (019):
+  - depth edges are dropped;
+  - the floor is drawn backwards (each cell projected into each photo), and things are splatted forwards;
+  - headings of 12° or less are straightened in the derived map only;
+  - the room box is in the build key, and moving a room carries its photo poses in the same commit, then re-lifts from the depth cache.
+- **The dashboard's `index.html`** is served with `Cache-Control: no-cache`, and hashed assets as immutable, so a browser never keeps running an old bundle.
+
+## Iteration 4 additions
+
+- **Map structure** (022): walls are fitted as 2D segments (RANSAC on wall-height points), straightened to the plan's axes within 15° and merged. Furniture detection ignores points on the walls as measured. A per-photo snap proposes the pose that puts its walls on the drawn ones. Each photo stores its camera, so a box can be projected into the photo.
+- **Place view** (`PlaceViewMixin`, 023): one call gathers a place's spots (top to bottom), items, likely items, photos with the place outlined, and recent commits (`places_any` over the place and everything inside it).
+- **HEIC uploads** are converted with macOS `sips` before EXIF is read and stripped.
+- **Next** (then): phases 6–7 (Google Timeline and Calendar, phone, MCP), planned in `docs/roadmap.md`, with ADR-0009 and ADR-0010 proposed.
+
+## Iteration 5 ("refine": 040, 027–035)
+
+Iteration 5 changed little of the core shape (git first, projection second) and a lot of what sits on it. It
+made every everyday write reversible, made the dashboard usable on a phone, and added four new uses that only
+needed new append-only logs. Built in this order: 040, then 027 to 035.
+
+### Hardening (040)
+
+- **Locks and checks.** Read-modify-write happens under `World._lock` (`_mutate_list` for whole-list files, item
+  re-reads inside the lock). PATCH bodies are typed, timestamps go through `parse_when`, and every error is JSON.
+- **Crash recovery** (ADR-0011): anything uncommitted in the world repo is copied to `data/recovered/<time>/` on
+  start (with a README.txt listing it), and the tree is reset to HEAD.
+- **Local only** (ADR-0012): `guard.LocalOnly`, a pure ASGI middleware in front of everything, refuses other `Host`
+  names (DNS rebinding) and writes without `X-Lastseen: 1` or from another `Origin` (cross-site requests).
+- **Schema rebuild** (B-12): `Store.__init__` drops every projection table when `meta.schema` differs from
+  `SCHEMA_VERSION`, so a new column arrives with a clean rebuild from git, not a half-migrated table.
+- **The plan.** `plan.room_layout()` is the one place that decides where undrawn rooms go (below the drawn ones);
+  `save_plan` uses it before and after a change to carry photo poses, and warns about overlapping rooms.
+- **Fewer passes.** Organise finds duplicates with one `rapidfuzz.process.cdist`; the place view scores only
+  things ever seen in the place; a sighting reuses the blob its commit resolved.
+
+### Undo and retractions (028, ADR-0013)
+
+Nothing is ever removed from a log. `POST /api/commits/{sha}/undo` (`undo.py`, `UndoMixin`) writes **one new
+commit** that:
+1. reads the original commit's patch to find every record it added to a log, and appends a retraction
+   `{"id": "x_…", "retracts": "<record id>", "item": …, "recorded_at": …}` to the same day file;
+2. rewrites each item whose `last_seen` came from a retracted sighting, using the newest live sighting left
+   (`last_seen_block`, `newest_sighting`);
+3. says what it did: subject `undo <verb>: …`, a body line per object, and the trailer `Undoes: <sha>`
+   (kept in the index as `commits.undoes`). Its kind is the kind of what it took back.
+
+Reads skip retracted records everywhere through one SQL fragment, `store._live(table)`; retractions live in
+their own `retractions` table. What can be undone is decided in one place,
+`UndoMixin._undo_problem`, which both the endpoint and History's `undoable` flag call: an everyday kind
+(`UNDOABLE_KINDS`) or an `item: add`, younger than `UNDO_HOURS` (24), not itself an undo, not already undone,
+and not taken back since by a later change (a returned loan or a trip's way back must be undone first). Undoing an `item: add`
+archives what it created and takes back merged names and tags (`_undo_add`, 035). Catalogue edits are undone in
+the browser by PATCHing the old values back.
+
+History (`history.py`) also turns each commit into a sentence from your side ("You saw Water bottle in your
+bag") with the pure `describe()`, and lists an item's `field_changes` in words. Hashes and blobs only show
+with *Show git details* on.
+
+### Fast logging and a truthful Find (029, 030)
+
+- `item: add <name> @ <place>` creates the item and its first sighting in **one** commit through
+  `_write_sightings(…, new_items=)`. `GET /api/locations/recent` and the locator's top places feed the
+  pickers' *Suggested* group (`web/src/lib/suggest.ts`).
+- The quick log's preview takes `choices` (pick the fob over the keys, or both), flags a repeat use, and says what
+  it did in the past tense.
+- Find: a check newer than the last sighting (`checked_not_at`) moves the answer to the next place on every page;
+  a wear or a use counts as touch evidence (`last_touched`); `search.place_query()` answers "things in the bag"
+  with a place card; results below a share of the top score are cut. Items gain `pinned` (an `item: pin` catalogue
+  commit) and Find shows recent things and searches (`lib/recentSearches.ts`, browser storage).
+
+### Map and places (031)
+
+- `PATCH /api/locations/{id}` can move furniture to another room or a spot onto other furniture (`place: move …`);
+  `plan.carry_box` keeps the box's size and offset, pulled inside the new room. Deleting a place says every reason it
+  can't go yet (B-09).
+- `POST /api/places/{id}/confirm` is **All still here** / **Confirm all**: one `seen: N items @ Place` commit.
+- The plan's zoom, pan, handles and keyboard maths are pure in `lib/planEdit.ts`; the place sheet (`PlaceSheet.tsx`)
+  is non-modal and opened by `?place=`, a soft param (`SOFT_PARAMS` in `lib/route.ts`) that doesn't remount the
+  page, so the 3D camera and unsaved edits survive. The 3D scene updates in place after a write.
+
+### Routines, lists, wardrobe (032)
+
+- `POST /api/routines/{id}/run?dry=1` answers what a run would move and what you'd probably miss (the leaving guard:
+  critical things that went out before, things that came on most runs, things on a list that packs into the
+  destination) and writes nothing. The real run takes `skip` and `add`. `GET /api/events/open` drives Today's Out card.
+- Packing needs an explicit choice (`items` or `everything`); `POST /api/lists/{id}/unpack` is an `unpacked:` sighting
+  commit back to where each thing was before (`unpack_to`).
+- Routine rhythm (`usual_days`, `around`) and the wear streak are computed on the server.
+
+### Lost mode (033, ADR-0014)
+
+`lostmode.py` (`LostModeMixin`). A search **in progress is not stored**: it is the ordinary checks you log, each
+carrying a `session` key `qs_<start>_<hex>` (the id holds the start time, so a reload carries on from the address).
+A **finished** search is one record `q_…` in `searches/YYYY/MM/DD.jsonl` (where you looked, in order, the result),
+written inside the find's `found:` commit or as one `searched: … (gave up after N stops)` commit. The order is the
+locator's `likely` + `search_order`; lost mode only moves places ruled out (this session or the last day) to the
+end and appends places the thing was seen before. `observed_costs` learns seconds per place from the records, and
+Organise *suggests* a new `search_cost_s` after 3 searches; nothing applies itself.
+
+### Homes and loans (034, ADR-0015)
+
+`belongings.py` (`BelongingsMixin`). Items gain `home` (a place id) and `owner` (a person's id; none means yours).
+A **person is a place** of kind `person` under Home, named as typed, with no contact details (a name holding an
+email address, a phone number or a link is refused). A loan is a sighting at the person **plus** a record in
+`loans/YYYY/MM/DD.jsonl`; getting it back appends a close record `lc_…` with `closes: <loan id>`. A loan is open
+while no live close record names it, so undoing a return reopens it with no extra code. Only a loan can put a thing
+at a person: sightings, events, routines and lists refuse one with `use_loans`. `with_person` certainty is set in
+`service.likely()`, outside `locator.py`. **Put everything back** is one `put back:` commit with a sighting at each home.
+
+### Bulk add, CSV and backups (035, ADR-0016)
+
+- `bulk.py` (`BulkMixin`): `POST /api/items/bulk/preview` parses typed text ("two extension leads" → two rows) or a
+  CSV (lastseen's own headers or Homebox's) and writes nothing; `…/apply` checks every row again and writes **one**
+  `item: add N items` commit through `_write_sightings(…, new_items=, patches=)`, all or nothing.
+  `GET /api/export/items.csv` is a pure read.
+- `backup.py` is a CLI, never run inside the server: `lastseen export` (`make export`) bundles the world repo, clones
+  the bundle into a temporary folder, rebuilds a projection there and writes `MANIFEST.json`, `world.bundle`,
+  `items.csv` and the referenced `blobs/`. `lastseen restore` (`make restore`) writes only to a new or empty
+  folder, compares the commit and every count with the manifest, and empties the folder again on any mismatch.
+  `data/config`, `data/imports`, `data/maps`, models and the projection are never in an archive.
+
+### The web design system and shell (027)
+
+- **Styles** in `web/src/styles/`, in cascade layers `tokens, base, components, pages, utilities` (utilities in their
+  own file, imported last, because the minifier orders layers by first appearance). `tokens.css` defines every
+  colour once with `light-dark()`; `<html data-theme>` pins a side (`lib/theme.ts`, storage guarded with try/catch).
+  Each hue has a fill token and an `-ink` text twin; `styles/contrast.test.ts` checks 19 pairs in both themes.
+  Type, space and radius come from scales; touch targets are 44 px under `(pointer: coarse)`, where inputs are at least 16 px so iOS doesn't zoom.
+- **Components** in `web/src/components/ui/`, all imported from `components/ui.tsx`: `Button`/`IconButton`, `Chip`/
+  `Pill`/`Count`, `Card`/`Kbd`, `Dialog`/`Sheet`/`PromptDialog`/`ConfirmDialog`, `Tabs`/`Segmented`, `Combobox`,
+  `Menu`, `InlineText`, `Skeleton`, `EmptyState`/`ErrorState`, `Async` (loading, error with Try again, data),
+  and a vendored inline-SVG `Icon` set. Feature components (`PlacePicker`, `ItemPicker`, `RunSheet`, `LendSheet`,
+  `AddManySheet`, `PlaceSheet`, …) are built from them.
+- **Shell** in `components/Shell/`: `TopBar` (grouped desktop menu, More ▾, Log, search, settings), `TabBar` (under
+  860 px: Find · Today · Log · Map · More), `MoreSheet`, `SettingsPopover` (theme, *Show git details*),
+  `HealthBanner`; `CommandPalette.tsx` (Ctrl/⌘ K) and `lib/shortcuts.ts` (`/`, `L`, `N`, `?`, `g f/t/i/m`, Ctrl/⌘ Z).
+- **Writes and refresh.** A write calls `changed(message, {scopes, undo})` from `app-context.tsx`: the toast queue
+  (`lib/toastQueue.ts`) shows the message with **Undo**, and only reads whose scope was bumped fetch again
+  (`lib/refresh.ts`: items, places, categories, uses, events, lists). A failure calls `fail(e, retry)`. `lib/undo.ts`
+  calls the undo endpoint; `lib/gate.ts` stops a double tap sending a write twice.
+- **Pure helpers** in `web/src/lib/` have vitest tests (dev only, `npm --prefix web run test`), each naming its
+  scenario id in a string so `scripts/check-scenarios.sh` finds it.
+
+### Data added in iteration 5
+
+| Where | What | Spec |
+|---|---|---|
+| every log dir | retractions `{"id": "x_…", "retracts": …}` appended next to the records they take back | 028 |
+| `searches/YYYY/MM/DD.jsonl` | finished lost-mode searches `q_…` (stops in order, result, session) | 033 |
+| `loans/YYYY/MM/DD.jsonl` | loans (who, direction, due, from) and close records `lc_…` (`closes`) | 034 |
+| `checks/…` | an optional `session` key (`qs_…`) on a check made in lost mode | 033 |
+| `items/<id>.yaml` | optional keys `pinned` (030), `home`, `owner` (034), left out while empty (`OPTIONAL_ITEM_KEYS`) | 030, 034 |
+| `locations.yaml` | places of kind `person` (`PARENT_KIND["person"] = "home"`) | 034 |
+| `data/recovered/<time>/` | outside git: files set aside after an interrupted save | 040 |
+
+`worldrepo.LOG_DIRS` is now `sightings, checks, uses, laundry, events, searches, loans`; `rebuild()` and the undo
+read every one of them. Projection tables added: `retractions`, `searches` (with `session`), `loans` (with
+`closes`), plus the column `commits.undoes` and the item fields above. `store.SCHEMA_VERSION` went from 3 to 7
+(4 retractions + undoes, 5 pinned, 6 searches, 7 loans + home/owner).
+
+### Commit verbs added in iteration 5
+
+All in `worldrepo.KIND_BY_VERB`:
+
+| Verb | Kind | Example |
+|---|---|---|
+| `undo <verb>` | the kind it takes back | `undo seen: House keys @ Kitchen / Counter` (trailer `Undoes: <sha>`) |
+| `found` | move | `found: Passport @ Room 1 / Wardrobe / Top shelf` |
+| `searched` | check | `searched: Passport (gave up after 4 stops)` |
+| `put back` | move | `put back: Scissors → Kitchen / Counter / Drawer 1`, `put back: 3 items` |
+| `lent` / `borrowed` | move | `lent: Drill → Sam`, `borrowed: Tent ← Priya` |
+| `returned` / `gave back` | move | `returned: Drill ← Sam`, `gave back: Tent → Priya` |
+| `unpacked` | move | `unpacked: Passport ← Bag` |
+
+New subjects under existing verbs: `item: add <name> @ <place>` and `item: add N items` (029, 035, undoable),
+`item: pin` / `item: unpin` (030), `item: home …` / `item: no home for …` (034), `place: move … → …` (031),
+`seen: N items @ <place>` (031's Confirm all).
+
+## Iteration 6, first slice (046–049)
+
+### Retired: the 3D view and the photo map (048, ADR-0018)
+`depth.py`, `mapping.py`, `scans.py`, `House3D.tsx` and three.js are gone, with `/api/map/*`, `lastseen models`, `make depth`
+and the `scans` projection table. `rebuild()` no longer reads `scans/`; older repos keep it in history, `scan:` commits still
+read as sentences, and `backup.py` still includes the photos they name. `plan.py` no longer carries photo poses: a plan
+save writes `locations.yaml` only. The map is `PlanSvg` in `view`/`edit` mode.
+
+### The assistant pack (046, ADR-0019)
+```
+store (live sightings, events, checks, uses) ──► patterns.History ──► patterns.analyse()   (pure)
+                                                                          │ coverage · activities · week · things · rules
+World.context_pack(days, people, notes) ◄───────────────────────────────┘ + item_view/likely per thing + places + diary
+        │ JSON (lastseen.context v1)        render_markdown() → LASTSEEN.md (instructions … ## Journal)
+        ▼
+  phone AI chat ── answers from the file, writes "- 2026-10-04 08:10 · put water bottle in the car"
+        │
+        ▼ paste / upload / `lastseen journal FILE`
+parse_journal() ─► journal_preview(): quick_parse per line, "already in" by commits.via ─► journal_apply():
+   for each ready line, oldest first:  with repo.via("journal <hash>"): World.quick(text, apply=True, when=at)
+```
+- `patterns.py` is pure like `locator.py`: place names come in as a `{id: phrase}` map, times in a given tz.
+- `WorldRepo.via()` sets a thread-local; every `Transaction` made inside gets `Via: journal <12 hex>`; `describe()` reads it
+  into `commits.via` (validated by `SAFE_VIA`); `Store.commits_via(refs)` answers "which lines are already in".
+- The quick log gained one sentence, "X not in PLACE" (intent `check`), matched before every other form.
+
+### Get started (047)
+`World.create_places(rows)` makes rooms, furniture, spots and places you go in one `place: set up N places` commit, parents by
+row key or id, reusing a same-named place under the same parent. Things go through bulk add (035) with `home` = where they
+are; routines through `create_routine`. `seed(world, rhythm=True)` (the dashboard's and `make seed`'s sample) runs the routines
+on a steady week and writes `data/config/sample.json`; `World.leave_sample()` moves the repo to `data/set-aside/sample-<time>/`,
+re-initialises `self.repo` and rebuilds, and refuses without the marker.
+
+### Git-first history and the mining log (049)
+`worldrepo.record_facts(records)` reads what a commit's appended records say: the places, the earliest time (when it
+happened), an event record's `routine` and `returns`, and each sighting's move. `Transaction` keeps the records it appends
+and writes them as trailers after `Items` (`Places`, `When`, `Routine`, `Returns`); `describe()` computes the same facts
+from the patch, so commits from before 049 are indexed alike. The commit index stores `happened_at`, `weekday`, `hour`,
+`routine`, `returns` and `moves` (schema 9). `HistoryMixin.commit_log()` walks the index oldest first and replays moves
+(`from` = where the thing was before; undone commits don't move anything): `GET /api/commits/log.jsonl`, `lastseen log`.
+On the web, `components/CommitDetail.tsx` (`CommitView`, with a `git` switch) is shared by History (Git log by default,
+`lib/gitlog.ts`) and Events (**What happened in git**).
+
+### Data and verbs added
+| Where | What |
+|---|---|
+| trailers `Places:`, `When:`, `Routine:`, `Returns:` (049) | on every new commit whose records name them |
+| `commits.happened_at/weekday/hour/routine/returns/moves` (schema 9, 049) | when and what, for every commit |
+| `commits.via` (schema 8) | `journal <hash>` for a change imported from an assistant's journal |
+| `data/config/sample.json` | marks the sample home (outside the world repo, never in a backup) |
+| `place: set up N places` | Get started's batch of places ("You set up N places"), kind `plan` |
+| `Via:` trailer | on any commit made by a journal import |
+
+## Known limits
+
+- Single process, single writer (an in-process lock). Fine for one household.
+- The sample seed makes ~200 commits (~20 s) because every write is a real commit.
+- The assistant pack is a snapshot: an assistant answers from it until you import its journal and download a fresh one.
+  Habits are counted, not modelled: shares and medians over 30/90/365 days (046).
+- Search scores every item in memory. That's fine below ~10k items (SC-004-09 budget: 150 ms for 2k).
+- Undo works for a day and only for everyday changes (and adds). Catalogue edits are undone by editing them back
+  (the browser's Undo PATCHes the old values); a server-side undo for `item: edit` is 028 T9 ([HAND]).
+- `rebuild()` reads the working tree, which is safe because start-up sets anything uncommitted aside first
+  (ADR-0011); reading from HEAD instead is 040 T13.
+- The *(manual)* scenarios of 027–035 are checked by hand until the Playwright pass (roadmap phase 5).

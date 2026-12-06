@@ -1,0 +1,20 @@
+# Your home's data: the world repo, photos and the projection. Never commit or push this.
+data/
+# The assistant pack (spec 046) describes your home too, wherever you saved it
+LASTSEEN.md
+lastseen-context*.json
+
+# Python
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Web
+web/node_modules/
+web/dist/
+*.tsbuildinfo
+
+# Local tooling
+.playwright-mcp/
+.DS_Store
