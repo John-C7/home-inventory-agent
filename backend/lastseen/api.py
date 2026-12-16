@@ -16,12 +16,15 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import agent_tools
 from . import context as context_module
+from . import integrations as integrations_module
+from . import reminders as reminders_module
 from . import seed as seed_module
-from .guard import LocalOnly
+from . import sync as sync_module
+from .guard import LocalOnly, access_status
 from .photos import MAX_BYTES, PhotoError, blob_path, photo_exists, store_photo
 from .service import DomainError, World
 from .util import now
-from .worldrepo import WorldWriteError
+from .worldrepo import SAFE_BY, WorldWriteError
 
 log = logging.getLogger("lastseen")
 Slot = Literal["top", "bottom", "outer", "shoes", "extra", ""]
@@ -382,6 +385,50 @@ class LoanReturnIn(BaseModel):
     at: str | None = None
 
 
+class ArchiveIn(BaseModel):
+    out: str | None = Field(default=None, max_length=300)
+    squash: StrictBool = False
+
+
+class PruneBlobsIn(BaseModel):
+    apply: StrictBool = False
+
+
+class SyncConfigIn(BaseModel):
+    remote_url: str = Field(min_length=1, max_length=300)
+    branch: str = Field(default="main", min_length=1, max_length=80)
+    auto_push_on_compact: StrictBool = False
+    confirm_private: StrictBool = False
+
+
+class SyncPushIn(BaseModel):
+    dry_run: StrictBool = False
+
+
+class ReminderConfigPatch(BaseModel):
+    enabled: StrictBool | None = None
+    interval_minutes: StrictInt | None = Field(default=None, ge=5, le=10_080)
+    webhook_url: str | None = Field(default=None, max_length=400)
+    min_priority: StrictInt | None = Field(default=None, ge=1, le=6)
+
+
+class ReminderDispatchIn(BaseModel):
+    webhook_url: str | None = Field(default=None, max_length=400)
+    min_priority: StrictInt | None = Field(default=None, ge=1, le=6)
+    dry_run: StrictBool = False
+    force: StrictBool = False
+
+
+class TimelineSuggestIn(BaseModel):
+    payload: dict[str, Any]
+    limit: StrictInt = Field(default=30, ge=1, le=200)
+
+
+class CalendarSuggestIn(BaseModel):
+    ics: str | None = Field(default=None, max_length=500_000)
+    events: list[dict[str, Any]] | None = None
+
+
 def _body(model: BaseModel) -> dict[str, Any]:
     return model.model_dump(exclude_none=True)
 
@@ -393,7 +440,7 @@ def _patch(model: BaseModel) -> dict[str, Any]:
 
 
 def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
-               allowed_hosts: list[str] | None = None) -> FastAPI:
+               allowed_hosts: list[str] | None = None, api_token: str | None = None) -> FastAPI:
     """`allowed_hosts`: names to answer besides 127.0.0.1, localhost and [::1] (default:
     LASTSEEN_ALLOWED_HOSTS). Writes need the `X-Lastseen: 1` header (SC-040-18/19, ADR-0012)."""
     data_dir = Path(data_dir or os.environ.get("LASTSEEN_DATA")
@@ -402,7 +449,23 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     app = FastAPI(title="lastseen", version="0.1.0",
                   description="Where did I last see it? A git-versioned memory of your things.")
     app.state.world = world
-    app.add_middleware(LocalOnly, allowed_hosts=allowed_hosts)
+    app.add_middleware(LocalOnly, allowed_hosts=allowed_hosts, api_token=api_token)
+
+    @app.middleware("http")
+    async def household_actor(request: Request, call_next):
+        """Record `By: <actor>` trailer on writes when a household header or Tailscale user is sent (spec 013)."""
+        if request.method.upper() not in ("GET", "HEAD", "OPTIONS"):
+            raw_actor = (
+                request.headers.get("x-lastseen-actor")
+                or request.headers.get("tailscale-user-name")
+                or request.headers.get("tailscale-user-login")
+                or ""
+            )
+            clean = " ".join(raw_actor.split())
+            if clean and SAFE_BY.fullmatch(clean):
+                with world.repo.by(clean):
+                    return await call_next(request)
+        return await call_next(request)
 
     @app.exception_handler(DomainError)
     async def _domain(_: Request, exc: DomainError):
@@ -452,6 +515,43 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     def compact_storage():
         return world.compact_storage()
 
+    @app.post("/api/storage/cache/save")
+    def save_cache_stats():
+        return {"saved": True, "path": str(world.cache_stats_path), "counters": world.save_cache_stats()}
+
+    @app.post("/api/storage/cache/warm")
+    def warm_cache(top_queries: int = 8):
+        return world.warm_cache(top_queries=max(0, min(top_queries, 50)))
+
+    @app.post("/api/storage/archive")
+    def archive_history(body: ArchiveIn | None = None):
+        b = body or ArchiveIn()
+        return world.archive_history(out_path=Path(b.out) if b.out else None, squash=b.squash)
+
+    @app.post("/api/storage/blobs/prune")
+    def prune_blobs(body: PruneBlobsIn | None = None):
+        b = body or PruneBlobsIn()
+        return world.prune_orphan_blobs(dry_run=not b.apply)
+
+    @app.get("/api/storage/sync")
+    def get_sync():
+        return sync_module.sync_status(world)
+
+    @app.post("/api/storage/sync/configure")
+    def configure_sync(body: SyncConfigIn):
+        return sync_module.configure_sync(
+            world,
+            remote_url=body.remote_url,
+            branch=body.branch,
+            auto_push_on_compact=body.auto_push_on_compact,
+            confirm_private=body.confirm_private,
+        )
+
+    @app.post("/api/storage/sync/push")
+    def push_sync(body: SyncPushIn | None = None):
+        b = body or SyncPushIn()
+        return sync_module.sync_push(world, dry_run=b.dry_run)
+
     @app.get("/api/organise")
     def organise():
         return world.organise()
@@ -459,6 +559,49 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     @app.get("/api/reminders")
     def reminders():
         return world.reminders()
+
+    @app.get("/api/reminders/config")
+    def reminders_config():
+        return reminders_module.load_config(world.data_dir)
+
+    @app.patch("/api/reminders/config")
+    def update_reminders_config(body: ReminderConfigPatch):
+        return reminders_module.save_config(world.data_dir, _patch(body))
+
+    @app.post("/api/reminders/dispatch")
+    def dispatch_reminders_route(body: ReminderDispatchIn | None = None):
+        b = body or ReminderDispatchIn()
+        return reminders_module.dispatch_reminders(
+            world,
+            webhook_url=b.webhook_url,
+            min_priority=b.min_priority,
+            dry_run=b.dry_run,
+            force=b.force,
+        )
+
+    # ── integrations: Timeline & Calendar (specs 024 / 025) ──────────────────
+    @app.post("/api/integrations/timeline/suggest")
+    def timeline_suggest(body: TimelineSuggestIn):
+        return integrations_module.suggest_from_timeline(world, body.payload, limit=body.limit)
+
+    @app.get("/api/integrations/calendar.ics")
+    def calendar_ics():
+        ics = integrations_module.export_calendar_ics(world)
+        return Response(
+            ics,
+            media_type="text/calendar; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="lastseen-reminders.ics"',
+                     "Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/integrations/calendar/suggest")
+    def calendar_suggest(body: CalendarSuggestIn):
+        return integrations_module.suggest_from_calendar(world, ics_text=body.ics, events=body.events)
+
+    # ── remote access & tailnet (spec 026) ───────────────────────────────────
+    @app.get("/api/system/access")
+    def system_access():
+        return access_status(allowed_hosts=allowed_hosts)
 
     # ── categories ──────────────────────────────────────────────────────────
     @app.get("/api/categories")

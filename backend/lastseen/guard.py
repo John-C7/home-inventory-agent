@@ -15,6 +15,7 @@ A pure ASGI middleware, so uploads stream through untouched and nothing is read 
 """
 from __future__ import annotations
 
+import hmac
 import json
 import os
 from collections.abc import Iterable
@@ -22,6 +23,7 @@ from urllib.parse import urlsplit
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 ENV = "LASTSEEN_ALLOWED_HOSTS"
+TOKEN_ENV = "LASTSEEN_API_TOKEN"
 HEADER = b"x-lastseen"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -31,6 +33,33 @@ BAD_HOST = {"error": "bad_host",
 # "reload the page": a tab opened before an upgrade runs a dashboard that doesn't send the header yet.
 FORBIDDEN = {"error": "forbidden_origin",
              "detail": "Changes have to come from the lastseen app. If you are in it, reload the page."}
+UNAUTHORIZED = {"error": "unauthorized",
+                "detail": f"Valid Authorization: Bearer <token> header required ({TOKEN_ENV} is enabled)."}
+
+
+def api_token_from_env(value: str | None = None) -> str | None:
+    raw = os.environ.get(TOKEN_ENV, "") if value is None else value
+    tok = raw.strip()
+    return tok or None
+
+
+def access_status(allowed_hosts: Iterable[str] | None = None, port: int = 8000) -> dict:
+    """Report Tailnet / remote access configuration & copy-paste setup commands (spec 026)."""
+    extra = list(allowed_from_env() if allowed_hosts is None else allowed_hosts)
+    token_set = bool(api_token_from_env())
+    return {
+        "loopback": list(LOOPBACK),
+        "allowed_hosts": extra,
+        "remote_enabled": bool(extra),
+        "api_token_configured": token_set,
+        "pwa_manifest": "/manifest.webmanifest",
+        "tailscale_commands": {
+            "serve": f"tailscale serve --bg http://127.0.0.1:{port}",
+            "env_unix": f'LASTSEEN_ALLOWED_HOSTS="*.ts.net" lastseen serve --port {port}',
+            "env_powershell": f'$env:LASTSEEN_ALLOWED_HOSTS="*.ts.net"; lastseen serve --port {port}',
+        },
+        "household_actor_headers": ["X-Lastseen-Actor", "Tailscale-User-Name", "Tailscale-User-Login"],
+    }
 
 
 def allowed_from_env(value: str | None = None) -> tuple[str, ...]:
@@ -89,21 +118,35 @@ def origin_allowed(origin: str, host: str) -> bool:
 
 
 class LocalOnly:
-    def __init__(self, app, allowed_hosts: Iterable[str] | None = None):
+    def __init__(self, app, allowed_hosts: Iterable[str] | None = None, api_token: str | None = None):
         self.app = app
         self.extra = allowed_from_env(None if allowed_hosts is None else ",".join(allowed_hosts))
+        self.api_token = api_token_from_env(api_token)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] not in ("http", "websocket"):
             return await self.app(scope, receive, send)
         headers = {k.lower(): v for k, v in scope.get("headers") or []}
         host = headers.get(b"host", b"").decode("latin-1")
-        if not name_allowed(split_host(host)[0], self.extra):
+        host_name = split_host(host)[0]
+        if not name_allowed(host_name, self.extra):
             if scope["type"] == "websocket":
                 return await send({"type": "websocket.close", "code": 1008})
             return await _refuse(send, 400, BAD_HOST)
+        auth = headers.get(b"authorization", b"").decode("latin-1").strip()
+        bearer_ok = False
+        if self.api_token and auth.lower().startswith("bearer "):
+            presented = auth[7:].strip()
+            bearer_ok = hmac.compare_digest(presented, self.api_token)
+        # If LASTSEEN_API_TOKEN is set and the request comes over a non-loopback host to /api/agent/*,
+        # require a valid bearer token (remote MCP/agent bridge, spec 026).
+        path = scope.get("path", "")
+        if self.api_token and host_name not in LOOPBACK and path.startswith("/api/agent/") and not bearer_ok:
+            return await _refuse(send, 401, UNAUTHORIZED)
         if scope["type"] == "http" and scope.get("method", "GET").upper() not in SAFE_METHODS:
             origin = headers.get(b"origin")
+            if bearer_ok:
+                return await self.app(scope, receive, send)
             if (headers.get(HEADER, b"").strip() != b"1"
                     or headers.get(b"sec-fetch-site", b"").lower() == b"cross-site"
                     or (origin is not None and not origin_allowed(origin.decode("latin-1").strip(), host))):

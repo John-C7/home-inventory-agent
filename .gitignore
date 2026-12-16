@@ -13,6 +13,8 @@ __pycache__/
 # Web
 web/node_modules/
 web/dist/
+web/test-results/
+web/playwright-report/
 *.tsbuildinfo
 
 # Local tooling

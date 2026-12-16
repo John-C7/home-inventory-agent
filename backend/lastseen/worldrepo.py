@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import threading
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -69,6 +70,8 @@ KINDS = ("move", "event", "use", "wear", "laundry", "check", "catalogue", "plan"
 TRAILER = re.compile(r"^([A-Z][A-Za-z-]*): (.+)$")
 # Who asked for a change, when it wasn't you at the dashboard (spec 046, 052): journal, mcp, or agent.
 SAFE_VIA = re.compile(r"(?:journal [0-9a-f]{12}|(?:mcp|agent) [a-z0-9_-]{1,24}(?: [0-9a-f]{8,12})?)")
+# Multi-person household attribution (spec 013): `By: <name>` trailer.
+SAFE_BY = re.compile(r"[A-Za-z0-9 _.-]{1,40}")
 
 
 def commit_verb(subject: str) -> str:
@@ -127,6 +130,7 @@ class Transaction:
     event: str | None = None
     undoes: str | None = None                           # the commit an undo takes back (spec 028)
     via: str | None = None                              # who asked for it (spec 046: "journal <hash>")
+    by: str | None = None                               # household member who logged it (spec 013: "By: <name>")
     _items: set[str] = field(default_factory=set)
     _records: list[dict] = field(default_factory=list)  # every JSONL record appended: their facts become trailers (049)
 
@@ -169,6 +173,8 @@ class Transaction:
             trailers.append(f"Undoes: {self.undoes}")
         if self.via:
             trailers.append(f"Via: {self.via}")
+        if self.by:
+            trailers.append(f"By: {self.by}")
         if self._items:
             trailers.append(f"Items: {', '.join(sorted(self._items))}")
         # spec 049: what `git log` alone needs to mine the history: where things went, when it happened (not when it
@@ -200,6 +206,7 @@ class WorldRepo:
         self._lock = threading.RLock()
         self.on_commit = None        # called with each new commit's sha (World indexes it, spec 020)
         self._via = threading.local()  # set by `via()`: this thread's commits carry a `Via:` trailer (spec 046)
+        self._by: ContextVar[str | None] = ContextVar("lastseen_by", default=None)
         self._head_cache: str | None = None
         self._writes_since_compact: int = 0
 
@@ -247,10 +254,26 @@ class WorldRepo:
             self._via.name = before
 
     @contextmanager
+    def by(self, actor: str) -> Iterator[None]:
+        """Every commit in this execution context records `By: <actor>` (spec 013)."""
+        clean = " ".join(str(actor or "").split())
+        if not SAFE_BY.fullmatch(clean):
+            raise ValueError(f"not a By value: {actor!r}")
+        token = self._by.set(clean)
+        try:
+            yield
+        finally:
+            self._by.reset(token)
+
+    @contextmanager
     def transaction(self, message: str, when: datetime | None = None) -> Iterator[Transaction]:
         """Write files inside the block; they're committed together when it exits."""
         with self._lock:
-            tx = Transaction(self, message, when, via=getattr(self._via, "name", None))
+            tx = Transaction(
+                self, message, when,
+                via=getattr(self._via, "name", None),
+                by=self._by.get(),
+            )
             try:
                 yield tx
                 paths = tx.touched()
@@ -398,6 +421,51 @@ class WorldRepo:
                 "saved_bytes": max(0, before["git_bytes"] - after["git_bytes"]),
             }
 
+    def archive_history(self, bundle_out: Path, squash: bool = False) -> dict:
+        """Write a lossless git bundle of the full history, and optionally squash history to a single
+        snapshot commit while keeping every working-tree file verbatim (preserving `World.rebuild()`)."""
+        with self._lock:
+            head_before = self.head()
+            if not head_before:
+                raise WorldWriteError("World repo has no commits yet.")
+            before = self.storage_stats()
+            bundle_out = Path(bundle_out).expanduser()
+            if bundle_out.resolve().is_relative_to(self.root.resolve()):
+                raise WorldWriteError("Write the archive bundle outside data/world.")
+            bundle_out.parent.mkdir(parents=True, exist_ok=True)
+            self.bundle(bundle_out)
+            squashed = False
+            if squash:
+                branch = self.git("rev-parse", "--abbrev-ref", "HEAD").strip() or "main"
+                self.git("checkout", "--orphan", "_lastseen_squash_tmp")
+                self.git("add", "-A")
+                msg = (
+                    f"world: snapshot archive (from {head_before[:12]})\n\n"
+                    f"Kind: system\n"
+                    f"Archived-From: {head_before}\n"
+                )
+                self.git("commit", "-q", "--no-verify", "--cleanup=verbatim", "-F", "-", input_text=msg)
+                self.git("branch", "-M", "_lastseen_squash_tmp", branch)
+                self.git("reflog", "expire", "--expire=now", "--all", check=False)
+                self.git("repack", "-a", "-d", "-f", "-q", "--depth=50", "--window=50")
+                self.git("prune", "--expire=now", check=False)
+                self.git("commit-graph", "write", "--reachable", "--changed-paths", check=False)
+                self._head_cache = None
+                self._writes_since_compact = 0
+                squashed = True
+            head_after = self.head()
+            after = self.storage_stats()
+            return {
+                "bundle": str(bundle_out.resolve()),
+                "bundle_bytes": bundle_out.stat().st_size,
+                "squashed": squashed,
+                "head_before": head_before,
+                "head_after": head_after,
+                "before": before,
+                "after": after,
+                "saved_bytes": max(0, before["git_bytes"] - after["git_bytes"]),
+            }
+
     # ── reading the working tree ────────────────────────────────────────────
     def read_yaml(self, rel: str, default=None):
         path = self.root / rel
@@ -514,11 +582,13 @@ class WorldRepo:
             kind = trailers.get("Kind") or commit_kind(subject)
             undoes = trailers.get("Undoes")
             via = trailers.get("Via")
+            by = trailers.get("By")
             facts = record_facts(records)
             rows.append({"sha": sha, "at": at, "kind": kind if kind in KINDS else "system",
                          "subject": subject, "body": body, "event": trailers.get("Event"),
                          "undoes": undoes if undoes and SAFE_REV.fullmatch(undoes) else None,
                          "via": via if via and SAFE_VIA.fullmatch(via) else None,
+                         "by": by if by and SAFE_BY.fullmatch(by) else None,
                          # spec 049: when it happened (the records' earliest time, else the commit's), its routine,
                          # the outing a way back returns, and each sighting's move
                          "happened_at": facts["when"] or at, "routine": facts["routine"],

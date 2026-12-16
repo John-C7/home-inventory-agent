@@ -1,0 +1,213 @@
+"""Opt-in private remote backup sync for `data/world` (TODO 1.3 / roadmap Phase 5).
+
+Config lives in `data/config/sync.json` (never inside `data/world`, never in `export_archive`).
+Supports:
+- Pushing `data/world` to a configured private git remote (`backup` remote: local bare repo, NAS, SSH, or private HTTPS).
+- Writing/restoring passphrase-encrypted `world.bundle.enc` files (HMAC-SHA256 + PBKDF2-SHA256 + SHA256-CTR, stdlib only)
+  for zero-trust cloud storage (Drive/Dropbox/iCloud).
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from .errors import DomainError
+from .util import iso, now
+
+REMOTE_NAME = "backup"
+PUBLIC_HOST_HINTS = ("github.com", "gitlab.com", "bitbucket.org")
+ENC_MAGIC = b"LSE1"  # 4-byte header + 16-byte salt + 16-byte nonce + ciphertext + 32-byte HMAC-SHA256
+
+
+def sync_config_path(data_dir: Path) -> Path:
+    return Path(data_dir) / "config" / "sync.json"
+
+
+def load_sync_config(data_dir: Path) -> dict[str, Any]:
+    path = sync_config_path(data_dir)
+    if not path.is_file():
+        return {
+            "configured": False,
+            "remote_url": None,
+            "branch": "main",
+            "auto_push_on_compact": False,
+            "last_synced_at": None,
+            "last_synced_head": None,
+        }
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raw = {}
+    return {
+        "configured": bool(raw.get("remote_url")),
+        "remote_url": raw.get("remote_url"),
+        "branch": raw.get("branch") or "main",
+        "auto_push_on_compact": bool(raw.get("auto_push_on_compact", False)),
+        "last_synced_at": raw.get("last_synced_at"),
+        "last_synced_head": raw.get("last_synced_head"),
+    }
+
+
+def _save_sync_config(data_dir: Path, cfg: dict[str, Any]) -> None:
+    path = sync_config_path(data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(cfg, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+    tmp.replace(path)
+
+
+def configure_sync(
+    world,
+    remote_url: str,
+    branch: str = "main",
+    auto_push_on_compact: bool = False,
+    confirm_private: bool = False,
+) -> dict[str, Any]:
+    """Configure the `backup` git remote on `data/world` and save sync settings."""
+    url = (remote_url or "").strip()
+    if not url:
+        raise DomainError(422, "validation_error", "remote_url is required.")
+    if any(host in url.lower() for host in PUBLIC_HOST_HINTS) and not confirm_private:
+        raise DomainError(
+            422,
+            "confirm_private_remote",
+            "This remote looks like a hosted git service. Your world repo describes your home — "
+            "pass confirm_private=true once you've verified the repository is private.",
+        )
+    branch = (branch or "main").strip()
+    if not branch or any(c.isspace() for c in branch):
+        raise DomainError(422, "validation_error", "branch must be a valid git branch name.")
+    with world._lock:
+        remotes = world.repo.git("remote", check=False).splitlines()
+        if REMOTE_NAME in remotes:
+            world.repo.git("remote", "set-url", REMOTE_NAME, url)
+        else:
+            world.repo.git("remote", "add", REMOTE_NAME, url)
+        prev = load_sync_config(world.data_dir)
+        cfg = {
+            "configured": True,
+            "remote_url": url,
+            "branch": branch,
+            "auto_push_on_compact": bool(auto_push_on_compact),
+            "last_synced_at": prev.get("last_synced_at"),
+            "last_synced_head": prev.get("last_synced_head"),
+        }
+        _save_sync_config(world.data_dir, cfg)
+        return cfg
+
+
+def sync_status(world) -> dict[str, Any]:
+    cfg = load_sync_config(world.data_dir)
+    head = world.repo.fast_head()
+    return cfg | {
+        "head": head,
+        "up_to_date": bool(cfg["configured"] and head and cfg.get("last_synced_head") == head),
+    }
+
+
+def sync_push(world, dry_run: bool = False) -> dict[str, Any]:
+    """Push `data/world` to the configured private `backup` remote."""
+    cfg = load_sync_config(world.data_dir)
+    if not cfg["configured"] or not cfg["remote_url"]:
+        raise DomainError(409, "sync_not_configured", "No backup remote is configured yet.")
+    branch = cfg["branch"] or "main"
+    head = world.repo.head()
+    if not head:
+        raise DomainError(409, "empty_world", "World repo has no commits to push.")
+    args = ["push", REMOTE_NAME, f"HEAD:refs/heads/{branch}"]
+    if dry_run:
+        args.insert(1, "--dry-run")
+    with world._lock:
+        try:
+            world.repo.git(*args)
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or exc.stdout or str(exc)).strip()
+            raise DomainError(502, "sync_push_failed", f"Backup push failed: {detail}") from None
+        if not dry_run:
+            cfg["last_synced_at"] = iso(now())
+            cfg["last_synced_head"] = head
+            _save_sync_config(world.data_dir, cfg)
+    return cfg | {"head": head, "dry_run": dry_run, "up_to_date": True}
+
+
+# ── Encrypted bundle helpers (PBKDF2-SHA256 + SHA256-CTR + Encrypt-then-MAC) ──
+
+def _derive_keys(passphrase: str, salt: bytes) -> tuple[bytes, bytes]:
+    dk = hashlib.pbkdf2_hmac("sha256", passphrase.encode("utf-8"), salt, 200_000, dklen=64)
+    return dk[:32], dk[32:]
+
+
+def _ctr_xor(data: bytes, enc_key: bytes, nonce: bytes) -> bytes:
+    out = bytearray(len(data))
+    counter = 0
+    pos = 0
+    while pos < len(data):
+        block = hashlib.sha256(enc_key + nonce + counter.to_bytes(8, "big")).digest()
+        chunk = data[pos:pos + 32]
+        for i, b in enumerate(chunk):
+            out[pos + i] = b ^ block[i]
+        pos += len(chunk)
+        counter += 1
+    return bytes(out)
+
+
+def encrypt_bytes(plaintext: bytes, passphrase: str) -> bytes:
+    if not passphrase:
+        raise DomainError(422, "validation_error", "Passphrase must not be empty.")
+    salt = secrets.token_bytes(16)
+    nonce = secrets.token_bytes(16)
+    enc_key, mac_key = _derive_keys(passphrase, salt)
+    ct = _ctr_xor(plaintext, enc_key, nonce)
+    header = ENC_MAGIC + salt + nonce
+    tag = hmac.new(mac_key, header + ct, hashlib.sha256).digest()
+    return header + ct + tag
+
+
+def decrypt_bytes(blob: bytes, passphrase: str) -> bytes:
+    if len(blob) < 4 + 16 + 16 + 32 or not blob.startswith(ENC_MAGIC):
+        raise DomainError(422, "invalid_encrypted_bundle", "File is not a valid lastseen encrypted bundle.")
+    salt = blob[4:20]
+    nonce = blob[20:36]
+    ct = blob[36:-32]
+    tag = blob[-32:]
+    enc_key, mac_key = _derive_keys(passphrase, salt)
+    expected = hmac.new(mac_key, blob[:-32], hashlib.sha256).digest()
+    if not hmac.compare_digest(tag, expected):
+        raise DomainError(422, "decryption_failed", "Wrong passphrase or damaged encrypted bundle.")
+    return _ctr_xor(ct, enc_key, nonce)
+
+
+def export_encrypted_bundle(world, out_path: Path, passphrase: str) -> dict[str, Any]:
+    """Create a passphrase-encrypted `world.bundle.enc` outside `data_dir`."""
+    out_path = Path(out_path).expanduser()
+    if out_path.resolve().is_relative_to(world.data_dir.resolve()):
+        raise DomainError(422, "validation_error", "Write the encrypted bundle outside data_dir.")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="lastseen-enc-") as tmp:
+        raw_bundle = Path(tmp) / "world.bundle"
+        world.repo.bundle(raw_bundle)
+        enc = encrypt_bytes(raw_bundle.read_bytes(), passphrase)
+        out_path.write_bytes(enc)
+    return {
+        "out": str(out_path.resolve()),
+        "bytes": len(enc),
+        "head": world.repo.fast_head(),
+    }
+
+
+def decrypt_bundle_file(enc_path: Path, out_bundle: Path, passphrase: str) -> dict[str, Any]:
+    enc_path = Path(enc_path).expanduser()
+    out_bundle = Path(out_bundle).expanduser()
+    if not enc_path.is_file():
+        raise DomainError(404, "not_found", f"No file at {enc_path}.")
+    raw = decrypt_bytes(enc_path.read_bytes(), passphrase)
+    out_bundle.parent.mkdir(parents=True, exist_ok=True)
+    out_bundle.write_bytes(raw)
+    return {"out": str(out_bundle.resolve()), "bytes": len(raw)}

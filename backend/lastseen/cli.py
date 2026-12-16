@@ -35,6 +35,27 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("seed", help="load the sample home into an empty world")
     sub.add_parser("rebuild", help="rebuild the SQLite projection from the world repo")
     sub.add_parser("compact", help="delta-pack git history and build commit-graph for space efficiency (spec 050)")
+    arch = sub.add_parser("archive", help="bundle full git history and optionally squash to a single snapshot commit")
+    arch.add_argument("--out", type=Path, help="output .bundle path (default: data/archives/world-<ts>.bundle)")
+    arch.add_argument("--squash", action="store_true", help="squash history to a single snapshot after writing the bundle")
+    prune = sub.add_parser("prune-blobs", help="report or remove orphan photo blobs not referenced by data/world")
+    prune.add_argument("--apply", action="store_true", help="actually delete orphan blobs (default: dry-run)")
+    sync_p = sub.add_parser("sync", help="configure or push opt-in private remote backup sync for data/world")
+    sync_p.add_argument("sync_cmd", choices=["status", "configure", "push"], default="status", nargs="?")
+    sync_p.add_argument("--url", type=str, help="private remote git URL or bare repo path (for configure)")
+    sync_p.add_argument("--branch", type=str, default="main")
+    sync_p.add_argument("--auto-push", action="store_true")
+    sync_p.add_argument("--confirm-private", action="store_true")
+    sync_p.add_argument("--dry-run", action="store_true")
+    rem_p = sub.add_parser("remind", help="evaluate or proactively dispatch home inventory reminders (cron-ready)")
+    rem_p.add_argument("--dispatch", action="store_true", help="send to configured webhook (default: print digest)")
+    rem_p.add_argument("--webhook", type=str, help="override webhook URL")
+    rem_p.add_argument("--min-priority", type=int, default=None, help="1 (urgent) .. 5 (all)")
+    rem_p.add_argument("--force", action="store_true", help="deliver even if digest hash is unchanged")
+    cal_p = sub.add_parser("calendar", help="export a subscribable .ics calendar of loans, warranties, and check-ups")
+    cal_p.add_argument("--out", type=Path, help="output .ics file (default: ~/lastseen-reminders.ics; - for stdout)")
+    ts_p = sub.add_parser("tailscale", help="show Tailnet PWA + remote access configuration and commands (spec 026)")
+    ts_p.add_argument("--port", type=int, default=8000)
     export = sub.add_parser("export", help="write a self-checked backup: history, photos, a CSV and a manifest")
     export.add_argument("--out", type=Path, help="the archive to write (default: ~/lastseen-YYYYMMDD.tar.gz)")
     restore = sub.add_parser("restore", help="restore a backup into an empty folder and check it")
@@ -141,6 +162,83 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Compacted git history at {res['head'][:7] if res['head'] else 'empty'}: "
               f"loose {b['loose_objects']} -> {a['loose_objects']}, "
               f"packed {a['packed_objects']} ({a['git_bytes']:,} B, saved {res['saved_bytes']:,} B).")
+        return
+    if args.cmd == "archive":
+        res = world.archive_history(out_path=args.out, squash=args.squash)
+        mode = "squashed to 1 snapshot commit" if res["squashed"] else "lossless bundle only"
+        print(f"Archived history ({mode}) to {res['bundle']} ({res['bundle_bytes']:,} B); "
+              f"head {res['head_before'][:7]} -> {res['head_after'][:7]}, saved {res['saved_bytes']:,} B.")
+        return
+    if args.cmd == "prune-blobs":
+        res = world.prune_orphan_blobs(dry_run=not args.apply)
+        verb = "Removed" if not res["dry_run"] else "Found"
+        print(f"{verb} {_plural(res['orphan_count'], 'orphan photo', 'orphan photos')} "
+              f"({res['reclaimed_bytes']:,} B; {res['referenced_count']} referenced).")
+        return
+    if args.cmd == "sync":
+        from . import sync as sync_module
+        try:
+            if args.sync_cmd == "configure":
+                res = sync_module.configure_sync(
+                    world,
+                    remote_url=args.url or "",
+                    branch=args.branch,
+                    auto_push_on_compact=args.auto_push,
+                    confirm_private=args.confirm_private,
+                )
+                print(f"Configured private backup remote -> {res['remote_url']} (branch {res['branch']}).")
+            elif args.sync_cmd == "push":
+                res = sync_module.sync_push(world, dry_run=args.dry_run)
+                tag = " (dry-run)" if args.dry_run else ""
+                print(f"Synced {res['head'][:7]} to {res['remote_url']}{tag}.")
+            else:
+                res = sync_module.sync_status(world)
+                if not res["configured"]:
+                    print("Backup sync is not configured. Run: lastseen sync configure --url <private-repo-url>")
+                else:
+                    state = "up to date" if res["up_to_date"] else "pending push"
+                    print(f"Remote: {res['remote_url']} (branch {res['branch']}, {state}; last synced {res['last_synced_at'] or 'never'}).")
+        except DomainError as exc:
+            print(f"lastseen sync: {exc.detail}", file=sys.stderr)
+            raise SystemExit(1) from None
+        return
+    if args.cmd == "remind":
+        from . import reminders as reminders_module
+        try:
+            res = reminders_module.dispatch_reminders(
+                world,
+                webhook_url=args.webhook,
+                min_priority=args.min_priority,
+                dry_run=not args.dispatch,
+                force=args.force,
+            )
+            print(res["markdown"])
+            if res.get("delivered"):
+                print(f"Delivered to webhook (HTTP {res['status_code']}).")
+            elif args.dispatch:
+                print(f"Not delivered ({res.get('skipped_reason')}).")
+        except DomainError as exc:
+            print(f"lastseen remind: {exc.detail}", file=sys.stderr)
+            raise SystemExit(1) from None
+        return
+    if args.cmd == "calendar":
+        from .integrations import export_calendar_ics
+        ics = export_calendar_ics(world)
+        if str(args.out) == "-":
+            sys.stdout.write(ics)
+            return
+        out = (args.out or _home() / "lastseen-reminders.ics").expanduser()
+        out.write_text(ics, encoding="utf-8", newline="")
+        print(f"Wrote calendar feed to {out}.")
+        return
+    if args.cmd == "tailscale":
+        from .guard import access_status
+        info = access_status(port=args.port)
+        print("Tailnet PWA & Remote Access (spec 026):")
+        print(f"  Allowed hosts: {', '.join(info['allowed_hosts']) or '(loopback only)'}")
+        print(f"  API token set: {'yes' if info['api_token_configured'] else 'no'}")
+        print(f"  1. {info['tailscale_commands']['serve']}")
+        print(f"  2. {info['tailscale_commands']['env_powershell']}")
         return
     print(seed(world, rhythm=True) if args.cmd == "seed" else world.rebuild())
 

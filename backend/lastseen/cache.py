@@ -6,8 +6,10 @@ Purely in-memory: never writes files into `data/` during reads so backups and re
 from __future__ import annotations
 
 import copy
+import json
 import threading
 from collections import Counter, OrderedDict
+from pathlib import Path
 from typing import Any, Callable
 
 
@@ -87,6 +89,53 @@ class WorldCache:
         with self._lock:
             return self.item_freq.most_common(limit)
 
+    def top_queries(self, limit: int = 8) -> list[tuple[str, int]]:
+        with self._lock:
+            return self.query_freq.most_common(limit)
+
+    def export_frequencies(self, max_entries: int = 250) -> dict[str, Any]:
+        """Snapshot LFU counters for optional persistence across restarts."""
+        with self._lock:
+            return {
+                "version": 1,
+                "query_freq": dict(self.query_freq.most_common(max_entries)),
+                "item_freq": dict(self.item_freq.most_common(max_entries)),
+            }
+
+    def load_frequencies(self, payload: dict[str, Any]) -> None:
+        """Restore LFU counters from a persisted snapshot (additive/idempotent)."""
+        if not isinstance(payload, dict):
+            return
+        with self._lock:
+            for q, n in (payload.get("query_freq") or {}).items():
+                if isinstance(q, str) and q and isinstance(n, int) and n > 0:
+                    self.query_freq[q] = max(self.query_freq[q], n)
+            for iid, n in (payload.get("item_freq") or {}).items():
+                if isinstance(iid, str) and iid and isinstance(n, int) and n > 0:
+                    self.item_freq[iid] = max(self.item_freq[iid], n)
+
+    def save_to_file(self, path: Path, max_entries: int = 250) -> dict[str, Any]:
+        """Atomically persist LFU counters to `path` (called explicitly, never during GET reads)."""
+        path = Path(path)
+        data = self.export_frequencies(max_entries=max_entries)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+        tmp.replace(path)
+        return data
+
+    def load_from_file(self, path: Path) -> bool:
+        """Read-only load of persisted LFU counters on boot. Returns True if loaded."""
+        path = Path(path)
+        if not path.is_file():
+            return False
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        self.load_frequencies(payload)
+        return True
+
     def stats(self, head: str | None) -> dict[str, Any]:
         with self._lock:
             self._sync_head(head)
@@ -100,4 +149,5 @@ class WorldCache:
                 "cached_queries": len(self._queries),
                 "max_queries": self.max_queries,
                 "top_queries": [{"query": q, "count": n} for q, n in self.query_freq.most_common(8)],
+                "tracked_items": len(self.item_freq),
             }

@@ -182,6 +182,8 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         if self.store.get_meta("head") != self.repo.head() or self.store.get_meta("schema") != SCHEMA_VERSION:
             self.rebuild()
         self._reload()
+        if self.cache.load_from_file(self.cache_stats_path):
+            self.warm_cache()
 
     # ══ bootstrap / rebuild ═════════════════════════════════════════════════
     def _bootstrap(self) -> None:
@@ -1641,12 +1643,99 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             "cache": self.cache.stats(self.repo.fast_head()),
         }
 
+    @property
+    def cache_stats_path(self) -> Path:
+        """Persisted LFU hot-item & query frequency counters (outside the world repo and exports)."""
+        return self.data_dir / "config" / "cache-stats.json"
+
+    def save_cache_stats(self) -> dict:
+        """Persist WorldCache LFU counters to `data/config/cache-stats.json` (explicit write only)."""
+        return self.cache.save_to_file(self.cache_stats_path)
+
+    def warm_cache(self, top_queries: int = 8) -> dict:
+        """Pre-warm core state caches and top persisted queries in memory (read-only on disk)."""
+        self.category_tree()
+        self.location_tree()
+        self.summary()
+        self.hot_items(12)
+        warmed_queries: list[str] = []
+        for q, _ in self.cache.top_queries(max(0, int(top_queries))):
+            try:
+                self.search(q, limit=10)
+                warmed_queries.append(q)
+            except Exception:  # noqa: BLE001
+                continue
+        return {
+            "head": self.repo.fast_head(),
+            "warmed_queries": warmed_queries,
+            "cache": self.cache.stats(self.repo.fast_head()),
+        }
+
     def compact_storage(self) -> dict:
         """Compact git objects into a single delta-packed packfile + commit-graph (ADR-0020)."""
         with self._lock:
             result = self.repo.compact()
             self.cache.invalidate(result["head"])
-            return result | {"storage": self.storage_stats()}
+            if self.cache.query_freq or self.cache.item_freq:
+                try:
+                    self.save_cache_stats()
+                except OSError:
+                    pass
+            sync_result = None
+            from . import sync as sync_module
+            if sync_module.load_sync_config(self.data_dir).get("auto_push_on_compact"):
+                try:
+                    sync_result = sync_module.sync_push(self)
+                except DomainError as exc:
+                    sync_result = {"error": exc.code, "detail": exc.detail}
+            out = result | {"storage": self.storage_stats()}
+            if sync_result is not None:
+                out["sync"] = sync_result
+            return out
+
+    def archive_history(self, out_path: Path | None = None, squash: bool = False) -> dict:
+        """Create a lossless git bundle of full history, and optionally squash `data/world` to a single
+        snapshot commit while keeping every working-tree file verbatim and rebuilding SQLite."""
+        with self._lock:
+            head = self.repo.head()
+            if not head:
+                raise DomainError(409, "empty_world", "World repo has no commits yet.")
+            if out_path is None:
+                stamp = now().strftime("%Y%m%dT%H%M%S")
+                out_path = self.data_dir / "archives" / f"world-{stamp}-{head[:7]}.bundle"
+            try:
+                res = self.repo.archive_history(Path(out_path), squash=squash)
+            except WorldWriteError as exc:
+                raise DomainError(422, "archive_failed", str(exc)) from None
+            if squash:
+                self.rebuild()
+            return res | {"storage": self.storage_stats()}
+
+    def prune_orphan_blobs(self, dry_run: bool = True) -> dict:
+        """Find (and optionally delete) photo blobs in `data/blobs/` no longer referenced by `data/world`."""
+        from .backup import referenced_blobs
+        with self._lock:
+            referenced = referenced_blobs(self.repo.root)
+            orphans: list[dict] = []
+            reclaimed = 0
+            if self.blobs.exists():
+                for path in sorted(self.blobs.rglob("*.jpg")):
+                    if not path.is_file():
+                        continue
+                    sha = path.stem
+                    if sha not in referenced:
+                        size = path.stat().st_size
+                        orphans.append({"sha": sha, "bytes": size})
+                        reclaimed += size
+                        if not dry_run:
+                            path.unlink(missing_ok=True)
+            return {
+                "dry_run": dry_run,
+                "referenced_count": len(referenced),
+                "orphan_count": len(orphans),
+                "reclaimed_bytes": reclaimed,
+                "orphans": orphans,
+            }
 
     def hot_items(self, limit: int = 12) -> list[dict]:
         """Most commonly used, moved, pinned, and queried items with their current state."""

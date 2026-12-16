@@ -54,7 +54,7 @@ CREATE INDEX IF NOT EXISTS events_at ON events(at);
 CREATE TABLE IF NOT EXISTS commits (
   sha TEXT PRIMARY KEY, ord INTEGER NOT NULL, at TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, body TEXT NOT NULL, event TEXT, items TEXT NOT NULL, places TEXT NOT NULL,
-  files TEXT NOT NULL, undoes TEXT, via TEXT,
+  files TEXT NOT NULL, undoes TEXT, via TEXT, by_actor TEXT,
   happened_at TEXT, weekday INTEGER, hour INTEGER, routine TEXT, returns TEXT, moves TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS commits_via ON commits(via);
@@ -93,7 +93,8 @@ LIST_TABLES = ("categories", "locations", "outfits", "lists", "routines")
 # 7: loans, items gain `home` and `owner` (spec 034); 8: the `scans` table goes with the photo map (spec 048), and
 # commits gain `via` (spec 046: a change your assistant's journal made, "journal <entry hash>")
 # 9: commits gain happened_at, weekday, hour, routine, returns and moves (spec 049: history you can mine)
-SCHEMA_VERSION = "9"
+# 10: commits gain by_actor (spec 013: household `By:` trailer)
+SCHEMA_VERSION = "10"
 
 
 class Store:
@@ -582,12 +583,12 @@ class Store:
         local = parse_dt(happened).astimezone()
         self.conn.execute(
             "INSERT OR REPLACE INTO commits(sha, ord, at, day, kind, subject, body, event, items, places, files,"
-            " undoes, via, happened_at, weekday, hour, routine, returns, moves)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " undoes, via, by_actor, happened_at, weekday, hour, routine, returns, moves)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (row["sha"], ord_, row["at"], local_day(row["at"]), row["kind"], row["subject"], row["body"],
              row["event"], json.dumps(row["items"]), json.dumps(row["places"]), json.dumps(row["files"]),
-             row.get("undoes"), row.get("via"), happened, local.weekday(), local.hour, row.get("routine"),
-             row.get("returns"), json.dumps(row.get("moves") or [])))
+             row.get("undoes"), row.get("via"), row.get("by"), happened, local.weekday(), local.hour,
+             row.get("routine"), row.get("returns"), json.dumps(row.get("moves") or [])))
 
     def add_commit(self, row: dict) -> None:
         with self._lock, self.conn:
@@ -599,7 +600,7 @@ class Store:
         return {"sha": r["sha"], "ord": r["ord"], "at": r["at"], "day": r["day"], "kind": r["kind"],
                 "subject": r["subject"], "body": r["body"], "event": r["event"], "items": json.loads(r["items"]),
                 "places": json.loads(r["places"]), "files": json.loads(r["files"]), "undoes": r["undoes"],
-                "via": r["via"], "happened_at": r["happened_at"], "weekday": r["weekday"], "hour": r["hour"],
+                "via": r["via"], "by": r["by_actor"], "happened_at": r["happened_at"], "weekday": r["weekday"], "hour": r["hour"],
                 "routine": r["routine"], "returns": r["returns"], "moves": json.loads(r["moves"] or "[]")}
 
     def commits_via(self, refs: list[str]) -> dict[str, str]:
