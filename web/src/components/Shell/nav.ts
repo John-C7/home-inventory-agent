@@ -20,6 +20,7 @@ export const CATALOGUE: NavLink[] = [
   { hash: "#/history", label: "History", icon: "history" },
   { hash: "#/wardrobe", label: "Wardrobe", icon: "shirt" },
   { hash: "#/map", label: "Map", icon: "map" },
+  { hash: "#/settings", label: "Settings", icon: "gear" },
   { hash: "#/start", label: "Get started", icon: "flag" },
 ];
 

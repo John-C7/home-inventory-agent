@@ -85,7 +85,8 @@ export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTM
   const stale = !!query && (results.loading || debounced !== q || opening);
   const pinned = s?.pinned ?? [];
   const recent = (s?.recent_items ?? []).filter((r) => !r.pinned).slice(0, MAX_RECENT_CHIPS);
-  const hotChips = (hot.data ?? []).filter((h) => !h.pinned && h.hot_score > 0).slice(0, 5);
+  const recentIds = new Set(recent.map((r) => r.id));
+  const hotChips = (hot.data ?? []).filter((h) => !h.pinned && h.hot_score > 0 && !recentIds.has(h.id)).slice(0, 5);
   const own = [...pinned.map((p) => p.name), ...recent.map((r) => r.name)];
   const placeholder = own.length ? `${own.slice(0, 2).map((n) => n.toLowerCase()).join(", ")}, or “the bag”…` : "a thing, or a place like “the bag”";
   const showRecentSearches = focused && !q && recentSearches.length > 0;
@@ -136,7 +137,7 @@ export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTM
           <div className="chips" aria-label="Try">
             {EXAMPLES.map((ex) => <Chip key={ex} onClick={() => setQ(ex)}>{ex}</Chip>)}
           </div>
-        ) : (pinned.length > 0 || recent.length > 0) && (
+        ) : (pinned.length > 0 || recent.length > 0 || hotChips.length > 0) && (
           <div className={query ? "find-chips has-query" : "find-chips"}>
             {pinned.length > 0 && (
               <div className="chip-row" role="group" aria-labelledby="pinned-label">

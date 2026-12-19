@@ -16,17 +16,44 @@ export class ApiError extends Error {
  * make changes here (a custom header needs a CORS preflight, which lastseen never grants; SC-040-18). */
 export const APP_HEADER = { "X-Lastseen": "1" } as const;
 
+export const ACTOR_KEY = "lastseen.actor";
+const WRITE_METHODS = new Set(["POST", "PATCH", "PUT", "DELETE"]);
+
+export function readActor(): string {
+  try {
+    return (typeof localStorage === "undefined" ? "" : localStorage.getItem(ACTOR_KEY) ?? "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function saveActor(name: string): void {
+  const cleaned = name.trim();
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (cleaned) localStorage.setItem(ACTOR_KEY, cleaned);
+    else localStorage.removeItem(ACTOR_KEY);
+  } catch {
+    /* private window / storage disabled */
+  }
+}
+
 export const UNREACHABLE = "Can't reach the lastseen API. Is `make api` running?";
 /** Fired on window when a request couldn't reach the API at all, so the health banner checks at once. */
 export const UNREACHABLE_EVENT = "lastseen:unreachable";
 
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method, headers: { ...APP_HEADER } };
+  const headers: Record<string, string> = { ...APP_HEADER };
+  if (WRITE_METHODS.has(method.toUpperCase())) {
+    const actor = readActor();
+    if (actor) headers["X-Lastseen-Actor"] = actor;
+  }
+  const init: RequestInit = { method, headers };
   if (body instanceof FormData) {
     init.body = body;
   } else if (body !== undefined) {
     init.body = JSON.stringify(body);
-    (init.headers as Record<string, string>)["Content-Type"] = "application/json";
+    headers["Content-Type"] = "application/json";
   }
   let res: Response;
   try {

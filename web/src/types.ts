@@ -1000,3 +1000,135 @@ export interface StorageStats {
     top_queries: { query: string; count: number }[];
   };
 }
+
+// ── Settings, backup sync, reminders & integrations ─────────────────────────
+export interface StorageCompactResult {
+  head: string;
+  saved_bytes: number;
+  before: StorageStats["git"];
+  after: StorageStats["git"];
+  storage?: StorageStats;
+  sync?: Record<string, unknown>;
+}
+
+export interface CacheSaveResult {
+  saved: boolean;
+  path: string;
+  counters: Record<string, unknown>;
+}
+
+export interface CacheWarmResult {
+  head: string | null;
+  warmed_queries: string[];
+  cache: StorageStats["cache"];
+}
+
+export interface BlobPruneResult {
+  dry_run: boolean;
+  referenced_count: number;
+  orphan_count: number;
+  reclaimed_bytes: number;
+  orphans: { sha: string; bytes: number }[];
+}
+
+export interface ArchiveResult {
+  bundle: string;
+  bundle_bytes: number;
+  squashed: boolean;
+  head_before: string;
+  head_after: string;
+  saved_bytes: number;
+  storage?: StorageStats;
+}
+
+export interface SyncStatus {
+  configured: boolean;
+  remote_url: string | null;
+  branch: string;
+  auto_push_on_compact: boolean;
+  last_synced_at: string | null;
+  last_synced_head: string | null;
+  head?: string | null;
+  up_to_date?: boolean;
+  dry_run?: boolean;
+}
+
+export interface ReminderDelivery {
+  sent_at: string;
+  count: number;
+  digest_hash: string;
+  status_code: number;
+}
+
+export interface ReminderConfig {
+  enabled: boolean;
+  interval_minutes: number;
+  webhook_url: string | null;
+  /** Returned by the storage/auth branch when webhook_url is masked. */
+  webhook_configured?: boolean;
+  min_priority: number;
+  last_sent_at: string | null;
+  last_digest_hash: string | null;
+  history: ReminderDelivery[];
+}
+
+export interface ReminderDispatchResult {
+  generated_at: string;
+  min_priority: number;
+  count: number;
+  digest_hash: string;
+  summary: string;
+  markdown: string;
+  reminders: ReminderItem[];
+  delivered: boolean;
+  skipped_reason?: string;
+  status_code?: number;
+  sent_at?: string;
+  webhook_url: string | null;
+  webhook_configured?: boolean;
+}
+
+export interface CalendarSuggestResponse {
+  events_scanned: number;
+  suggestions: {
+    source: string;
+    event: string;
+    start: string | null;
+    location: string | null;
+    matched_lists: { id: string; name: string; item_count: number }[];
+    matched_routines: { id: string; name: string }[];
+    requires_confirmation: boolean;
+  }[];
+  auto_applied: boolean;
+}
+
+export interface TimelineSuggestResponse {
+  total_visits: number;
+  suggestions: {
+    source: string;
+    visited: string;
+    start: string | null;
+    end: string | null;
+    matched_place: { id: string; name: string; phrase: string } | null;
+    matched_routine: { id: string; name: string } | null;
+    suggested_action: string;
+    requires_confirmation: boolean;
+  }[];
+  unmatched_count: number;
+  unmatched_sample: { visited: string; start: string | null; end: string | null }[];
+  auto_applied: boolean;
+}
+
+export interface AccessStatus {
+  loopback: string[];
+  allowed_hosts: string[];
+  remote_enabled: boolean;
+  api_token_configured: boolean;
+  pwa_manifest: string;
+  tailscale_commands: {
+    serve: string;
+    env_unix: string;
+    env_powershell: string;
+  };
+  household_actor_headers: string[];
+}

@@ -30,6 +30,7 @@ export function SettingsPopover({ open, setOpen, route, theme, onTheme, gitDetai
           </label>
           <p className="small muted">Saved in this browser only.</p>
           <div className="popover-actions">
+            <a className="btn btn-quiet btn-small" href="#/settings" onClick={() => setOpen(false)}>Data &amp; settings…</a>
             <Button variant="quiet" size="sm" icon="box" onClick={() => { setOpen(false); onBackup(); }}>Back up…</Button>
             <Button variant="quiet" size="sm" icon="keyboard" className="hide-touch" onClick={() => { setOpen(false); onShortcuts(); }}>
               Keyboard shortcuts
