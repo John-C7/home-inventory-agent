@@ -59,11 +59,12 @@ class WorldCache:
         query_norm: str,
         limit: int,
         loader: Callable[[], dict[str, Any]],
+        record_freq: bool = True,
     ) -> dict[str, Any]:
         key = (head, bucket, query_norm, limit)
         with self._lock:
             self._sync_head(head)
-            if query_norm:
+            if record_freq and query_norm:
                 self.query_freq[query_norm] += 1
             if key in self._queries:
                 self._queries.move_to_end(key)

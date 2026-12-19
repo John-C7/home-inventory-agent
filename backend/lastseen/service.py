@@ -5,6 +5,7 @@ projection. If git fails, the projection is never touched.
 """
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 import threading
@@ -34,7 +35,7 @@ from .undo import UndoMixin, last_seen_block
 from .usage import UsageMixin
 from .util import ago_words, human_time, iso, new_id, now, parse_dt, parse_when, slugify
 from .wardrobe import WardrobeMixin
-from .worldrepo import LOG_DIRS, WorldRepo, WorldWriteError
+from .worldrepo import LOG_DIRS, SAFE_REV, WorldRepo, WorldWriteError
 
 PARENT_KIND = {"room": "home", "zone": "room", "spot": "zone", "virtual": "home", "person": "home"}
 SOURCES = {"manual", "placed", "photo", "detector"}
@@ -172,6 +173,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         self._lock = threading.RLock()
         self.cache = WorldCache()
         self._search_index: list[search.Entry] | None = None
+        self._loaded_head: str | None = None
         self.categories: dict[str, dict] = {}
         self.locations: dict[str, dict] = {}
         self.repo.init()
@@ -259,10 +261,140 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             self._reload()
             return {"items": len(items), **{k: len(v) for k, v in logs.items()}, "head": head}
 
+    def _sync_incremental(self, store_head: str, repo_head: str) -> bool:
+        """Incrementally index commits in `store_head..repo_head`. Returns False if a full rebuild is safer."""
+        if not (SAFE_REV.fullmatch(store_head) and self.repo.is_ancestor(store_head, repo_head)):
+            return False
+        diff_status = self.repo.git(
+            "diff-tree", "--no-commit-id", "-r", "--no-renames", "--name-status", store_head, repo_head,
+            check=False,
+        )
+        for line in diff_status.splitlines():
+            status, _, path = line.partition("\t")
+            if status.startswith("D") and (path.startswith("items/") or path.endswith(".yaml")
+                                           or path.split("/", 1)[0] in LOG_DIRS):
+                return False
+        new_shas = [s.strip() for s in self.repo.git(
+            "rev-list", "--reverse", f"{store_head}..{repo_head}", check=False
+        ).splitlines() if s.strip()]
+        if not new_shas:
+            return False
+        list_files = {
+            "categories.yaml": "categories",
+            "locations.yaml": "locations",
+            "outfits.yaml": "outfits",
+            "lists.yaml": "lists",
+            "routines.yaml": "routines",
+        }
+        touched_lists: set[str] = set()
+        item_latest: dict[str, str] = {}
+        logs: list[tuple[str, dict, str]] = []
+        retractions: list[tuple[str, dict, str]] = []
+        commit_rows: list[dict] = []
+        for sha in new_shas:
+            rows = self.repo.describe(sha)
+            if not rows:
+                return False
+            row = rows[0]
+            commit_rows.append(row)
+            for rel in row["files"]:
+                if rel in list_files:
+                    touched_lists.add(list_files[rel])
+                elif rel.startswith("items/") and rel.endswith(".yaml"):
+                    item_latest[rel] = sha
+            patch = self.repo.git(
+                "show", "-p", "--unified=0", "--no-color", "--no-renames", "--format=", sha, "--", *LOG_DIRS,
+                check=False,
+            )
+            current = ""
+            for line in patch.splitlines():
+                if line.startswith("diff --git a/"):
+                    current = line.split(" b/", 1)[1]
+                elif line.startswith("-{") and current.endswith(".jsonl"):
+                    return False
+                elif line.startswith("+{") and current.endswith(".jsonl"):
+                    log_name = current.split("/", 1)[0]
+                    if log_name not in LOG_DIRS:
+                        continue
+                    try:
+                        rec = json.loads(line[1:])
+                    except ValueError:
+                        return False
+                    if "retracts" in rec:
+                        retractions.append((log_name, rec, sha))
+                    else:
+                        logs.append((log_name, rec, sha))
+        lists_data: dict[str, list[dict]] = {}
+        if touched_lists:
+            ordered_tables = sorted(touched_lists)
+            specs = [f"{repo_head}:{t}.yaml" for t in ordered_tables]
+            for table, (_, content) in zip(ordered_tables, self.repo.cat_many(specs)):
+                lists_data[table] = (yaml.safe_load(content) if content else []) or []
+        items_data: list[tuple[dict, str | None, str | None]] = []
+        if item_latest:
+            ordered_items = sorted(item_latest.items())
+            specs = [f"{sha}:{rel}" for rel, sha in ordered_items]
+            for (rel, sha), (blob, content) in zip(ordered_items, self.repo.cat_many(specs)):
+                if content is None:
+                    return False
+                parsed = yaml.safe_load(content)
+                if not isinstance(parsed, dict) or "id" not in parsed:
+                    return False
+                items_data.append((item_doc(parsed), sha, blob))
+        self.store.apply_incremental(
+            lists=lists_data,
+            items=items_data,
+            logs=logs,
+            retractions=retractions,
+            commits=commit_rows,
+            head=repo_head,
+        )
+        self._reload()
+        return True
+
+    def sync_if_stale(self) -> bool:
+        """Detect external git commits (or another process updating SQLite) and refresh projection/memory.
+
+        Fast path is read-only (no lock, no write, no git subprocess) when repo HEAD, SQLite projection
+        head, and in-memory `_loaded_head` all match.
+        """
+        repo_head = self.repo.fast_head()
+        store_head = self.store.head()
+        if repo_head is None:
+            return False
+        if repo_head == store_head == self._loaded_head:
+            return False
+        with self._lock:
+            repo_head = self.repo.fast_head()
+            store_head = self.store.head()
+            if repo_head is None:
+                return False
+            if repo_head == store_head:
+                if store_head == self._loaded_head:
+                    return False
+                self._reload()
+                return True
+            with self.repo.file_lock():
+                repo_head = self.repo.fast_head()
+                store_head = self.store.head()
+                if repo_head is None:
+                    return False
+                if repo_head == store_head:
+                    if store_head == self._loaded_head:
+                        return False
+                    self._reload()
+                    return True
+                try:
+                    synced = bool(store_head) and self._sync_incremental(store_head, repo_head)
+                except Exception:  # noqa: BLE001
+                    synced = False
+                if not synced:
+                    self.rebuild()
+                return True
+
     def _index_commit(self, sha: str) -> None:
         """Add a new commit to the commit index (spec 020). Never fails a write: the index is a
-        projection, and `rebuild()` recreates it from git."""
-        self.cache.invalidate(sha)
+        projection, and `rebuild()` recreates it from git. Does not advance cache head before SQLite commits."""
         try:
             for row in self.repo.describe(sha):
                 self.store.add_commit(row)
@@ -276,7 +408,8 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         self.lists = {x["id"]: x for x in self.store.get_list("lists")}
         self.routines = {x["id"]: x for x in self.store.get_list("routines")}
         self._search_index = None
-        self.cache.invalidate(self.repo.head())
+        self._loaded_head = self.store.head()
+        self.cache.invalidate(self._loaded_head)
 
     # ══ categories (spec 001) ═══════════════════════════════════════════════
     def category_path(self, cid: str) -> list[str]:
@@ -309,6 +442,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         return "clothing" in self.category_ancestors(cid)
 
     def category_tree(self) -> list[dict]:
+        self.sync_if_stale()
         def load():
             direct: dict[str, int] = {}
             for item in self.store.items():
@@ -327,7 +461,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                 return nodes
             return build(None)
 
-        return self.cache.get_state(self.repo.fast_head(), "category_tree", load)
+        return self.cache.get_state(self.store.head(), "category_tree", load)
 
     def suggest_category(self, name: str, brand: str = "", tags=None, prepared=None) -> list[dict]:
         """`prepared`: `self._prepared_categories()`, when suggesting for many items at once (B-14)."""
@@ -445,6 +579,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         made inside it see the latest state. `message` is a string or `message(result)`. Returns
         `(commit, result)`."""
         with self._lock:
+            self.sync_if_stale()
             docs = [dict(d) for d in self.store.get_list(table)]
             new_docs, result = fn(docs)
             text = message(result) if callable(message) else message
@@ -515,6 +650,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                 "kind": self.locations[lid]["kind"]}
 
     def location_tree(self) -> list[dict]:
+        self.sync_if_stale()
         def load():
             direct: dict[str, int] = {}
             for item in self.store.items():
@@ -542,7 +678,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                 return nodes
             return build(None)
 
-        return self.cache.get_state(self.repo.fast_head(), "location_tree", load)
+        return self.cache.get_state(self.store.head(), "location_tree", load)
 
     def create_location(self, data: dict, when: datetime | None = None) -> dict:
         name = _clean(data.get("name"))
@@ -1011,6 +1147,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
 
     def _write_items(self, docs: list[dict], message: str, when=None) -> str | None:
         with self._lock:
+            self.sync_if_stale()
             with self.repo.transaction(message, when) as tx:
                 for d in docs:
                     tx.write_yaml(f"items/{d['id']}.yaml", item_yaml(d))
@@ -1029,6 +1166,8 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             rows.append((item_doc(d), sha or version.get("commit"), b or version.get("blob")))
         self.store.put_items(rows, sha)
         self._search_index = None
+        self._loaded_head = self.store.head()
+        self.cache.invalidate(self._loaded_head)
         return rows
 
     def _check_photo(self, sha: str | None) -> None:
@@ -1126,6 +1265,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         or not it has a sighting (spec 035). `patches`:
         {item id: fields} set on those item files in the same commit (spec 034: a borrowed thing's owner)."""
         with self._lock:
+            self.sync_if_stale()
             changed: dict[str, dict] = {}
             with self.repo.transaction(message, when) as tx:
                 tx.event = event
@@ -1172,6 +1312,8 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                     blobs.update({d["id"]: b for d, b in zip(docs, resolved)})
             self.store.add_sightings([r for r, _ in pairs], sha, rows, sha)
             self._search_index = None
+            self._loaded_head = self.store.head()
+            self.cache.invalidate(self._loaded_head)
             return sha
 
     def record_check(self, data: dict, when: datetime | None = None) -> dict:
@@ -1191,10 +1333,13 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             check_session(data["session"], recorded)
             rec["session"] = data["session"]
         with self._lock:
+            self.sync_if_stale()
             with self.repo.transaction(f"checked: {item['name']} not at {self.locations[lid]['name']}",
                                        when) as tx:
                 tx.append_jsonl(f"checks/{checked_at.astimezone():%Y/%m/%d}.jsonl", [rec])
             self.store.add_check(rec, tx.sha, tx.sha)
+            self._loaded_head = self.store.head()
+            self.cache.invalidate(self._loaded_head)
             return {"check": rec | {"commit": tx.sha}, "commit": tx.sha}
 
     def recent_locations(self, limit: int = 6) -> list[dict]:
@@ -1340,7 +1485,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             return {"checks": self.store.live_checks(), "uses": newest, "loans": self.store.open_loans_by_item(),
                     "by_id": by_id, "contents_counts": counts}
 
-        return self.cache.get_state(self.repo.fast_head(), "evidence", load)
+        return self.cache.get_state(self.store.head(), "evidence", load)
 
     def checked_not_at(self, doc: dict, checks: list[dict]) -> list[dict]:
         """Places you looked for it since you last saw it, one per place, newest first (spec 030)."""
@@ -1397,6 +1542,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         }
 
     def item_detail(self, iid: str) -> dict:
+        self.sync_if_stale()
         doc = self.store.item(iid)
         if not doc:
             raise DomainError(404, "not_found", f"No item called '{iid}'.")
@@ -1406,6 +1552,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
 
     def list_items(self, category: str | None = None, location: str | None = None,
                    stale_days: int | None = None, include_archived: bool = False) -> list[dict]:
+        self.sync_if_stale()
         cutoff = now() - timedelta(days=stale_days) if stale_days else None
         ev = self._evidence()
         out = []
@@ -1468,21 +1615,27 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                             "count": direct.get(l["id"], 0)})
             return out
 
-        return self.cache.get_state(self.repo.fast_head(), "place_entries", load)
+        return self.cache.get_state(self.store.head(), "place_entries", load)
 
-    def search(self, q: str, limit: int = 8) -> dict:
-        """Spec 004, with spec 030's place questions, relative cutoff, and HEAD-keyed query LRU cache (spec 050)."""
+    def _search_cached(self, q: str, limit: int = 8, *, record_freq: bool = True) -> dict:
         q_raw = (q or "").strip()
         if not q_raw:
             return {"query": q_raw, "tokens": [], "results": [], "suggestions": [], "place": None}
         q_norm = " ".join(q_raw.lower().split())
-        bucket = int(now().timestamp() // 10)
+        bucket = int(now().timestamp() // 60)
         res = self.cache.get_query(
-            self.repo.fast_head(), bucket, q_norm, limit, lambda: self._search_uncached(q_raw, limit)
+            self.store.head(), bucket, q_norm, limit,
+            lambda: self._search_uncached(q_raw, limit),
+            record_freq=record_freq,
         )
-        if res.get("results"):
+        if record_freq and res.get("results"):
             self.cache.record_item_access(res["results"][0]["item"]["id"], 1)
         return res
+
+    def search(self, q: str, limit: int = 8) -> dict:
+        """Spec 004, with spec 030's place questions, relative cutoff, and HEAD-keyed query LRU cache (spec 050)."""
+        self.sync_if_stale()
+        return self._search_cached(q, limit, record_freq=True)
 
     def _search_uncached(self, q: str, limit: int = 8) -> dict:
         """Spec 004, with spec 030's place questions ("things in the bag" → a place card first, and items
@@ -1544,6 +1697,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                 and not self.is_person(i["last_seen"]["location"])]
 
     def summary(self) -> dict:
+        self.sync_if_stale()
         t = now()
         items = self.store.items()
         ev = self._evidence()
@@ -1599,6 +1753,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         return out
 
     def organise(self) -> dict:
+        self.sync_if_stale()
         t = now()
         items = self.store.items()
         ev = self._evidence()
@@ -1628,6 +1783,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
     # ══ storage & hot items (spec 050, ADR-0020) ═════════════════════════════
     def storage_stats(self) -> dict:
         """Git repo compactness, SQLite projection size, photo blobs, and live cache telemetry."""
+        self.sync_if_stale()
         db_path = self.data_dir / "lastseen.db"
         db_bytes = db_path.stat().st_size if db_path.exists() else 0
         blobs = list(self.blobs.rglob("*.jpg")) if self.blobs.exists() else []
@@ -1640,7 +1796,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             "blob_bytes": blob_bytes,
             "commits": self.store.count("commits"),
             "items": len(self.store.items()),
-            "cache": self.cache.stats(self.repo.fast_head()),
+            "cache": self.cache.stats(self.store.head()),
         }
 
     @property
@@ -1661,21 +1817,22 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         warmed_queries: list[str] = []
         for q, _ in self.cache.top_queries(max(0, int(top_queries))):
             try:
-                self.search(q, limit=10)
+                self._search_cached(q, limit=10, record_freq=False)
                 warmed_queries.append(q)
             except Exception:  # noqa: BLE001
                 continue
+        head = self.store.head()
         return {
-            "head": self.repo.fast_head(),
+            "head": head,
             "warmed_queries": warmed_queries,
-            "cache": self.cache.stats(self.repo.fast_head()),
+            "cache": self.cache.stats(head),
         }
 
     def compact_storage(self) -> dict:
         """Compact git objects into a single delta-packed packfile + commit-graph (ADR-0020)."""
         with self._lock:
             result = self.repo.compact()
-            self.cache.invalidate(result["head"])
+            self.cache.invalidate(self.store.head())
             if self.cache.query_freq or self.cache.item_freq:
                 try:
                     self.save_cache_stats()
@@ -1739,6 +1896,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
 
     def hot_items(self, limit: int = 12) -> list[dict]:
         """Most commonly used, moved, pinned, and queried items with their current state."""
+        self.sync_if_stale()
         limit = max(1, min(int(limit), 50))
         items = self.store.items()
         ev = self._evidence()
@@ -1755,7 +1913,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                 search_n[q["item"]] = search_n.get(q["item"], 0) + 1
             return sight_n, use_n, search_n
 
-        sight_n, use_n, search_n = self.cache.get_state(self.repo.fast_head(), "activity_counts", base_counts)
+        sight_n, use_n, search_n = self.cache.get_state(self.store.head(), "activity_counts", base_counts)
         query_freq = dict(self.cache.top_accessed_items(200))
         scored = []
         for doc in items:

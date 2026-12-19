@@ -7,19 +7,103 @@ Settings and delivery history live in `data/config/reminders.json` (outside `dat
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import logging
+import os
+import socket
 import threading
 import urllib.error
 import urllib.request
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from .errors import DomainError
-from .util import iso, now
+from .util import iso, now, parse_dt
 
 log = logging.getLogger("lastseen.reminders")
+WEBHOOK_MASK = "•••"
+ALLOW_PRIVATE_WEBHOOKS_ENV = "LASTSEEN_ALLOW_PRIVATE_WEBHOOKS"
+
+
+def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
+def validate_webhook_url(url: str, *, resolve_dns: bool = True, fail_on_dns_error: bool = False) -> str:
+    """Validate that `url` is an http(s) URL and (unless explicitly allowed) does not target
+    private, loopback, link-local, reserved, multicast, or unspecified addresses."""
+    raw = (url or "").strip()
+    if not raw:
+        raise DomainError(422, "validation_error", "webhook_url must start with http:// or https://.")
+    try:
+        parts = urlsplit(raw)
+        host = (parts.hostname or "").lower().rstrip(".")
+        port = parts.port
+    except ValueError:
+        raise DomainError(422, "validation_error", "webhook_url is not a valid URL.") from None
+    if parts.scheme not in ("http", "https") or not host:
+        raise DomainError(422, "validation_error", "webhook_url must start with http:// or https://.")
+    if os.environ.get(ALLOW_PRIVATE_WEBHOOKS_ENV) == "1":
+        return raw
+    if host in ("localhost", "localhost.localdomain") or host.endswith(".localhost"):
+        raise DomainError(422, "validation_error", "webhook_url cannot target a private or loopback address.")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None:
+        if _is_blocked_ip(ip):
+            raise DomainError(422, "validation_error", "webhook_url cannot target a private, loopback, or link-local address.")
+        return raw
+    if resolve_dns:
+        try:
+            infos = socket.getaddrinfo(host, port or (443 if parts.scheme == "https" else 80), type=socket.SOCK_STREAM)
+        except OSError as exc:
+            if fail_on_dns_error:
+                raise DomainError(422, "validation_error", f"webhook_url hostname could not be resolved: {exc}") from None
+            return raw
+        for info in infos:
+            addr = info[4][0]
+            try:
+                resolved = ipaddress.ip_address(addr.split("%", 1)[0])
+            except ValueError:
+                continue
+            if _is_blocked_ip(resolved):
+                raise DomainError(422, "validation_error", "webhook_url cannot resolve to a private, loopback, or link-local address.")
+    return raw
+
+
+def mask_webhook_url(url: str | None) -> str | None:
+    raw = (url or "").strip()
+    if not raw:
+        return None
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        return WEBHOOK_MASK
+    if not parts.scheme or not parts.netloc:
+        return WEBHOOK_MASK
+    return f"{parts.scheme}://{parts.netloc}/{WEBHOOK_MASK}"
+
+
+def public_config(data_dir_or_cfg: Path | str | dict[str, Any]) -> dict[str, Any]:
+    """Return reminders config with `webhook_url` masked and `webhook_configured` boolean added."""
+    cfg = load_config(Path(data_dir_or_cfg)) if isinstance(data_dir_or_cfg, (Path, str)) else dict(data_dir_or_cfg)
+    raw_url = (cfg.get("webhook_url") or "").strip() or None
+    out = dict(cfg)
+    out["webhook_url"] = mask_webhook_url(raw_url)
+    out["webhook_configured"] = bool(raw_url)
+    return out
 
 
 def reminders_config_path(data_dir: Path) -> Path:
@@ -67,10 +151,14 @@ def save_config(data_dir: Path, patch: dict[str, Any]) -> dict[str, Any]:
             raise DomainError(422, "validation_error", "min_priority must be between 1 (urgent) and 6 (all).")
         cfg["min_priority"] = val
     if "webhook_url" in patch:
-        url = (patch["webhook_url"] or "").strip() or None
-        if url and not (url.startswith("http://") or url.startswith("https://")):
-            raise DomainError(422, "validation_error", "webhook_url must start with http:// or https://.")
-        cfg["webhook_url"] = url
+        raw_patch = (patch["webhook_url"] or "").strip()
+        if WEBHOOK_MASK in raw_patch:
+            pass  # keep existing URL when the masked placeholder is echoed back
+        elif not raw_patch:
+            cfg["webhook_url"] = None
+        else:
+            validate_webhook_url(raw_patch, resolve_dns=True, fail_on_dns_error=False)
+            cfg["webhook_url"] = raw_patch
     _write_config(data_dir, cfg)
     return cfg
 
@@ -106,7 +194,14 @@ def build_digest(world, min_priority: int = 3, at: datetime | None = None) -> di
     }
 
 
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        validate_webhook_url(newurl, resolve_dns=True, fail_on_dns_error=False)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _post_webhook(url: str, payload: dict[str, Any], timeout: float = 10.0) -> int:
+    validate_webhook_url(url, resolve_dns=True, fail_on_dns_error=False)
     # Include `text` and `content` keys so Slack, Discord, ntfy, and generic webhooks render nicely.
     wire = {
         "source": "lastseen",
@@ -125,7 +220,8 @@ def _post_webhook(url: str, payload: dict[str, Any], timeout: float = 10.0) -> i
         headers={"Content-Type": "application/json", "User-Agent": "lastseen-reminders/1"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 — validated http/https webhook URL
+    opener = urllib.request.build_opener(_SafeRedirectHandler)
+    with opener.open(req, timeout=timeout) as resp:  # noqa: S310 — validated http/https webhook URL
         return int(getattr(resp, "status", 200))
 
 
@@ -152,6 +248,8 @@ def dispatch_reminders(
         reason = "dry_run" if dry_run else "no_webhook_configured"
         return digest | {"delivered": False, "skipped_reason": reason, "webhook_url": target_url}
 
+    if sender is None:
+        validate_webhook_url(target_url, resolve_dns=True, fail_on_dns_error=False)
     post_fn = sender or _post_webhook
     try:
         status_code = post_fn(target_url, digest)
@@ -193,11 +291,30 @@ class ReminderScheduler:
         self._thread = threading.Thread(target=self._run, name="lastseen-reminders", daemon=True)
         self._thread.start()
 
-    def stop(self) -> None:
+    def stop(self, timeout: float = 2.0) -> None:
         self._stop.set()
+        thread = self._thread
+        if thread and thread.is_alive():
+            thread.join(timeout=timeout)
+        self._thread = None
+
+    def _initial_wait_seconds(self) -> float:
+        cfg = load_config(self.world.data_dir)
+        interval_s = max(60, int(cfg.get("interval_minutes") or 60) * 60)
+        if not (cfg.get("enabled") and cfg.get("webhook_url")):
+            return interval_s
+        last = cfg.get("last_sent_at")
+        if not last:
+            return interval_s
+        try:
+            elapsed = (now() - parse_dt(last)).total_seconds()
+            return max(0.0, interval_s - elapsed)
+        except (ValueError, TypeError):
+            return interval_s
 
     def _run(self) -> None:
-        while not self._stop.is_set():
+        wait_s = self._initial_wait_seconds()
+        while not self._stop.wait(wait_s):
             cfg = load_config(self.world.data_dir)
             wait_s = max(60, int(cfg.get("interval_minutes") or 60) * 60)
             if cfg.get("enabled") and cfg.get("webhook_url"):
@@ -205,4 +322,3 @@ class ReminderScheduler:
                     dispatch_reminders(self.world)
                 except Exception as exc:  # noqa: BLE001
                     log.warning("Scheduled reminder dispatch failed: %s", exc)
-            self._stop.wait(wait_s)

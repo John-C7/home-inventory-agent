@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -446,9 +447,21 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     data_dir = Path(data_dir or os.environ.get("LASTSEEN_DATA")
                     or Path(__file__).resolve().parents[2] / "data")
     world = World(data_dir)
+    scheduler = reminders_module.ReminderScheduler(world)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        scheduler.start()
+        try:
+            yield
+        finally:
+            scheduler.stop()
+
     app = FastAPI(title="lastseen", version="0.1.0",
-                  description="Where did I last see it? A git-versioned memory of your things.")
+                  description="Where did I last see it? A git-versioned memory of your things.",
+                  lifespan=lifespan)
     app.state.world = world
+    app.state.reminder_scheduler = scheduler
     app.add_middleware(LocalOnly, allowed_hosts=allowed_hosts, api_token=api_token)
 
     @app.middleware("http")
@@ -562,22 +575,27 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
 
     @app.get("/api/reminders/config")
     def reminders_config():
-        return reminders_module.load_config(world.data_dir)
+        return reminders_module.public_config(world.data_dir)
 
     @app.patch("/api/reminders/config")
     def update_reminders_config(body: ReminderConfigPatch):
-        return reminders_module.save_config(world.data_dir, _patch(body))
+        return reminders_module.public_config(reminders_module.save_config(world.data_dir, _patch(body)))
 
     @app.post("/api/reminders/dispatch")
     def dispatch_reminders_route(body: ReminderDispatchIn | None = None):
         b = body or ReminderDispatchIn()
-        return reminders_module.dispatch_reminders(
+        res = reminders_module.dispatch_reminders(
             world,
             webhook_url=b.webhook_url,
             min_priority=b.min_priority,
             dry_run=b.dry_run,
             force=b.force,
         )
+        raw_url = res.get("webhook_url")
+        return res | {
+            "webhook_url": reminders_module.mask_webhook_url(raw_url),
+            "webhook_configured": bool(raw_url),
+        }
 
     # ── integrations: Timeline & Calendar (specs 024 / 025) ──────────────────
     @app.post("/api/integrations/timeline/suggest")
