@@ -4,11 +4,12 @@ import { useApp, type UndoSpec } from "../app-context";
 import { Async, Button, Chip, Count, EmptyState, Pill, Skeleton } from "../components/ui";
 import { ago } from "../format";
 import { costWords } from "../lib/lost";
-import { putBackDone } from "../lib/loans";
+import { gotBackDone, putBackDone } from "../lib/loans";
 import { seenLine } from "../lib/answer";
 import { archivedDone, placeWords, sightingDone, usedDone, woreDone } from "../lib/copy";
 import type { Scope } from "../lib/refresh";
 import { useTitle } from "../lib/route";
+import { dedupeOrganiseQueues } from "../lib/settings";
 import { undoArchive, undoCommit, undoPatch, useGate } from "../lib/undo";
 import { readPref, writePref } from "../lib/theme";
 import type { Item, Organise, PutBackResult, ReminderItem, RemindersResponse, SearchCostSuggestion } from "../types";
@@ -35,18 +36,29 @@ export function OrganisePage() {
     });
   }
   const busy = gate.busy;
+  const activeReminderCount = q.data ? dedupeOrganiseQueues(rem.data?.items, q.data.stale).activeReminders.length : 0;
 
   return (
     <div className="page">
       <header className="page-head"><h1>Organise</h1>
-        {q.data && <span className="muted">{total(q.data, kept) === 0 ? "Everything is tidy." : `${total(q.data, kept)} things to tidy`}</span>}</header>
+        {q.data && <span className="muted">{total(q.data, kept, activeReminderCount) === 0 ? "Everything is tidy." : `${total(q.data, kept, activeReminderCount)} things to tidy`}</span>}</header>
 
-      <Async q={q} skeleton={<div className="queues"><Skeleton variant="answer" count={4} label="Loading what to tidy" /></div>}>{(data) => (
+      <Async q={q} skeleton={<div className="queues"><Skeleton variant="answer" count={4} label="Loading what to tidy" /></div>}>{(data) => {
+        const { activeReminders, dedupedStale } = dedupeOrganiseQueues(rem.data?.items, data.stale);
+        return (
         <div className="queues">
-          {rem.data && rem.data.items.filter((r) => r.kind !== "out_of_place").length > 0 && (
-            <RemindersPanel rows={rem.data.items.filter((r) => r.kind !== "out_of_place")} busy={busy}
+          {activeReminders.length > 0 && (
+            <RemindersPanel rows={activeReminders} busy={busy}
               onRestock={(r) => run(`restock:${r.item_id}`, () => api.post(`/api/items/${encodeURIComponent(r.item_id)}/stock`, { delta: 1 }),
-                `Restocked ${r.item_name} (+1)`, ["items"])}
+                `Restocked ${r.item_name} (+1)`, ["items"],
+                () => r.quantity != null ? ({
+                  run: () => api.post(`/api/items/${encodeURIComponent(r.item_id)}/stock`, { quantity: r.quantity }),
+                  done: `Put ${r.item_name} stock back to ${r.quantity}`,
+                  scopes: ["items"],
+                }) : undefined)}
+              onReturn={(r) => r.loan_id && run(`return:${r.loan_id}`,
+                () => api.post<{ commit: string | null; phrase: string }>(`/api/loans/${encodeURIComponent(r.loan_id!)}/return`, {}),
+                gotBackDone(r.item_name, "its place"), ["items", "places"], byCommit(["items", "places"]))}
               onMove={(r) => openLog(r.item_id, r.item_name, "moved")} />
           )}
           <OutOfPlace rows={data.out_of_place} busy={busy}
@@ -65,10 +77,10 @@ export function OrganisePage() {
           </section>
 
           <section className="panel">
-            <h2 className="panel-title">Not seen or used for {data.stale_days}+ days <Count n={data.stale.length} /></h2>
-            {data.stale.length === 0 ? <EmptyState inline icon="check" title="Everything was seen recently." /> : (
+            <h2 className="panel-title">Not seen or used for {data.stale_days}+ days <Count n={dedupedStale.length} /></h2>
+            {dedupedStale.length === 0 ? <EmptyState inline icon="check" title="Everything was seen recently." /> : (
               <ul className="queue">
-                {data.stale.map((i) => (
+                {dedupedStale.map((i) => (
                   <li key={i.id}>
                     <span><a href={`#/item/${i.id}`}>{i.name}</a>{i.importance === "critical" && <> <Pill tone="crit">critical</Pill></>}
                       <span className="muted small"> {i.location?.phrase} · {seenLine(i.last_seen?.at, i.last_touched)}</span></span>
@@ -154,7 +166,8 @@ export function OrganisePage() {
             )}
           </section>
         </div>
-      )}</Async>
+        );
+      }}</Async>
     </div>
   );
 }
@@ -274,9 +287,9 @@ function OutOfPlace({ rows, busy, onPut }: {
   );
 }
 
-function RemindersPanel({ rows, busy, onRestock, onMove }: {
+function RemindersPanel({ rows, busy, onRestock, onReturn, onMove }: {
   rows: ReminderItem[]; busy: (key: string) => boolean;
-  onRestock: (r: ReminderItem) => void; onMove: (r: ReminderItem) => void;
+  onRestock: (r: ReminderItem) => void; onReturn: (r: ReminderItem) => void; onMove: (r: ReminderItem) => void;
 }) {
   const tone = (k: ReminderItem["kind"]) => k === "overdue_loan" || k === "low_stock" ? "crit" : "warn";
   const badge = (k: ReminderItem["kind"]) => ({
@@ -295,12 +308,23 @@ function RemindersPanel({ rows, busy, onRestock, onMove }: {
               <span><Pill tone={tone(r.kind)}>{badge(r.kind)}</Pill> <a href={`#/item/${r.item_id}`}>{r.title}</a></span>
               <span className="muted small">{r.detail}</span>
             </span>
-            <span className="row">
+            <span className="row wrap">
+              {r.kind === "overdue_loan" && (
+                <>
+                  {r.loan_id && (
+                    <Button size="sm" variant="primary" busy={busy(`return:${r.loan_id}`)} onClick={() => onReturn(r)}>Got it back</Button>
+                  )}
+                  <a className="btn btn-ghost btn-small" href={`#/item/${r.item_id}`}>Open item</a>
+                </>
+              )}
               {r.kind === "low_stock" && (
                 <Button size="sm" busy={busy(`restock:${r.item_id}`)} onClick={() => onRestock(r)}>+1 Restock</Button>
               )}
               {r.kind === "checkup_due" && (
                 <Button size="sm" onClick={() => onMove(r)}>Check / Log…</Button>
+              )}
+              {r.kind === "warranty_expiring" && (
+                <a className="btn btn-small" href={`#/item/${r.item_id}`}>Open item</a>
               )}
             </span>
           </li>
@@ -310,7 +334,7 @@ function RemindersPanel({ rows, busy, onRestock, onMove }: {
   );
 }
 
-function total(d: Organise, kept: Record<string, number> = {}) {
-  return (d.out_of_place?.length ?? 0) + d.never_placed.length + d.stale.length + d.uncategorised.length + d.duplicates.length + d.unused.length
+function total(d: Organise, kept: Record<string, number> = {}, activeReminders = 0) {
+  return activeReminders + (d.out_of_place?.length ?? 0) + d.never_placed.length + d.stale.length + d.uncategorised.length + d.duplicates.length + d.unused.length
     + costRows(d, kept).length;
 }

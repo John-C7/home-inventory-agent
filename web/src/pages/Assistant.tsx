@@ -8,7 +8,7 @@ import {
 } from "../lib/assistant";
 import { useTitle } from "../lib/route";
 import { readPref, writePref } from "../lib/theme";
-import type { ContextSetup, JournalApplied, JournalPreview, Patterns, StorageStats } from "../types";
+import type { ContextSetup, JournalApplied, JournalPreview, Patterns } from "../types";
 
 const PACK_PREF = "lastseen.pack";
 
@@ -38,14 +38,14 @@ export function AssistantPage() {
     <div className="page assistant-page">
       <header className="page-head">
         <div className="assistant-intro">
-          <h1>Personal AI Agents &amp; Storage</h1>
+          <h1>Personal AI Agents</h1>
           <p className="lead muted">Connect any AI agent directly via the live local MCP server or HTTP Agent API, or export
-            <code>LASTSEEN.md</code> for chat apps on your phone. Also monitor and compact git log storage and query caches.</p>
+            <code>LASTSEEN.md</code> for chat apps on your phone. Storage compaction, backups, reminders, and remote access
+            live in <a href="#/settings">Settings</a>.</p>
         </div>
       </header>
 
       <AgentBridgePanel />
-      <StorageCachePanel />
 
       <Async q={patterns} skeleton={<Skeleton variant="answer" count={1} label="Reading your history" />}>{(p) => (
         <Readiness patterns={p} />
@@ -59,12 +59,6 @@ export function AssistantPage() {
       <JournalImport />
     </div>
   );
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 function AgentBridgePanel() {
@@ -118,49 +112,6 @@ function AgentBridgePanel() {
           </div>
         </div>
       </div>
-    </section>
-  );
-}
-
-function StorageCachePanel() {
-  const { changed, fail } = useApp();
-  const q = useApi<StorageStats>("/api/storage/stats", "all");
-  const [compacting, setCompacting] = useState(false);
-
-  async function compact() {
-    if (compacting) return;
-    setCompacting(true);
-    try {
-      const r = await api.post<{ saved_bytes: number; after: StorageStats["git"] }>("/api/storage/compact");
-      changed(`Compacted git logs (saved ${formatBytes(r.saved_bytes)}; ${r.after.packed_objects} packed objects)`, { scopes: ["items"] });
-      q.reload();
-    } catch (e) {
-      fail(e, compact);
-    } finally {
-      setCompacting(false);
-    }
-  }
-
-  return (
-    <section className="panel pack-panel" aria-labelledby="storage-cache-title">
-      <div className="panel-head">
-        <h2 className="panel-title" id="storage-cache-title">Git Log Storage &amp; Hot Cache Engine</h2>
-        <Button size="sm" variant="primary" busy={compacting} onClick={() => void compact()}>Compact git logs</Button>
-      </div>
-      <Async q={q} inline skeleton={<Skeleton variant="line" count={2} label="Reading storage stats" />}>{(s) => (
-        <div className="stack">
-          <div className="tiles">
-            <div className="tile"><b>{s.commits}</b><span>git commits</span></div>
-            <div className="tile"><b>{formatBytes(s.git.git_bytes)}</b><span>.git ({s.git.loose_objects} loose / {s.git.packed_objects} packed)</span></div>
-            <div className="tile"><b>{formatBytes(s.db_bytes)}</b><span>SQLite projection</span></div>
-            <div className="tile"><b>{Math.round(s.cache.hit_rate * 100)}%</b><span>cache hit rate ({s.cache.hits} hits / {s.cache.cached_queries} queries)</span></div>
-          </div>
-          <p className="small muted">
-            Working tree: {formatBytes(s.git.working_bytes)} · Commit-graph index: {s.git.commit_graph ? "enabled" : "not built yet (click Compact git logs)"}
-            {s.cache.top_queries.length > 0 && ` · Top queries: ${s.cache.top_queries.slice(0, 4).map((t) => `${t.query} (${t.count})`).join(", ")}`}
-          </p>
-        </div>
-      )}</Async>
     </section>
   );
 }

@@ -25,3 +25,18 @@ Follow-up items for **home-inventory-agent** (`lastseen`), covering git storage/
 - [ ] **Interactive plan drawing & templates (Spec 041):** Rubber-band room drawing, wall snapping, and furniture/home templates.
 - [ ] **Plan drag-and-drop & heat layer (Spec 043):** Drag items between places directly on the 2D plan and visualize a "where things get lost" heat layer from `searches/` history.
 - [ ] **Future graphics pass:** Any additional 2D/visual polish after core inventory and agent workflows are complete.
+
+---
+
+## 4. Helium Audit Improvements (Completed P0 / P1)
+- [x] **Settings / Data & Backup page (`#/settings`):** Consolidated Storage & Cache (`compact`, `cache/warm`, `cache/save`, `blobs/prune` scan + apply, `archive`), Private Backup Sync (`confirm_private` guard + push), Proactive Reminders (masked `webhook_url` / `webhook_configured` handling, preview/dispatch, delivery history), Calendar & Timeline integrations (`.ics` export + read-only `.ics`/JSON packing & visit suggestions), and Remote Access / Household Actor (`X-Lastseen-Actor` saved in `localStorage` and sent on write requests).
+- [x] **Web UX polish:** Slimmed `#/assistant` to focus on MCP / `LASTSEEN.md` / Journal import with a link to `#/settings`; deduplicated critical `checkup_due` items between Reminders and Stale queues on Organise and included reminders in the tidy count; added `overdue_loan` return & open actions and `warranty_expiring` open actions; added `purchase.date` + Enter-to-save on ItemPage blur inputs; wired undo toasts for stock adjustments and container pack/remove (using safe reversal writes so Undo never fails on catalogue commits); added copyable Restock list on Items; deduplicated recent vs. hot chips on Find.
+- [x] **Backend storage & agent/MCP hardening:** Coordinated P0/P1 audit work on parallel feature branches (webhook masking & auth hardening, storage/cache reliability, MCP/agent verification).
+
+---
+
+## 5. Remaining Future Ideas (P2)
+- [ ] **Encrypted cloud backup UI:** Expose passphrase-encrypted `.bundle.enc` export/restore from `#/settings` alongside CLI sync.
+- [ ] **Calendar / Timeline one-click actions:** Turn matched packing lists and Timeline visit suggestions into pre-filled Run / Log dialogs (still user-confirmed).
+- [ ] **Notification preferences per reminder kind:** Allow per-kind opt-out or snooze windows for low stock, check-ups, and warranties.
+- [ ] **Multi-household member picker:** Preset household actor profiles synced from `Places → People` instead of free-text `localStorage`.

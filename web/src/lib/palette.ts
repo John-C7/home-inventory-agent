@@ -47,6 +47,7 @@ export const PALETTE_TARGETS: PaletteTarget[] = [
   { id: "organise", label: "Organise", hash: "#/organise", keywords: "tidy duplicates stale" },
   { id: "history", label: "History", hash: "#/history", keywords: "commits diary changes git" },
   { id: "assistant", label: "Use with your AI assistant", hash: "#/assistant", keywords: "ai claude gemini chat phone export context journal patterns habits" },
+  { id: "data-settings", label: "Settings: storage, backup, reminders & sync", hash: "#/settings", keywords: "storage cache compact prune archive backup sync tailscale remote actor webhook calendar timeline" },
   { id: "start", label: "Get started", hash: "#/start", keywords: "setup onboarding rooms sample begin" },
   { id: "log", label: "Log where something is", action: "log", keywords: "sighting seen moved", kbd: ["L"] },
   { id: "new", label: "Add a new item", action: "new", keywords: "create track", kbd: ["N"] },

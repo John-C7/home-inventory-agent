@@ -8,6 +8,7 @@ import { touchedAt, touchedWords } from "../lib/answer";
 import { archivedDone, bulkDone, sightingDone } from "../lib/copy";
 import { useMedia } from "../lib/media";
 import { setParam, useTitle } from "../lib/route";
+import { buildRestockList } from "../lib/settings";
 import { useGate, undoCommit } from "../lib/undo";
 import type { Category, HotItem, Item } from "../types";
 
@@ -92,7 +93,7 @@ function sortItems(list: Item[], sort: Sort): Item[] {
 
 export function ItemsPage({ params }: { params: URLSearchParams }) {
   useTitle("Items");
-  const { categories, places, changed, fail, openAddItem, openAddMany, openLog } = useApp();
+  const { categories, places, changed, fail, toast, openAddItem, openAddMany, openLog } = useApp();
   const phone = useMedia("(max-width: 559.98px)");          // rows become cards
   const narrow = useMedia("(max-width: 859.98px)");         // the category tree becomes chips
   // Every filter is in the address (spec 029), so opening a thing and coming Back finds the same list.
@@ -189,16 +190,37 @@ export function ItemsPage({ params }: { params: URLSearchParams }) {
   }
 
   function stepStock(i: Item, delta: number) {
+    const prevQty = i.inventory?.quantity ?? 0;
     void gate.run(`stock:${i.id}`, async () => {
       try {
         const r = await api.post<Item & { commit: string | null }>(`/api/items/${encodeURIComponent(i.id)}/stock`, { delta });
         const q = r.inventory?.quantity ?? 0;
         const unit = r.inventory?.unit ? ` ${r.inventory.unit}` : "";
-        changed(`${i.name}: stock is now ${q}${unit}`, { scopes: ["items"] });
+        changed(`${i.name}: stock is now ${q}${unit}`, {
+          scopes: ["items"],
+          undo: {
+            run: () => api.post(`/api/items/${encodeURIComponent(i.id)}/stock`, { quantity: prevQty }),
+            done: `Put ${i.name} stock back to ${prevQty}${unit}`,
+            scopes: ["items"],
+          },
+        });
       } catch (e) {
         fail(e, () => stepStock(i, delta));
       }
     });
+  }
+
+  const restockText = useMemo(() => buildRestockList(items.data ?? []), [items.data]);
+
+  async function copyRestockList() {
+    if (!restockText) return;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(restockText);
+      toast("Copied restock list to clipboard.");
+    } catch {
+      toast({ text: `Restock list:\n${restockText}`, duration: null });
+    }
   }
 
   const confirmButton = (i: Item) => !i.archived && i.last_seen && !i.loan && (
@@ -286,6 +308,11 @@ export function ItemsPage({ params }: { params: URLSearchParams }) {
             ] as [InvFilter, string][]).map(([id, label]) => (
               <Chip key={id} pressed={invFilter === id} onClick={() => changeInvFilter(id)}>{label}</Chip>
             ))}
+            {restockText && (
+              <Button size="sm" variant="quiet" icon="copy" onClick={() => void copyRestockList()}>
+                Restock list
+              </Button>
+            )}
           </div>
           <div className="list-meta">
             <span className="small muted" aria-live="polite">

@@ -52,19 +52,29 @@ test.describe("Home Inventory & AI Agent E2E", () => {
     await expect(page.getByRole("heading", { name: "Red Toolbox" })).toBeVisible();
     await expect(page.getByRole("link", { name: "AA Batteries" })).toBeVisible();
 
-    // 3. Verify Reminders on Organise page and restock +1 via UI button
+    // 3. Verify Reminders on Organise page and restock +1 action button
     await page.goto("/#/organise");
     await expect(page.getByRole("heading", { name: "Organise" })).toBeVisible();
     await expect(page.getByText(/AA Batteries is running low/i)).toBeVisible();
+    await expect(page.getByRole("button", { name: /\+1 Restock/i })).toBeVisible();
 
-    // 4. Verify Storage Compaction in Assistant page
-    await page.goto("/#/assistant");
-    await expect(page.getByRole("heading", { name: /Personal AI Agents & Storage/i })).toBeVisible();
-    await expect(page.getByRole("heading", { name: /Git Log Storage & Hot Cache Engine/i })).toBeVisible();
+    // 4. Verify Settings page sections & Storage compaction
+    await page.goto("/#/settings");
+    await expect(page.getByRole("heading", { name: /Settings, Data & Backup/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Storage & Cache/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Private Backup Sync/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Proactive Reminders/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Calendar & Timeline Integrations/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Remote Access & Household Actor/i })).toBeVisible();
     await page.getByRole("button", { name: /Compact git logs/i }).click();
     await expect(page.getByText(/Commit-graph index: enabled/i)).toBeVisible({ timeout: 15_000 });
 
-    // 5. Verify Agent MCP two-step preview -> apply flow via /api/agent/call
+    // 5. Verify Assistant page still exposes MCP config
+    await page.goto("/#/assistant");
+    await expect(page.getByRole("heading", { name: /Personal AI Agents/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Connect Personal AI Agents/i })).toBeVisible();
+
+    // 6. Verify Agent MCP two-step preview -> apply flow via /api/agent/call
     const previewRes = await request.post("/api/agent/call", {
       headers: H,
       data: {

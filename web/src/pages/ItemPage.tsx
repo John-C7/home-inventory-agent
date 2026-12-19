@@ -21,6 +21,14 @@ const CHANGE_TONE: Record<string, Tone | undefined> = { moved: "pin", seen_again
 
 const SEASONS = ["spring", "summer", "autumn", "winter"];
 
+/** Save blur-only inputs when the user presses Enter. */
+function blurOnEnter(e: React.KeyboardEvent<HTMLInputElement>) {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    e.currentTarget.blur();
+  }
+}
+
 export function ItemPage({ id }: { id: string }) {
   const { changed, fail, categories, navigate, gitDetails, places } = useApp();
   const item = useApi<ItemDetail>(`/api/items/${id}`, ["items", "uses", "categories", "places"]);
@@ -236,7 +244,14 @@ export function ItemPage({ id }: { id: string }) {
                         <Button size="sm" variant="ghost" disabled={it.archived || busy === `takeout:${c.id}`}
                           onClick={() => void act(`takeout:${c.id}`, async () => {
                             await api.post(`/api/containers/${encodeURIComponent(it.id)}/items`, { action: "remove", items: [c.id] });
-                            changed(`Took ${c.name} out of ${it.name}`, { scopes: ["items"] });
+                            changed(`Took ${c.name} out of ${it.name}`, {
+                              scopes: ["items"],
+                              undo: {
+                                run: () => api.post(`/api/containers/${encodeURIComponent(it.id)}/items`, { action: "put", items: [c.id] }),
+                                done: `Put ${c.name} back inside ${it.name}`,
+                                scopes: ["items"],
+                              },
+                            });
                           })}>Take out</Button>
                       </li>
                     ))}
@@ -250,9 +265,21 @@ export function ItemPage({ id }: { id: string }) {
                       onChange={(pid, pname) => {
                         setPackPick("");
                         if (!pid) return;
+                        const prevItem = allItems.data?.find((x) => x.id === pid);
+                        const prevLoc = prevItem?.location && prevItem.location.id !== "home" && prevItem.location.kind !== "person"
+                          ? prevItem.location.id : undefined;
                         void act(`pack:${pid}`, async () => {
                           await api.post(`/api/containers/${encodeURIComponent(it.id)}/items`, { action: "put", items: [pid] });
-                          changed(`Packed ${pname} inside ${it.name}`, { scopes: ["items"] });
+                          changed(`Packed ${pname} inside ${it.name}`, {
+                            scopes: ["items"],
+                            undo: {
+                              run: () => api.post(`/api/containers/${encodeURIComponent(it.id)}/items`, {
+                                action: "remove", items: [pid], ...(prevLoc ? { to: prevLoc } : {}),
+                              }),
+                              done: `Took ${pname} back out of ${it.name}`,
+                              scopes: ["items"],
+                            },
+                          });
                         });
                       }} />
                   </div>
@@ -266,12 +293,23 @@ export function ItemPage({ id }: { id: string }) {
                 <label htmlFor={`qty-${it.id}`}>Quantity</label>
                 <div className="row">
                   <Button size="sm" variant="ghost" disabled={it.archived || (it.inventory?.quantity ?? 0) <= 0 || busy === "stock"}
-                    onClick={() => void act("stock", async () => {
-                      await api.post(`/api/items/${encodeURIComponent(it.id)}/stock`, { delta: -1 });
-                      changed(`Decreased ${it.name} stock`, { scopes: ["items"] });
-                    })}>−</Button>
+                    onClick={() => {
+                      const prevQty = it.inventory?.quantity ?? 0;
+                      void act("stock", async () => {
+                        await api.post(`/api/items/${encodeURIComponent(it.id)}/stock`, { delta: -1 });
+                        changed(`Decreased ${it.name} stock`, {
+                          scopes: ["items"],
+                          undo: {
+                            run: () => api.post(`/api/items/${encodeURIComponent(it.id)}/stock`, { quantity: prevQty }),
+                            done: `Put ${it.name} stock back to ${prevQty}`,
+                            scopes: ["items"],
+                          },
+                        });
+                      });
+                    }}>−</Button>
                   <input id={`qty-${it.id}`} className="input" type="number" min={0} max={100000}
                     defaultValue={it.inventory?.quantity ?? ""} key={`q-${it.version.commit}`}
+                    onKeyDown={blurOnEnter}
                     onBlur={(e) => {
                       const next = e.target.value === "" ? null : Number(e.target.value);
                       if (next !== (it.inventory?.quantity ?? null)) {
@@ -279,15 +317,26 @@ export function ItemPage({ id }: { id: string }) {
                       }
                     }} />
                   <Button size="sm" variant="ghost" disabled={it.archived || busy === "stock"}
-                    onClick={() => void act("stock", async () => {
-                      await api.post(`/api/items/${encodeURIComponent(it.id)}/stock`, { delta: 1 });
-                      changed(`Increased ${it.name} stock`, { scopes: ["items"] });
-                    })}>+</Button>
+                    onClick={() => {
+                      const prevQty = it.inventory?.quantity ?? 0;
+                      void act("stock", async () => {
+                        await api.post(`/api/items/${encodeURIComponent(it.id)}/stock`, { delta: 1 });
+                        changed(`Increased ${it.name} stock`, {
+                          scopes: ["items"],
+                          undo: {
+                            run: () => api.post(`/api/items/${encodeURIComponent(it.id)}/stock`, { quantity: prevQty }),
+                            done: `Put ${it.name} stock back to ${prevQty}`,
+                            scopes: ["items"],
+                          },
+                        });
+                      });
+                    }}>+</Button>
                 </div>
               </div>
               <label className="field"><span>Low-stock alert at</span>
                 <input className="input" type="number" min={0} max={100000}
                   defaultValue={it.inventory?.min_quantity ?? ""} key={`mq-${it.version.commit}`}
+                  onKeyDown={blurOnEnter}
                   onBlur={(e) => {
                     const next = e.target.value === "" ? null : Number(e.target.value);
                     if (next !== (it.inventory?.min_quantity ?? null)) {
@@ -299,6 +348,7 @@ export function ItemPage({ id }: { id: string }) {
               <label className="field"><span>Unit</span>
                 <input className="input" maxLength={20} placeholder="pcs, rolls, AA…"
                   defaultValue={it.inventory?.unit ?? ""} key={`u-${it.version.commit}`}
+                  onKeyDown={blurOnEnter}
                   onBlur={(e) => {
                     const next = e.target.value.trim() || null;
                     if (next !== (it.inventory?.unit ?? null)) {
@@ -427,6 +477,7 @@ export function ItemPage({ id }: { id: string }) {
             </div>
             <label className="field"><span>Other names</span>
               <input className="input" defaultValue={it.aliases.join(", ")} key={`a-${it.version.commit}`}
+                onKeyDown={blurOnEnter}
                 onBlur={(e) => {
                   const next = e.target.value.split(",").map((x) => x.trim()).filter(Boolean);
                   if (next.join() !== it.aliases.join()) patch({ aliases: next }, `Saved other names for ${it.name}`);
@@ -434,6 +485,7 @@ export function ItemPage({ id }: { id: string }) {
             </label>
             <label className="field"><span>Tags</span>
               <input className="input" defaultValue={it.tags.join(", ")} key={`t-${it.version.commit}`}
+                onKeyDown={blurOnEnter}
                 onBlur={(e) => {
                   const next = e.target.value.split(",").map((x) => x.trim()).filter(Boolean);
                   if (next.join() !== it.tags.join()) patch({ tags: next }, `Saved the tags for ${it.name}`);
@@ -442,6 +494,7 @@ export function ItemPage({ id }: { id: string }) {
             <div className="field-row">
               <label className="field"><span>Price paid</span>
                 <input className="input" type="number" min={0} step="0.01" defaultValue={it.purchase?.price ?? ""} key={`p-${it.version.commit}`}
+                  onKeyDown={blurOnEnter}
                   onBlur={(e) => {
                     const price = e.target.value === "" ? null : Number(e.target.value);
                     if (price !== (it.purchase?.price ?? null)) patch({ purchase: { ...(it.purchase ?? {}), price, currency: it.purchase?.currency ?? "EUR" } }, `Saved the price of ${it.name}`);
@@ -451,22 +504,32 @@ export function ItemPage({ id }: { id: string }) {
                   onChange={(e) => patch({ purchase: { ...(it.purchase ?? {}), currency: e.target.value } }, `Saved the currency for ${it.name}`)}>
                   {["EUR", "INR", "USD", "GBP"].map((c) => <option key={c}>{c}</option>)}
                 </select></label>
+              <label className="field"><span>Purchase date</span>
+                <input className="input" type="date" defaultValue={it.purchase?.date ?? ""} key={`pd-${it.version.commit}`}
+                  onKeyDown={blurOnEnter}
+                  onBlur={(e) => {
+                    const date = e.target.value || null;
+                    if (date !== (it.purchase?.date ?? null)) patch({ purchase: { ...(it.purchase ?? {}), date } }, `Saved purchase date for ${it.name}`);
+                  }} /></label>
             </div>
             <div className="field-row">
               <label className="field"><span>Serial number</span>
                 <input className="input" maxLength={100} defaultValue={it.purchase?.serial ?? ""} key={`sn-${it.version.commit}`}
+                  onKeyDown={blurOnEnter}
                   onBlur={(e) => {
                     const serial = e.target.value.trim() || null;
                     if (serial !== (it.purchase?.serial ?? null)) patch({ purchase: { ...(it.purchase ?? {}), serial } }, `Saved serial for ${it.name}`);
                   }} /></label>
               <label className="field"><span>Warranty until</span>
                 <input className="input" type="date" defaultValue={it.purchase?.warranty_until ?? ""} key={`wu-${it.version.commit}`}
+                  onKeyDown={blurOnEnter}
                   onBlur={(e) => {
                     const warranty_until = e.target.value || null;
                     if (warranty_until !== (it.purchase?.warranty_until ?? null)) patch({ purchase: { ...(it.purchase ?? {}), warranty_until } }, `Saved warranty date for ${it.name}`);
                   }} /></label>
               <label className="field"><span>Retailer</span>
                 <input className="input" maxLength={80} defaultValue={it.purchase?.retailer ?? ""} key={`ret-${it.version.commit}`}
+                  onKeyDown={blurOnEnter}
                   onBlur={(e) => {
                     const retailer = e.target.value.trim() || null;
                     if (retailer !== (it.purchase?.retailer ?? null)) patch({ purchase: { ...(it.purchase ?? {}), retailer } }, `Saved retailer for ${it.name}`);
@@ -476,6 +539,7 @@ export function ItemPage({ id }: { id: string }) {
               <>
                 <label className="field"><span>Size</span>
                   <input className="input" defaultValue={it.wardrobe?.size ?? ""} key={`s-${it.version.commit}`}
+                    onKeyDown={blurOnEnter}
                     onBlur={(e) => e.target.value !== (it.wardrobe?.size ?? "") && patch({ wardrobe: { ...(it.wardrobe ?? {}), size: e.target.value } }, `Saved the size of ${it.name}`)} /></label>
                 <fieldset className="field seasons">
                   <legend>Seasons <em className="muted">(none ticked = all year)</em></legend>
@@ -492,6 +556,7 @@ export function ItemPage({ id }: { id: string }) {
                 </fieldset>
                 <label className="field"><span>Occasions <em className="muted">(comma separated: work, casual, sport…)</em></span>
                   <input className="input" defaultValue={it.wardrobe?.occasions.join(", ") ?? ""} key={`o-${it.version.commit}`}
+                    onKeyDown={blurOnEnter}
                     onBlur={(e) => {
                       const next = e.target.value.split(",").map((x) => x.trim()).filter(Boolean);
                       if (next.join() !== (it.wardrobe?.occasions ?? []).join()) patch({ wardrobe: { ...(it.wardrobe ?? {}), occasions: next } }, `Saved the occasions for ${it.name}`);
