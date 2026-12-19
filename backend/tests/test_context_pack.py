@@ -156,8 +156,8 @@ def test_people_can_be_initials_or_left_out(rhythm):
 def test_the_markdown_file_reads_in_order_and_ends_with_the_journal(rhythm, tmp_path):
     md = render_markdown(rhythm.context_pack())
     heads = [l for l in md.splitlines() if l.startswith("## ")]
-    assert heads == ["## Instructions for the assistant", "## Things", "## Places", "## My week", "## Activities",
-                     "## Recent changes (already in the snapshot)", "## Journal"]
+    assert heads == ["## Instructions for the assistant", "## Things", "## Places", "## Reminders", "## Lists & Routines",
+                     "## My week", "## Activities", "## Recent changes (already in the snapshot)", "## Journal"]
     assert "- **Water bottle**" in md and "Gym ~18:" in md and "put <thing> in <place>" in md
     # nothing in it looks like a journal line except under ## Journal, so importing the file adds nothing
     assert parse_journal(md) == []

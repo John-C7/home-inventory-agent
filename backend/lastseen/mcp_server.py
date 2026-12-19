@@ -14,6 +14,7 @@ from typing import Any
 from . import agent_tools
 from .errors import DomainError
 from .service import World
+from .worldrepo import WorldWriteError
 
 SERVER_INFO = {"name": "lastseen-inventory", "version": "0.2.0"}
 PROTOCOL_VERSION = "2025-03-26"
@@ -36,6 +37,33 @@ RESOURCES = [
         "name": "LASTSEEN.md assistant snapshot",
         "description": "Compact Markdown snapshot of items, places, and learned weekly habits.",
         "mimeType": "text/markdown",
+    },
+    {
+        "uri": "inventory://index.md",
+        "name": "Compact inventory index",
+        "description": "Compact Markdown summary with counts, rooms, reminders count, and hot items.",
+        "mimeType": "text/markdown",
+    },
+    {
+        "uri": "inventory://lists",
+        "name": "Packing lists and routines",
+        "description": "All packing lists and routines as JSON.",
+        "mimeType": "application/json",
+    },
+]
+
+RESOURCE_TEMPLATES = [
+    {
+        "uriTemplate": "inventory://items/{id}",
+        "name": "Item detail",
+        "description": "Full item detail JSON (location, container, contents, stock, loan, likely places).",
+        "mimeType": "application/json",
+    },
+    {
+        "uriTemplate": "inventory://places/{id}",
+        "name": "Place contents & moves",
+        "description": "Place view JSON with contents, sub-places, and recent moves.",
+        "mimeType": "application/json",
     },
 ]
 
@@ -71,12 +99,21 @@ def _err(req_id: Any, code: int, message: str, data: Any = None) -> dict[str, An
 
 def handle_request(world: World, req: dict[str, Any]) -> dict[str, Any] | None:
     """Process one JSON-RPC 2.0 message. Returns None for notifications."""
-    method = req.get("method")
-    req_id = req.get("id")
-    params = req.get("params") or {}
+    if not isinstance(req, dict):
+        return _err(None, -32600, "Invalid Request: expected JSON object.")
 
-    if not method:
+    req_id = req.get("id")
+    if req_id is not None and (isinstance(req_id, bool) or not isinstance(req_id, (str, int, float))):
+        return _err(None, -32600, "Invalid Request: id must be a string, number, or null.")
+
+    method = req.get("method")
+    if not isinstance(method, str) or not method:
         return _err(req_id, -32600, "Invalid Request: missing method.") if req_id is not None else None
+
+    raw_params = req.get("params")
+    if raw_params is not None and not isinstance(raw_params, dict):
+        return _err(req_id, -32602, "Invalid params: expected object.")
+    params = raw_params or {}
 
     if method == "notifications/initialized" or method.startswith("notifications/"):
         return None
@@ -101,9 +138,12 @@ def handle_request(world: World, req: dict[str, Any]) -> dict[str, Any] | None:
 
     if method == "tools/call":
         name = params.get("name")
-        arguments = params.get("arguments") or {}
+        raw_args = params.get("arguments")
         if not isinstance(name, str):
             return _err(req_id, -32602, "Tool name must be a string.")
+        if raw_args is not None and not isinstance(raw_args, dict):
+            return _err(req_id, -32602, "Tool arguments must be an object.")
+        arguments = raw_args or {}
         try:
             res = agent_tools.execute_tool(world, name, arguments, via_prefix="mcp")
             return _ok(req_id, {
@@ -118,9 +158,19 @@ def handle_request(world: World, req: dict[str, Any]) -> dict[str, Any] | None:
                 "structuredContent": err_body,
                 "isError": True,
             })
+        except (ValueError, TypeError, KeyError, WorldWriteError) as exc:
+            err_body = {"error": type(exc).__name__, "detail": str(exc)}
+            return _ok(req_id, {
+                "content": [{"type": "text", "text": json.dumps(err_body, ensure_ascii=False)}],
+                "structuredContent": err_body,
+                "isError": True,
+            })
 
     if method == "resources/list":
         return _ok(req_id, {"resources": RESOURCES})
+
+    if method == "resources/templates/list":
+        return _ok(req_id, {"resourceTemplates": RESOURCE_TEMPLATES})
 
     if method == "resources/read":
         uri = params.get("uri")
@@ -131,13 +181,20 @@ def handle_request(world: World, req: dict[str, Any]) -> dict[str, Any] | None:
             return _ok(req_id, {"contents": [res]})
         except DomainError as exc:
             return _err(req_id, -32002, exc.detail)
+        except (ValueError, TypeError, KeyError, WorldWriteError) as exc:
+            return _err(req_id, -32602, str(exc))
 
     if method == "prompts/list":
         return _ok(req_id, {"prompts": PROMPTS})
 
     if method == "prompts/get":
         name = params.get("name")
-        arguments = params.get("arguments") or {}
+        if not isinstance(name, str):
+            return _err(req_id, -32602, "Prompt name must be a string.")
+        raw_args = params.get("arguments")
+        if raw_args is not None and not isinstance(raw_args, dict):
+            return _err(req_id, -32602, "Prompt arguments must be an object.")
+        arguments = raw_args or {}
         if name == "daily-inventory-checkup":
             text = (
                 "Call `get_reminders_and_checkups` and `get_hot_items_and_health`, then give a concise "
@@ -178,7 +235,18 @@ def serve_stdio(data_dir: Path | None = None) -> None:
                 sys.stdout.write(json.dumps(_err(None, -32700, f"Parse error: {exc}")) + "\n")
                 sys.stdout.flush()
                 continue
-            reply = handle_request(world, msg)
+            if not isinstance(msg, dict):
+                sys.stdout.write(json.dumps(_err(None, -32600, "Invalid Request: expected JSON object.")) + "\n")
+                sys.stdout.flush()
+                continue
+            try:
+                reply = handle_request(world, msg)
+            except (DomainError, ValueError, TypeError, KeyError, WorldWriteError) as exc:
+                req_id = msg.get("id")
+                if req_id is not None and not isinstance(req_id, bool) and isinstance(req_id, (str, int, float)):
+                    reply = _err(req_id, -32603, str(exc))
+                else:
+                    reply = _err(None, -32603, str(exc))
             if reply is not None:
                 sys.stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
                 sys.stdout.flush()
