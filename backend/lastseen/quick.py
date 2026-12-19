@@ -39,7 +39,7 @@ VERBS = {
     "wore": "wore", "wear": "wore", "wearing": "wore", "worn": "wore",
     "washed": "washed", "wash": "washed", "washing": "washed", "laundered": "washed",
     "put": "seen", "left": "seen", "placed": "seen", "moved": "seen", "found": "seen",
-    "saw": "seen", "seen": "seen", "packed": "seen", "dropped": "seen",
+    "saw": "seen", "seen": "seen", "pack": "seen", "packed": "seen", "dropped": "seen",
     "going": "event", "go": "event", "went": "event", "heading": "event", "off": "event",
     "leaving": "event", "drove": "event", "driving": "event", "cycled": "event", "walked": "event",
     "back": "return", "came": "return", "returned": "return", "home": "return",
@@ -296,6 +296,51 @@ class QuickMixin(BelongingsQuick):
             return None
         return {"id": best, "phrase": self.phrase(best), "score": best_key[0]}
 
+    def match_container(self, text: str, *, exact_only: bool = False) -> dict | None:
+        """Match an active container item (`is_container=True`) by exact id/name/alias, or fuzzy if allowed."""
+        raw = " ".join(str(text or "").split()).strip(" .!,?")
+        if not raw:
+            return None
+        stripped = " ".join(t for t in tokens(raw) if t not in PLACE_FILLER)
+        keys = {k for k in (raw.casefold(), stripped.casefold()) if k}
+        containers = [d for d in self.store.items() if not d.get("archived") and d.get("is_container")]
+        if not containers:
+            return None
+        exact = []
+        for d in containers:
+            names = [d["id"], d["name"], *(d.get("aliases") or [])]
+            cand_keys = set()
+            for n in names:
+                ns = " ".join(str(n).split()).strip()
+                if ns:
+                    cand_keys.add(ns.casefold())
+                    s_n = " ".join(t for t in tokens(ns) if t not in PLACE_FILLER)
+                    if s_n:
+                        cand_keys.add(s_n.casefold())
+            if keys & cand_keys:
+                exact.append(d)
+        if len(exact) == 1:
+            d = exact[0]
+            return {"id": d["id"], "name": d["name"], "phrase": f"Inside {d['name']}",
+                    "is_container": True, "score": 1.0}
+        if exact_only or not stripped:
+            return None
+        scored = []
+        for d in containers:
+            best_s = 0.0
+            for n in [d["name"], *(d.get("aliases") or [])]:
+                s = fuzz.token_set_ratio(stripped.casefold(), str(n).casefold()) / 100.0
+                if s > best_s:
+                    best_s = s
+            if best_s >= 0.85:
+                scored.append((best_s, d))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        if len(scored) == 1 or (len(scored) >= 2 and scored[0][0] - scored[1][0] >= 0.1):
+            best_s, d = scored[0]
+            return {"id": d["id"], "name": d["name"], "phrase": f"Inside {d['name']}",
+                    "is_container": True, "score": round(best_s, 3)}
+        return None
+
     def _quick_item(self, iid: str, **extra) -> dict:
         doc = self.store.item(iid) or {"name": iid, "category": None}
         return {"id": iid, "name": doc["name"], "category": doc.get("category"), **extra}
@@ -375,16 +420,28 @@ class QuickMixin(BelongingsQuick):
         if verb in ("event", "return"):
             return self._quick_event(raw, verb, " ".join(words[1:]), choices)
         body = " ".join(words[1:]) if verb else raw
-        # "put X in the bag", "keys in the key bowl": split off the place at the last preposition that
-        # names a real place.
-        place, item_text = None, body
+        # "put X in the bag", "keys in the key bowl", "put passport in travel pouch":
+        # split off the place or container at the last preposition that matches.
+        place, container, item_text = None, None, body
         if verb in (None, "seen"):
-            for m in reversed(list(PLACE_SPLIT.finditer(body))):
-                candidate = self.match_place(body[m.end():])
+            splits = list(reversed(list(PLACE_SPLIT.finditer(body))))
+            for m in splits:
+                target_text = body[m.end():]
+                exact_box = self.match_container(target_text, exact_only=True)
+                if exact_box:
+                    container, item_text = exact_box, body[:m.start()]
+                    break
+                candidate = self.match_place(target_text)
                 if candidate:
                     place, item_text = candidate, body[:m.start()]
                     break
-        intent = verb or ("seen" if place else "used")
+            if not place and not container:
+                for m in splits:
+                    fuzzy_box = self.match_container(body[m.end():], exact_only=False)
+                    if fuzzy_box:
+                        container, item_text = fuzzy_box, body[:m.start()]
+                        break
+        intent = verb or ("seen" if (place or container) else "used")
         outfit = self._match_outfit(item_text) if intent == "wore" else None
         chunks = [] if outfit else [c for c in ITEM_SPLIT.split(item_text) if c and c.strip()]
         rows = [self._match_item(c, choices) for c in chunks]
@@ -397,22 +454,32 @@ class QuickMixin(BelongingsQuick):
                 if r["match"]:
                     r["used_today"] = len(self.store.uses(item=r["match"]["id"], day_from=today, day_to=today))
         problems = []
-        if intent == "seen" and not place:
+        if intent == "seen" and not place and not container:
             problems.append("Say where, e.g. “keys in the key bowl”.")
         if not outfit and not matched:
             problems.append("No items matched. Try the name you gave it.")
         if unmatched:
             problems.append(f"Didn't recognise: {', '.join(unmatched)}.")
         ids = self._row_ids(rows)
+        if container and ids:
+            for iid in ids:
+                try:
+                    self._container_value(container["id"], iid)
+                except DomainError as exc:
+                    problems.append(exc.detail)
         names = [(self.store.item(i) or {"name": i})["name"] for i in ids]
         summary = {
             "used": f"Log a use today: {names_line(names)}",
             "wore": f"Wore {outfit['name']}" if outfit else f"Wore today: {names_line(names)}",
             "washed": f"Washed: {names_line(names)}",
-            "seen": f"{names_line(names)} → {place['phrase']}" if place else "",
+            "seen": (
+                f"{names_line(names)} → inside {container['name']}"
+                if container
+                else (f"{names_line(names)} → {place['phrase']}" if place else "")
+            ),
         }[intent]
         return {"text": raw, "intent": intent, "items": rows, "item_ids": ids, "outfit": outfit,
-                "place": place, "summary": summary, "problems": problems, "ready": not problems}
+                "place": place, "container": container, "summary": summary, "problems": problems, "ready": not problems}
 
     def _quick_search(self, raw: str, rest: str, choices: dict | None = None) -> dict:
         """"can't find my passport" → lost mode for it (spec 033). One thing at a time: the first one named."""
@@ -573,7 +640,11 @@ class QuickMixin(BelongingsQuick):
                              "done": run_done(title, result.get("moved", len(ids)), result.get("already_there", 0))}
         done = {"used": f"Used today: {names}", "washed": f"Washed {names}",
                 "wore": f"Wore {parsed['outfit']['name']}" if parsed["outfit"] else f"Wore today: {names}",
-                "seen": f"{names} → {parsed['place']['phrase']}" if parsed["place"] else names}[intent]
+                "seen": (
+                    f"{names} → inside {parsed['container']['name']}"
+                    if parsed.get("container")
+                    else (f"{names} → {parsed['place']['phrase']}" if parsed["place"] else names)
+                )}[intent]
         if intent == "used":
             result = self.record_uses({"items": ids, "source": "typed"}, when)
         elif intent == "wore":
@@ -581,6 +652,8 @@ class QuickMixin(BelongingsQuick):
                       else self.wear_items({"items": ids}, when))
         elif intent == "washed":
             result = self.record_washes({"items": ids}, when)
+        elif parsed.get("container"):
+            result = self.container_items(parsed["container"]["id"], {"action": "put", "items": ids}, when)
         elif len(ids) == 1:
             result = self.record_sighting({"item": ids[0], "location": parsed["place"]["id"]}, when)
         else:

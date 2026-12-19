@@ -181,6 +181,20 @@ line says, so the file leaves them out to save tokens; the JSON keeps them.)"""
             via = f", on {now_['via']}" if now_.get("via") else ""
             sure = f", {round(now_['sure'] * 100)}% sure" if now_.get("sure") is not None else ""
             bits.append(f"now: {now_['place']} since {_short_time(now_['since'])} ({now_['ago']}{via}){sure}")
+        if t.get("container"):
+            bits.append(f"in {t['container']['name']}")
+        if t.get("is_container"):
+            n = t.get("contents_count", 0)
+            bits.append(f"container ({n} {'item' if n == 1 else 'items'})")
+        if t.get("stock"):
+            st = t["stock"]
+            qty_s = f"{st['quantity']}/{st['min_quantity']}" if st.get("min_quantity") is not None else str(st["quantity"])
+            unit_s = f" {st['unit']}" if st.get("unit") else ""
+            bits.append(f"stock: {qty_s}{unit_s}")
+        if t.get("check_every_days"):
+            bits.append(f"check every {t['check_every_days']}d")
+        if t.get("warranty_until"):
+            bits.append(f"warranty until {t['warranty_until']}")
         if t.get("also"):
             bits.append("else " + ", ".join(f"{a['place']} {round(a['p'] * 100)}%" for a in t["also"]))
         if t.get("not_at"):
@@ -224,6 +238,28 @@ line says, so the file leaves them out to save tokens; the JSON keeps them.)"""
     if pack["places"]["people"]:
         lines.append("- People (only lending puts a thing with them): " + " · ".join(pack["places"]["people"]))
     lines.append("")
+
+    reminders = pack.get("reminders") or []
+    if reminders:
+        lines += ["## Reminders", ""]
+        for r in reminders:
+            detail = f" — {r['detail']}" if r.get("detail") else ""
+            lines.append(f"- [{r['kind']}] {r['title']}{detail}")
+        lines.append("")
+
+    lists = pack.get("lists") or []
+    routines = pack.get("routines") or []
+    if lists or routines:
+        lines += ["## Lists & Routines", ""]
+        for lst in lists:
+            target = f" → {lst['target']}" if lst.get("target") else ""
+            items_s = ", ".join(lst["items"]) if lst.get("items") else "empty"
+            lines.append(f"- List **{lst['name']}**{target}: {items_s}")
+        for r in routines:
+            place_s = f" → {r['place']}" if r.get("place") else ""
+            items_s = ", ".join(r["items"]) if r.get("items") else "empty"
+            lines.append(f"- Routine **{r['name']}**{place_s}: {items_s}")
+        lines.append("")
 
     week = pack["patterns"]["week"]
     if any(week.values()):
@@ -357,11 +393,33 @@ class ContextMixin:
                     if last and x["location"] != last["location"] and x["p"] >= 0.05][:2]
             loan = view.get("loan")
             touched = view.get("last_touched")
+            cid = doc.get("container")
+            container_info = None
+            if cid:
+                cname = names.get(cid) or (self.store.item(cid) or {}).get("name") or cid
+                container_info = {"id": cid, "name": cname}
+            inv = doc.get("inventory") or {}
+            stock_info = (
+                {
+                    "quantity": inv["quantity"],
+                    "min_quantity": inv.get("min_quantity"),
+                    "unit": inv.get("unit"),
+                }
+                if inv.get("quantity") is not None
+                else None
+            )
+            warranty_until = (doc.get("purchase") or {}).get("warranty_until") or None
             things.append({
                 "id": doc["id"], "name": doc["name"], "aka": doc.get("aliases") or [],
                 "category": " / ".join(view["category_path"]), "brand": doc.get("brand") or None,
                 "color": doc.get("color") or None, "tags": doc.get("tags") or [],
                 "critical": doc.get("importance") == "critical", "pinned": bool(doc.get("pinned")),
+                "is_container": bool(doc.get("is_container")),
+                "container": container_info,
+                "contents_count": view.get("contents_count", 0) if doc.get("is_container") else 0,
+                "stock": stock_info,
+                "check_every_days": inv.get("check_every_days"),
+                "warranty_until": warranty_until,
                 "notes": (doc.get("notes") or None) if notes else None,
                 "lives": phrase(doc.get("home")), "owner": phrase(doc.get("owner")),
                 "now": now_, "also": also,
@@ -386,12 +444,45 @@ class ContextMixin:
                         | {"place": a["place_phrase"],
                            "takes": [{"name": names.get(x["item"], x["item"]), "n": x["n"], "of": x["of"]}
                                      for x in a["takes"] if x["item"] in names]})
+        rem_raw = self.reminders(at=t)
+        pack_reminders = [
+            {
+                "kind": r["kind"],
+                "priority": r["priority"],
+                "item_id": r["item_id"],
+                "item_name": r["item_name"],
+                "title": self._people_words(r["title"], who),
+                "detail": self._people_words(r["detail"], who),
+            }
+            for r in rem_raw.get("items", [])
+        ]
+        pack_lists = [
+            {
+                "id": lst["id"],
+                "name": lst["name"],
+                "target": phrase(lst.get("target")),
+                "items": [names[i] for i in (lst.get("items") or []) if i in names],
+            }
+            for lst in self.lists.values()
+        ]
+        pack_routines = [
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "place": phrase(r.get("place")),
+                "items": [names[row["item"]] for row in (r.get("items") or []) if row.get("item") in names],
+            }
+            for r in self.routines.values()
+        ]
         return {
             "format": FORMAT, "version": VERSION, "generated_at": iso(t), "timezone": t.strftime("%z")[:3] + ":" +
             t.strftime("%z")[3:], "head": (self.repo.head() or "")[:7] or None,
             "instructions": INSTRUCTIONS, "options": {"days": days, "people": people, "notes": notes},
             "coverage": found["coverage"],
             "things": things, "places": self._pack_places(phrase, who),
+            "reminders": pack_reminders,
+            "lists": pack_lists,
+            "routines": pack_routines,
             "patterns": {"week": found["week"], "activities": acts, "rules": found["rules"]},
             "recent": [{"at": r["committed_at"], "sentence": self._people_words(r["sentence"], who)}
                        for r in self._recent(RECENT)],

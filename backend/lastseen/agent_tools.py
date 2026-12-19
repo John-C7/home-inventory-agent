@@ -7,14 +7,17 @@ Destructive actions (delete, archive, reset) are never exposed.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import secrets
 from datetime import timedelta
 from typing import Any
+from urllib.parse import unquote
 
-from . import context as context_module
+from . import belongings, context as context_module, integrations
 from .errors import DomainError
 from .util import iso, now
+from .worldrepo import SAFE_REV
 
 PREVIEW_TTL_SECONDS = 600
 MAX_PREVIEWS = 100
@@ -107,7 +110,19 @@ AGENT_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["quick", "put_back_all", "confirm_still_there", "put_in_container", "set_stock", "set_checkup_days"],
+                    "enum": [
+                        "quick",
+                        "put_back_all",
+                        "confirm_still_there",
+                        "put_in_container",
+                        "set_stock",
+                        "set_checkup_days",
+                        "record_loan",
+                        "return_loan",
+                        "log_search_miss",
+                        "undo_commit",
+                        "import_journal",
+                    ],
                     "default": "quick",
                 },
                 "sentence": {"type": "string", "description": "Natural sentence for action='quick', e.g. 'put passport in travel pouch' or 'keys in the key bowl'"},
@@ -115,9 +130,33 @@ AGENT_TOOLS: list[dict[str, Any]] = [
                 "location": {"type": "string", "description": "Place id or name (optional)"},
                 "container": {"type": "string", "description": "Target container item id or name"},
                 "quantity": {"type": "integer", "description": "Stock quantity or check-up interval in days"},
+                "person": {"type": "string", "description": "Person name or id for action='record_loan'"},
+                "due": {"type": "string", "description": "Optional due date (YYYY-MM-DD or words like 'tomorrow') for action='record_loan'"},
+                "direction": {"type": "string", "enum": ["out", "in"], "default": "out", "description": "Loan direction: 'out' (lent) or 'in' (borrowed)"},
+                "commit": {"type": "string", "description": "Commit SHA (7-40 hex chars) for action='undo_commit'"},
+                "journal_text": {"type": "string", "description": "Journal lines or LASTSEEN.md text for action='import_journal'"},
             },
         },
         "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False},
+    },
+    {
+        "name": "suggest_from_calendar",
+        "description": (
+            "Read-only: scan RFC 5545 .ics text or calendar event dicts and suggest matching packing lists "
+            "and routines. Never writes to git."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "ics_text": {"type": "string", "description": "Optional raw RFC 5545 .ics calendar text"},
+                "events": {
+                    "type": "array",
+                    "description": "Optional list of calendar event objects with summary/title, start, location",
+                    "items": {"type": "object"},
+                },
+            },
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     },
     {
         "name": "apply_inventory_action",
@@ -140,22 +179,72 @@ AGENT_TOOLS: list[dict[str, Any]] = [
 TOOL_NAMES = {t["name"] for t in AGENT_TOOLS}
 
 
-def _resolve_item(world, ref: str) -> dict:
+def _resolve_item(world, ref: str, strict: bool = False) -> dict:
     ref = (ref or "").strip()
     if not ref:
         raise DomainError(422, "validation_error", "Provide an item name or id.")
     direct = world.store.item(ref)
     if direct and not direct.get("archived"):
         return direct
+    if strict:
+        folded = ref.casefold()
+        exact = []
+        for doc in world.store.items():
+            if doc.get("archived"):
+                continue
+            aliases = [str(a).strip().casefold() for a in (doc.get("aliases") or [])]
+            if doc["id"].casefold() == folded or doc["name"].strip().casefold() == folded or folded in aliases:
+                exact.append(doc)
+        if len(exact) == 1:
+            return exact[0]
+        if len(exact) > 1:
+            candidates = [{"id": d["id"], "name": d["name"], "score": 1.0} for d in exact[:5]]
+            raise DomainError(
+                422,
+                "ambiguous_item",
+                f"Multiple items match '{ref}'. Specify an item id.",
+                candidates=candidates,
+            )
     res = world.search(ref, limit=5)
     hits = res.get("results") or []
     if not hits:
         raise DomainError(404, "not_found", f"No inventory item matching '{ref}'.")
+    if strict and len(hits) >= 2:
+        top_score = float(hits[0].get("score") or 0.0)
+        second_score = float(hits[1].get("score") or 0.0)
+        if abs(top_score - second_score) <= 0.12:
+            candidates = [
+                {
+                    "id": h["item"]["id"],
+                    "name": h["item"]["name"],
+                    "score": round(float(h.get("score") or 0.0), 3),
+                }
+                for h in hits[:5]
+            ]
+            raise DomainError(
+                422,
+                "ambiguous_item",
+                f"Multiple items closely match '{ref}': {', '.join(c['name'] for c in candidates[:3])}. Use an item id.",
+                candidates=candidates,
+            )
     best_id = hits[0]["item"]["id"]
     doc = world.store.item(best_id)
     if not doc:
         raise DomainError(404, "not_found", f"No inventory item matching '{ref}'.")
     return doc
+
+
+def _commit_is_undoable(world, sha: str | None) -> bool:
+    if not sha:
+        return False
+    rows = world.repo.describe(sha)
+    if not rows:
+        return False
+    row = rows[0]
+    try:
+        return world._undo_problem(row) is None
+    except DomainError:
+        return False
 
 
 def _resolve_place(world, ref: str) -> dict:
@@ -360,7 +449,7 @@ def _preview_action(world, args: dict[str, Any]) -> dict[str, Any]:
         plan = {"action": "put_back_all", "items": [x["id"] for x in oop]}
 
     elif action == "confirm_still_there":
-        item_doc = _resolve_item(world, str(args.get("item") or ""))
+        item_doc = _resolve_item(world, str(args.get("item") or ""), strict=True)
         loc = (
             _resolve_place(world, str(args["location"]))["id"]
             if args.get("location")
@@ -372,14 +461,14 @@ def _preview_action(world, args: dict[str, Any]) -> dict[str, Any]:
         plan = {"action": "confirm_still_there", "item": item_doc["id"], "location": loc}
 
     elif action == "put_in_container":
-        item_doc = _resolve_item(world, str(args.get("item") or ""))
-        box_doc = _resolve_item(world, str(args.get("container") or ""))
+        item_doc = _resolve_item(world, str(args.get("item") or ""), strict=True)
+        box_doc = _resolve_item(world, str(args.get("container") or ""), strict=True)
         world._container_value(box_doc["id"], item_doc["id"])
         summary = f"Put {item_doc['name']} inside {box_doc['name']}"
         plan = {"action": "put_in_container", "item": item_doc["id"], "container": box_doc["id"]}
 
     elif action == "set_stock":
-        item_doc = _resolve_item(world, str(args.get("item") or ""))
+        item_doc = _resolve_item(world, str(args.get("item") or ""), strict=True)
         qty = args.get("quantity")
         if isinstance(qty, bool) or not isinstance(qty, int) or not 0 <= qty <= 100_000:
             raise DomainError(422, "validation_error", "quantity must be an integer 0..100000.")
@@ -387,26 +476,125 @@ def _preview_action(world, args: dict[str, Any]) -> dict[str, Any]:
         plan = {"action": "set_stock", "item": item_doc["id"], "quantity": qty}
 
     elif action == "set_checkup_days":
-        item_doc = _resolve_item(world, str(args.get("item") or ""))
+        item_doc = _resolve_item(world, str(args.get("item") or ""), strict=True)
         days = args.get("quantity")
         if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 3650:
             raise DomainError(422, "validation_error", "quantity (days) must be 1..3650.")
         summary = f"Set check-up reminder for {item_doc['name']} every {days} days"
         plan = {"action": "set_checkup_days", "item": item_doc["id"], "days": days}
 
+    elif action == "record_loan":
+        item_doc = _resolve_item(world, str(args.get("item") or ""), strict=True)
+        person_raw = str(args.get("person") or "").strip()
+        pid, person_name, _is_new = world.resolve_person(person_raw)
+        direction = args.get("direction") or "out"
+        if direction not in belongings.DIRECTIONS:
+            raise DomainError(422, "validation_error", "direction must be 'out' or 'in'.")
+        due_raw = args.get("due")
+        due_iso = None
+        if due_raw not in (None, ""):
+            due_str = str(due_raw).strip()
+            parsed_due = belongings.parse_due(due_str, now().astimezone().date())
+            due_iso = world._due_value(parsed_due.isoformat() if parsed_due else due_str, now())
+        owner = item_doc.get("owner")
+        if owner and (direction == "out" or (pid and owner != pid)):
+            whose = world.locations.get(owner, {}).get("name", "someone else")
+            raise DomainError(409, "not_yours", f"{item_doc['name']} is {whose}'s.", item=item_doc["id"])
+        existing_loan = world.store.open_loans_by_item().get(item_doc["id"])
+        if existing_loan:
+            who = world.locations.get(existing_loan["person"], {}).get("name", "someone")
+            raise DomainError(
+                409,
+                "already_on_loan",
+                f"{item_doc['name']} is already {'with ' + who if existing_loan['direction'] == 'out' else 'borrowed from ' + who}.",
+                loan=existing_loan["id"],
+                item=item_doc["id"],
+            )
+        verb = f"Lend {item_doc['name']} to {person_name}" if direction == "out" else f"Borrow {item_doc['name']} from {person_name}"
+        summary = f"{verb} (due {due_iso})" if due_iso else verb
+        plan = {
+            "action": "record_loan",
+            "item": item_doc["id"],
+            "person": pid or person_name,
+            "direction": direction,
+            "due": due_iso,
+        }
+
+    elif action == "return_loan":
+        item_doc = _resolve_item(world, str(args.get("item") or ""), strict=True)
+        loan = world.store.open_loans_by_item().get(item_doc["id"])
+        if not loan:
+            raise DomainError(409, "not_on_loan", f"{item_doc['name']} is not currently on loan.")
+        loc_id = _resolve_place(world, str(args["location"]))["id"] if args.get("location") else None
+        who = (world.locations.get(loan["person"]) or {}).get("name", "someone")
+        if loan["direction"] == "out":
+            dest = loc_id or next(
+                (p for p in (item_doc.get("home"), loan.get("from")) if p and p in world.locations and not world.is_person(p)),
+                None,
+            )
+            if not dest:
+                raise DomainError(422, "validation_error", f"Say where {item_doc['name']} returned to.")
+            summary = f"Return {item_doc['name']} from {who} to {world.phrase(dest)}"
+        else:
+            dest = None
+            summary = f"Give {item_doc['name']} back to {who}"
+        plan = {
+            "action": "return_loan",
+            "item": item_doc["id"],
+            "loan_id": loan["id"],
+            "location": loc_id,
+        }
+
+    elif action == "log_search_miss":
+        item_doc = _resolve_item(world, str(args.get("item") or ""), strict=True)
+        loc = _resolve_place(world, str(args.get("location") or ""))
+        if loc["id"] == "home":
+            raise DomainError(422, "too_vague", "Pick a room or a place inside it, not the whole home.")
+        summary = f"Record {item_doc['name']} not found at {world.phrase(loc['id'])}"
+        plan = {"action": "log_search_miss", "item": item_doc["id"], "location": loc["id"]}
+
+    elif action == "undo_commit":
+        sha = str(args.get("commit") or "").strip()
+        if not SAFE_REV.fullmatch(sha):
+            raise DomainError(422, "validation_error", "commit must be a 7-40 character hex SHA.")
+        row = world._commit(sha)
+        problem = world._undo_problem(row)
+        if problem:
+            raise problem
+        summary = f"Undo commit {row['sha'][:7]}: {row['subject']}"
+        plan = {"action": "undo_commit", "commit": row["sha"], "subject": row["subject"]}
+
+    elif action == "import_journal":
+        journal_text = str(args.get("journal_text") or "")
+        jp = world.journal_preview(journal_text)
+        ready = [r for r in jp["entries"] if r["status"] == "ready"]
+        if not ready:
+            raise DomainError(422, "nothing_to_import", "No ready journal lines to import.", preview=jp)
+        extra = f" (+{len(ready) - 1} more)" if len(ready) > 1 else ""
+        summary = f"Import {len(ready)} journal line(s): {ready[0]['summary']}{extra}"
+        plan = {
+            "action": "import_journal",
+            "journal_text": journal_text,
+            "refs": [r["ref"] for r in ready],
+            "preview": jp,
+        }
+
     else:
         raise DomainError(422, "validation_error", f"Unknown preview action '{action}'.")
 
     token = f"agp_{secrets.token_hex(12)}"
     t = now()
+    base_head = world.repo.fast_head()
     _preview_store(world)[token] = {
         "plan": plan,
         "summary": summary,
+        "base_head": base_head,
         "expires_at": t + timedelta(seconds=PREVIEW_TTL_SECONDS),
     }
     return {
         "token": token,
         "summary": summary,
+        "base_head": base_head,
         "expires_in_s": PREVIEW_TTL_SECONDS,
         "plan": plan,
     }
@@ -422,6 +610,8 @@ def _apply_action(world, args: dict[str, Any], via_prefix: str = "mcp") -> dict[
         raise DomainError(404, "invalid_token", "Preview token not found or already used. Preview again.")
     if entry["expires_at"] <= now():
         raise DomainError(410, "expired_token", "Preview token expired. Preview again.")
+    if world.repo.fast_head() != entry.get("base_head"):
+        raise DomainError(409, "stale_preview", "Inventory changed since preview; please preview again.")
 
     client_raw = str(args.get("client_name") or "assistant").lower()
     client_slug = re.sub(r"[^a-z0-9_-]+", "-", client_raw).strip("-")[:24] or "assistant"
@@ -453,15 +643,42 @@ def _apply_action(world, args: dict[str, Any], via_prefix: str = "mcp") -> dict[
             inv["check_every_days"] = plan["days"]
             res = world.update_item(plan["item"], {"inventory": inv})
             commit = res.get("commit")
+        elif act == "record_loan":
+            res = world.lend({
+                "item": plan["item"],
+                "person": plan["person"],
+                "direction": plan["direction"],
+                "due": plan["due"],
+            })
+            commit = res.get("commit")
+        elif act == "return_loan":
+            payload = {"to": plan["location"]} if plan.get("location") else {}
+            res = world.return_loan(plan["loan_id"], payload)
+            commit = res.get("commit")
+        elif act == "log_search_miss":
+            res = world.record_check({"item": plan["item"], "location": plan["location"]})
+            commit = res.get("commit")
+        elif act == "undo_commit":
+            res = world.undo_commit(plan["commit"])
+            commit = res.get("commit")
+        elif act == "import_journal":
+            res = world.journal_apply(plan["journal_text"], refs=plan["refs"])
+            applied_rows = res.get("applied") or []
+            commit = applied_rows[-1].get("commit") if applied_rows else None
         else:
             raise DomainError(422, "validation_error", f"Unsupported plan action '{act}'.")
+
+    if act in ("set_stock", "set_checkup_days", "undo_commit") or not commit:
+        undoable = False
+    else:
+        undoable = _commit_is_undoable(world, commit)
 
     return {
         "applied": True,
         "summary": entry["summary"],
         "commit": commit,
         "via": via_val,
-        "undoable": True,
+        "undoable": undoable,
         "result": res,
     }
 
@@ -498,17 +715,76 @@ def execute_tool(world, name: str, arguments: dict[str, Any] | None = None, *, v
         return _preview_action(world, args)
     if name == "apply_inventory_action":
         return _apply_action(world, args, via_prefix=via_prefix)
+    if name == "suggest_from_calendar":
+        ics_text = args.get("ics_text")
+        events = args.get("events")
+        if ics_text is not None and not isinstance(ics_text, str):
+            raise DomainError(422, "validation_error", "ics_text must be a string.")
+        if events is not None and (not isinstance(events, list) or not all(isinstance(e, dict) for e in events)):
+            raise DomainError(422, "validation_error", "events must be a list of objects.")
+        return integrations.suggest_from_calendar(world, ics_text=ics_text, events=events)
     raise DomainError(404, "unknown_tool", f"Unknown tool '{name}'.")
+
+
+def _render_index_md(world) -> str:
+    summary = world.summary()
+    rem = world.reminders()
+    hot = world.hot_items(8)
+    rooms = [loc["name"] for loc in world.locations.values() if loc.get("kind") == "room"]
+    away = [loc["name"] for loc in world.locations.values() if loc.get("kind") == "virtual"]
+    containers = sum(1 for d in world.store.items() if d.get("is_container"))
+    open_loans = len(world.store.loans(open_only=True))
+    lines = [
+        "# Inventory Index",
+        "",
+        f"- Items: {summary.get('items', 0)} ({summary.get('placed', 0)} placed, {containers} containers)",
+        f"- Places: {len(rooms)} rooms, {len(away)} away",
+        f"- Open loans: {open_loans}",
+        f"- Reminders: {rem['total']}" + (
+            " (" + ", ".join(f"{k}: {v}" for k, v in sorted(rem["counts"].items())) + ")"
+            if rem.get("counts") else ""
+        ),
+        "",
+        "## Rooms",
+        "",
+        ", ".join(rooms) if rooms else "None yet.",
+        "",
+    ]
+    if hot:
+        lines += ["## Hot items", ""]
+        for h in hot:
+            loc = h["location"]["phrase"] if h.get("location") else "unplaced"
+            cont = f" (in {h['container_item']['name']})" if h.get("container_item") else ""
+            lines.append(f"- **{h['name']}** — {loc}{cont}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def read_resource(world, uri: str) -> dict[str, Any]:
     if uri == "inventory://briefing":
-        import json
         return {"uri": uri, "mimeType": "application/json", "text": json.dumps(agent_briefing(world), indent=2)}
     if uri == "inventory://reminders":
-        import json
         return {"uri": uri, "mimeType": "application/json", "text": json.dumps(world.reminders(), indent=2)}
     if uri == "inventory://context.md":
         pack = world.context_pack()
         return {"uri": uri, "mimeType": "text/markdown", "text": context_module.render_markdown(pack)}
+    if uri == "inventory://index.md":
+        return {"uri": uri, "mimeType": "text/markdown", "text": _render_index_md(world)}
+    if uri == "inventory://lists":
+        payload = {"lists": world.all_lists(), "routines": world.all_routines()}
+        return {"uri": uri, "mimeType": "application/json", "text": json.dumps(payload, indent=2)}
+    if uri.startswith("inventory://items/"):
+        raw_id = uri[len("inventory://items/"):]
+        item_id = unquote(raw_id).strip()
+        if not item_id or "/" in item_id:
+            raise DomainError(422, "validation_error", f"Invalid item resource URI '{uri}'.")
+        detail = world.item_detail(item_id)
+        return {"uri": uri, "mimeType": "application/json", "text": json.dumps(detail, indent=2)}
+    if uri.startswith("inventory://places/"):
+        raw_id = uri[len("inventory://places/"):]
+        place_id = unquote(raw_id).strip()
+        if not place_id or "/" in place_id:
+            raise DomainError(422, "validation_error", f"Invalid place resource URI '{uri}'.")
+        pv = world.place_view(place_id)
+        return {"uri": uri, "mimeType": "application/json", "text": json.dumps(pv, indent=2)}
     raise DomainError(404, "not_found", f"No MCP resource at '{uri}'.")

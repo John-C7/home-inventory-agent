@@ -30,7 +30,13 @@ def test_mcp_initialize_lists_tools_resources_and_prompts(world):
     assert by_name["apply_inventory_action"]["annotations"]["readOnlyHint"] is False
 
     resources = handle_request(world, {"jsonrpc": "2.0", "id": 3, "method": "resources/list"})["result"]["resources"]
-    assert {r["uri"] for r in resources} == {"inventory://briefing", "inventory://reminders", "inventory://context.md"}
+    assert {r["uri"] for r in resources} == {
+        "inventory://briefing",
+        "inventory://reminders",
+        "inventory://context.md",
+        "inventory://index.md",
+        "inventory://lists",
+    }
     read_res = handle_request(world, {"jsonrpc": "2.0", "id": 4, "method": "resources/read",
                                       "params": {"uri": "inventory://briefing"}})
     assert "summary" in json.loads(read_res["result"]["contents"][0]["text"])
