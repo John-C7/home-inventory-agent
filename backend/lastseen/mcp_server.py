@@ -145,6 +145,7 @@ def handle_request(world: World, req: dict[str, Any]) -> dict[str, Any] | None:
             return _err(req_id, -32602, "Tool arguments must be an object.")
         arguments = raw_args or {}
         try:
+            world.sync_if_stale()
             res = agent_tools.execute_tool(world, name, arguments, via_prefix="mcp")
             return _ok(req_id, {
                 "content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}],
@@ -177,6 +178,7 @@ def handle_request(world: World, req: dict[str, Any]) -> dict[str, Any] | None:
         if not isinstance(uri, str):
             return _err(req_id, -32602, "Resource uri must be a string.")
         try:
+            world.sync_if_stale()
             res = agent_tools.read_resource(world, uri)
             return _ok(req_id, {"contents": [res]})
         except DomainError as exc:

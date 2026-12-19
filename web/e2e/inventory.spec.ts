@@ -71,7 +71,7 @@ test.describe("Home Inventory & AI Agent E2E", () => {
 
     // 5. Verify Assistant page still exposes MCP config
     await page.goto("/#/assistant");
-    await expect(page.getByRole("heading", { name: /Personal AI Agents/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Personal AI Agents", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: /Connect Personal AI Agents/i })).toBeVisible();
 
     // 6. Verify Agent MCP two-step preview -> apply flow via /api/agent/call
