@@ -29,21 +29,27 @@ CREATE TABLE IF NOT EXISTS sightings (
   doc TEXT NOT NULL, commit_sha TEXT
 );
 CREATE INDEX IF NOT EXISTS sightings_item ON sightings(item, seen_at);
+CREATE INDEX IF NOT EXISTS sightings_commit ON sightings(commit_sha);
+CREATE INDEX IF NOT EXISTS sightings_location ON sightings(location);
+CREATE INDEX IF NOT EXISTS items_active_loc ON items(archived, last_location);
 CREATE TABLE IF NOT EXISTS checks (
   id TEXT PRIMARY KEY, item TEXT NOT NULL, location TEXT NOT NULL, checked_at TEXT NOT NULL,
   doc TEXT NOT NULL, commit_sha TEXT
 );
 CREATE INDEX IF NOT EXISTS checks_item ON checks(item, checked_at);
+CREATE INDEX IF NOT EXISTS checks_commit ON checks(commit_sha);
 CREATE TABLE IF NOT EXISTS uses (
   id TEXT PRIMARY KEY, item TEXT NOT NULL, used_at TEXT NOT NULL, day TEXT NOT NULL,
   retracted INTEGER NOT NULL DEFAULT 0, doc TEXT NOT NULL, commit_sha TEXT
 );
 CREATE INDEX IF NOT EXISTS uses_item ON uses(item, used_at);
 CREATE INDEX IF NOT EXISTS uses_day ON uses(day);
+CREATE INDEX IF NOT EXISTS uses_commit ON uses(commit_sha);
 CREATE TABLE IF NOT EXISTS laundry (
   id TEXT PRIMARY KEY, item TEXT NOT NULL, washed_at TEXT NOT NULL, doc TEXT NOT NULL, commit_sha TEXT
 );
 CREATE INDEX IF NOT EXISTS laundry_item ON laundry(item, washed_at);
+CREATE INDEX IF NOT EXISTS laundry_commit ON laundry(commit_sha);
 CREATE TABLE IF NOT EXISTS outfits (id TEXT PRIMARY KEY, ord INTEGER, doc TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS lists (id TEXT PRIMARY KEY, ord INTEGER, doc TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS routines (id TEXT PRIMARY KEY, ord INTEGER, doc TEXT NOT NULL);
@@ -51,6 +57,7 @@ CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY, at TEXT NOT NULL, returns TEXT, doc TEXT NOT NULL, commit_sha TEXT
 );
 CREATE INDEX IF NOT EXISTS events_at ON events(at);
+CREATE INDEX IF NOT EXISTS events_commit ON events(commit_sha);
 CREATE TABLE IF NOT EXISTS commits (
   sha TEXT PRIMARY KEY, ord INTEGER NOT NULL, at TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, body TEXT NOT NULL, event TEXT, items TEXT NOT NULL, places TEXT NOT NULL,
@@ -72,12 +79,14 @@ CREATE TABLE IF NOT EXISTS searches (
 );
 CREATE INDEX IF NOT EXISTS searches_item ON searches(item, ended_at);
 CREATE INDEX IF NOT EXISTS searches_session ON searches(session);
+CREATE INDEX IF NOT EXISTS searches_commit ON searches(commit_sha);
 CREATE TABLE IF NOT EXISTS loans (
   id TEXT PRIMARY KEY, item TEXT NOT NULL, person TEXT, direction TEXT, at TEXT NOT NULL, due TEXT, closes TEXT,
   doc TEXT NOT NULL, commit_sha TEXT
 );
 CREATE INDEX IF NOT EXISTS loans_item ON loans(item, at);
 CREATE INDEX IF NOT EXISTS loans_closes ON loans(closes);
+CREATE INDEX IF NOT EXISTS loans_commit ON loans(commit_sha);
 """
 
 # A record is live unless a retraction names it (spec 028). Reads of sightings, checks, washes and
@@ -94,7 +103,8 @@ LIST_TABLES = ("categories", "locations", "outfits", "lists", "routines")
 # commits gain `via` (spec 046: a change your assistant's journal made, "journal <entry hash>")
 # 9: commits gain happened_at, weekday, hour, routine, returns and moves (spec 049: history you can mine)
 # 10: commits gain by_actor (spec 013: household `By:` trailer)
-SCHEMA_VERSION = "10"
+# 11: commit_sha indexes on all 7 log tables, sightings_location, and items_active_loc
+SCHEMA_VERSION = "11"
 
 
 class Store:
@@ -160,9 +170,48 @@ class Store:
         row = self.conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
         return row["value"] if row else None
 
+    def head(self) -> str | None:
+        return self.get_meta("head")
+
     def set_meta(self, key: str, value: str | None) -> None:
         with self._lock, self.conn:
             self.conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", (key, value))
+
+    def apply_incremental(
+        self,
+        *,
+        lists: dict[str, list[dict]],
+        items: list[tuple[dict, str | None, str | None]],
+        logs: list[tuple[str, dict, str | None]],
+        retractions: list[tuple[str, dict, str | None]],
+        commits: list[dict],
+        head: str,
+    ) -> None:
+        """Apply incremental git commits to SQLite atomically and advance `meta.head`."""
+        put = {
+            "sightings": self._put_sighting,
+            "checks": self._put_check,
+            "uses": self._put_use,
+            "laundry": self._put_wash,
+            "events": self._put_event,
+            "searches": self._put_search,
+            "loans": self._put_loan,
+        }
+        with self._lock, self.conn:
+            for table, docs in lists.items():
+                self._put_list(table, docs)
+            for doc, commit, blob in items:
+                self._put_item(doc, commit, blob)
+            for log_name, rec, commit in logs:
+                fn = put.get(log_name)
+                if fn:
+                    fn(rec, commit)
+            for log_name, rec, commit in retractions:
+                self._put_retraction(log_name, rec, commit)
+            for row in commits:
+                if not self.conn.execute("SELECT 1 FROM commits WHERE sha=?", (row["sha"],)).fetchone():
+                    self._put_commit(row)
+            self._set_head(head)
 
     # ── bulk replace (rebuild) ──────────────────────────────────────────────
     def replace_all(self, lists: dict[str, list[dict]], items, logs: dict[str, list],

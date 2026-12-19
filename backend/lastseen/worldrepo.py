@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -31,6 +32,16 @@ from pathlib import Path
 from typing import Iterator
 
 import yaml
+
+if os.name == "nt":
+    import msvcrt
+    fcntl = None
+else:
+    import fcntl
+    msvcrt = None
+
+_THREAD_FILE_LOCKS = threading.local()
+_FILE_LOCK_TIMEOUT_S = 30.0
 
 GIT_IDENTITY = ["-c", "user.name=lastseen", "-c", "user.email=lastseen@localhost",
                 "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
@@ -71,7 +82,7 @@ TRAILER = re.compile(r"^([A-Z][A-Za-z-]*): (.+)$")
 # Who asked for a change, when it wasn't you at the dashboard (spec 046, 052): journal, mcp, or agent.
 SAFE_VIA = re.compile(r"(?:journal [0-9a-f]{12}|(?:mcp|agent) [a-z0-9_-]{1,24}(?: [0-9a-f]{8,12})?)")
 # Multi-person household attribution (spec 013): `By: <name>` trailer.
-SAFE_BY = re.compile(r"[A-Za-z0-9 _.-]{1,40}")
+SAFE_BY = re.compile(r"[\w .@+-]{1,64}")
 
 
 def commit_verb(subject: str) -> str:
@@ -222,6 +233,83 @@ class WorldRepo:
             raise subprocess.CalledProcessError(proc.returncode, args, proc.stdout, proc.stderr)
         return proc.stdout
 
+    def _git_dir(self) -> Path | None:
+        dot_git = self.root / ".git"
+        if dot_git.is_dir():
+            return dot_git
+        if dot_git.is_file():
+            try:
+                raw = dot_git.read_text(encoding="utf-8").strip()
+                if raw.startswith("gitdir:"):
+                    target = Path(raw[7:].strip())
+                    return target if target.is_absolute() else (self.root / target).resolve()
+            except OSError:
+                return None
+        return None
+
+    @contextmanager
+    def file_lock(self) -> Iterator[None]:
+        """Re-entrant in-process + cross-process OS lock on `<gitdir>/lastseen.lock`."""
+        with self._lock:
+            git_dir = self._git_dir()
+            if git_dir is None:
+                yield
+                return
+            lock_path = git_dir / "lastseen.lock"
+            key = os.path.normcase(os.path.abspath(str(lock_path)))
+            held: dict[str, list] = getattr(_THREAD_FILE_LOCKS, "held", None)
+            if held is None:
+                held = {}
+                _THREAD_FILE_LOCKS.held = held
+            if key in held:
+                held[key][1] += 1
+                try:
+                    yield
+                finally:
+                    held[key][1] -= 1
+                return
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR)
+            fh = os.fdopen(fd, "r+b")
+            locked = False
+            try:
+                fh.seek(0, os.SEEK_END)
+                if fh.tell() == 0:
+                    fh.write(b"\0")
+                    fh.flush()
+                fh.seek(0)
+                if msvcrt is not None:
+                    deadline = time.monotonic() + _FILE_LOCK_TIMEOUT_S
+                    while True:
+                        try:
+                            fh.seek(0)
+                            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                            locked = True
+                            break
+                        except OSError:
+                            if time.monotonic() >= deadline:
+                                raise
+                            time.sleep(0.02)
+                else:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+                    locked = True
+                held[key] = [fh, 1]
+                yield
+            finally:
+                held.pop(key, None)
+                if locked:
+                    try:
+                        if msvcrt is not None:
+                            fh.seek(0)
+                            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                        else:
+                            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+                try:
+                    fh.close()
+                except OSError:
+                    pass
+
     def exists(self) -> bool:
         return (self.root / ".git").exists()
 
@@ -236,9 +324,66 @@ class WorldRepo:
         self._head_cache = out or None
         return self._head_cache
 
+    def _read_packed_ref(self, git_dir: Path, ref: str) -> str | None:
+        packed = git_dir / "packed-refs"
+        if not packed.is_file():
+            return None
+        try:
+            for line in packed.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line or line.startswith("#") or line.startswith("^"):
+                    continue
+                parts = line.split(None, 1)
+                if len(parts) == 2 and parts[1] == ref and SAFE_REV.fullmatch(parts[0]):
+                    return parts[0]
+        except OSError:
+            return None
+        return None
+
     def fast_head(self) -> str | None:
-        """Cached HEAD sha (updated on every transaction and init/reset) for zero-subprocess cache checks."""
-        return self._head_cache if self._head_cache is not None else self.head()
+        """Read HEAD straight from `.git/` without spawning git when loose or packed refs are present."""
+        git_dir = self._git_dir()
+        if git_dir is None:
+            return self.head()
+        head_file = git_dir / "HEAD"
+        try:
+            raw = head_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            return self.head()
+        if raw.startswith("ref: "):
+            ref = raw[5:].strip()
+            if not ref or ref.startswith("/") or ".." in ref.split("/"):
+                return self.head()
+            ref_file = git_dir / ref
+            if ref_file.is_file():
+                try:
+                    sha = ref_file.read_text(encoding="utf-8").strip()
+                    if SAFE_REV.fullmatch(sha):
+                        self._head_cache = sha
+                        return sha
+                except OSError:
+                    pass
+            packed = self._read_packed_ref(git_dir, ref)
+            if packed:
+                self._head_cache = packed
+                return packed
+            # Unborn branch or non-standard ref storage: fall back to git.
+            return self.head()
+        if SAFE_REV.fullmatch(raw):
+            self._head_cache = raw
+            return raw
+        return self.head()
+
+    def is_ancestor(self, old: str, new: str) -> bool:
+        """Return True if commit `old` is an ancestor of (or equal to) `new` in git."""
+        if not (old and new and SAFE_REV.fullmatch(old) and SAFE_REV.fullmatch(new)):
+            return False
+        proc = subprocess.run(
+            ["git", *GIT_IDENTITY, "merge-base", "--is-ancestor", old, new],
+            cwd=self.root, capture_output=True, text=True,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+        return proc.returncode == 0
 
     # ── writing ─────────────────────────────────────────────────────────────
     @contextmanager
@@ -268,7 +413,7 @@ class WorldRepo:
     @contextmanager
     def transaction(self, message: str, when: datetime | None = None) -> Iterator[Transaction]:
         """Write files inside the block; they're committed together when it exits."""
-        with self._lock:
+        with self.file_lock():
             tx = Transaction(
                 self, message, when,
                 via=getattr(self._via, "name", None),
@@ -337,7 +482,7 @@ class WorldRepo:
         Returns the paths that were set aside."""
         if self.head() is None:
             return []
-        with self._lock:
+        with self.file_lock():
             paths = self.dirty_paths()
             if not paths:
                 return []
@@ -402,7 +547,7 @@ class WorldRepo:
 
     def compact(self) -> dict:
         """Losslessly delta-pack loose objects and build changed-paths commit-graph (ADR-0020)."""
-        with self._lock:
+        with self.file_lock():
             head_before = self.head()
             before = self.storage_stats()
             if head_before:
@@ -424,7 +569,7 @@ class WorldRepo:
     def archive_history(self, bundle_out: Path, squash: bool = False) -> dict:
         """Write a lossless git bundle of the full history, and optionally squash history to a single
         snapshot commit while keeping every working-tree file verbatim (preserving `World.rebuild()`)."""
-        with self._lock:
+        with self.file_lock():
             head_before = self.head()
             if not head_before:
                 raise WorldWriteError("World repo has no commits yet.")
@@ -438,7 +583,9 @@ class WorldRepo:
             if squash:
                 branch = self.git("rev-parse", "--abbrev-ref", "HEAD").strip() or "main"
                 self.git("checkout", "--orphan", "_lastseen_squash_tmp")
-                self.git("add", "-A")
+                existing = [p for p in self.WORLD_PATHS if (self.root / p).exists()]
+                if existing:
+                    self.git("add", "--", *existing)
                 msg = (
                     f"world: snapshot archive (from {head_before[:12]})\n\n"
                     f"Kind: system\n"
@@ -551,7 +698,7 @@ class WorldRepo:
         and event come from the message; the items and places a commit touched come from its
         files (items/<id>.yaml) and the records it appended to the JSONL logs."""
         fmt = "--format=%x1e%H%x1f%cI%x1f%B%x1d"
-        args = ["log", "--reverse", "-p", "--unified=0", "--no-color", "--no-renames", fmt]
+        args = ["log", "--reverse", "--root", "-p", "--unified=0", "--no-color", "--no-renames", fmt]
         if rev is not None:
             if not SAFE_REV.fullmatch(rev):
                 return []
@@ -661,7 +808,7 @@ class WorldRepo:
 
     def record_commits(self, *rel_dirs: str) -> dict[str, str]:
         """{record id: commit that added it} for JSONL logs, from one pass over the patches."""
-        out = self.git("log", "--reverse", "--format=%x1e%H", "-p", "--unified=0", "--no-color",
+        out = self.git("log", "--reverse", "--root", "--format=%x1e%H", "-p", "--unified=0", "--no-color",
                        "--", *rel_dirs, check=False)
         found: dict[str, str] = {}
         for chunk in out.split("\x1e"):

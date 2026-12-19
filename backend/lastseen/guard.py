@@ -138,10 +138,11 @@ class LocalOnly:
         if self.api_token and auth.lower().startswith("bearer "):
             presented = auth[7:].strip()
             bearer_ok = hmac.compare_digest(presented, self.api_token)
-        # If LASTSEEN_API_TOKEN is set and the request comes over a non-loopback host to /api/agent/*,
-        # require a valid bearer token (remote MCP/agent bridge, spec 026).
+        # If LASTSEEN_API_TOKEN is set and the request comes over a non-loopback host to any /api/* route
+        # other than /api/health, require a valid bearer token (spec 026).
         path = scope.get("path", "")
-        if self.api_token and host_name not in LOOPBACK and path.startswith("/api/agent/") and not bearer_ok:
+        if (self.api_token and host_name not in LOOPBACK
+                and path.startswith("/api/") and path != "/api/health" and not bearer_ok):
             return await _refuse(send, 401, UNAUTHORIZED)
         if scope["type"] == "http" and scope.get("method", "GET").upper() not in SAFE_METHODS:
             origin = headers.get(b"origin")
