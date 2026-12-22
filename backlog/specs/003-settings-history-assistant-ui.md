@@ -1,6 +1,6 @@
 # 003 — Settings, History, Assistant & PlaceView UI
 
-**Status:** `draft`
+**Status:** `done` (`5b327af`, merged `6bf373d`)
 **Track:** 3 (Settings, History, Assistant & PlaceView UI)
 **Backlog IDs:** B-009, B-010, B-011, B-004 (frontend)
 **Branch:** `feat/backlog-settings-history-ui`

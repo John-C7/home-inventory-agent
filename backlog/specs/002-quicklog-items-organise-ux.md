@@ -1,6 +1,6 @@
 # Spec 002 — QuickLog, Items, Organise & ItemPage Core UX
 
-- **Status:** `draft`
+- **Status:** `done` (`fe097e8`, merged `5e6c25e`)
 - **Track:** 2 (Core UX) — worktree branch `feat/backlog-core-ux`
 - **Backlog IDs:** `B-005`, `B-006`, `B-007`, `B-008`
 - **Owner files:**

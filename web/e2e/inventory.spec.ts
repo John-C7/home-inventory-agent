@@ -52,18 +52,21 @@ test.describe("Home Inventory & AI Agent E2E", () => {
     await expect(page.getByRole("heading", { name: "Red Toolbox" })).toBeVisible();
     await expect(page.getByRole("link", { name: "AA Batteries" })).toBeVisible();
 
-    // 3. Verify Reminders on Organise page and restock +1 action button
+    // 3. Verify Reminders on Organise page, restock +1, and Snooze 7d button
     await page.goto("/#/organise");
     await expect(page.getByRole("heading", { name: "Organise" })).toBeVisible();
     await expect(page.getByText(/AA Batteries is running low/i)).toBeVisible();
     await expect(page.getByRole("button", { name: /\+1 Restock/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Snooze AA Batteries reminder for 7 days/i })).toBeVisible();
 
-    // 4. Verify Settings page sections & Storage compaction
+    // 4. Verify Settings page sections, new controls & Storage compaction
     await page.goto("/#/settings");
     await expect(page.getByRole("heading", { name: /Settings, Data & Backup/i })).toBeVisible();
     await expect(page.getByRole("heading", { name: /Storage & Cache/i })).toBeVisible();
     await expect(page.getByRole("heading", { name: /Private Backup Sync/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Download encrypted bundle/i })).toBeVisible();
     await expect(page.getByRole("heading", { name: /Proactive Reminders/i })).toBeVisible();
+    await expect(page.getByRole("group", { name: /Included reminder kinds/i })).toBeVisible();
     await expect(page.getByRole("heading", { name: /Calendar & Timeline Integrations/i })).toBeVisible();
     await expect(page.getByRole("heading", { name: /Remote Access & Household Actor/i })).toBeVisible();
     await page.getByRole("button", { name: /Compact git logs/i }).click();
@@ -100,5 +103,10 @@ test.describe("Home Inventory & AI Agent E2E", () => {
     // Reload Organise: AA Batteries is now at 10 (above min 4), so low-stock reminder is gone!
     await page.goto("/#/organise");
     await expect(page.getByText(/AA Batteries is running low/i)).toHaveCount(0);
+
+    // 7. Verify History source filter finds the agent-attributed commit
+    await page.goto("/#/history?via=agent");
+    await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
+    await expect(page.getByText(/from AI agent/i)).toBeVisible();
   });
 });

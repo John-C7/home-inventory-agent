@@ -1,6 +1,6 @@
 # 001 — History Filtering, Reminder Mute/Snooze, Encrypted Bundle Download & PlaceView Metadata
 
-- **Status:** `draft`
+- **Status:** `done` (`d0f1a1f`, merged `358b80e`)
 - **Track:** Track 1 (Backend) — branch `feat/backlog-backend`
 - **Backlog IDs:** **B-001**, **B-002**, **B-003**, **B-004 (backend)**
 - **Owner files:**

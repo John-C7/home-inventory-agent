@@ -14,25 +14,25 @@ This folder tracks the next batch of bug fixes, UI improvements, usability enhan
 
 | ID | Category | Priority | Track | Title | Status |
 |---|---|---|---|---|---|
-| **B-001** | Bug Fix | P0 | 1 (Backend) | History `via` exact/prefix matching (`mcp`/`agent`/`any`), `by` actor filter, and `snapshot()` parity | spec-drafting |
-| **B-002** | Feature / Usability | P1 | 1 (Backend) | Per-kind reminder opt-out (`muted_kinds`), per-item snoozing (`POST /api/reminders/snooze`), and `location_id`/`location_phrase` on `checkup_due` | spec-drafting |
-| **B-003** | Feature / Security | P1 | 1 (Backend) | Passphrase-encrypted `.bundle.enc` download endpoint (`POST /api/storage/sync/encrypted-bundle`) with zero writes in `data/` | spec-drafting |
-| **B-004** | UI / Data | P2 | 1 + 3 | Expose container & inventory metadata in `place_view()` and render badges in `PlaceView.tsx` | spec-drafting |
-| **B-005** | Bug Fix | P0 | 2 (Core UX) | Fix `Organise.tsx` `total()` double-counting deduplicated `checkup_due`/`stale` items + add 1-click "Still there" & "Snooze 7d" on RemindersPanel | spec-drafting |
-| **B-006** | Bug Fix | P0 | 2 (Core UX) | Fix `QuickLog.tsx` & `Dialogs.tsx` (`LogSightingDialog`) to render `preview.container` chip and use safe container reversal Undo | spec-drafting |
-| **B-007** | Bug Fix / Usability | P0 | 2 (Core UX) | Fix `Items.tsx` `Hot / Frequent` filter to respect category/place/archived filters, avoid loading flash, fix count, prune hidden `selected` IDs, and add bulk "Pack into container" with safe Undo | spec-drafting |
-| **B-008** | Bug Fix | P1 | 2 (Core UX) | Lock `ItemPage.tsx` stock/check-up/condition inputs when `it.archived` is true, and exclude descendant containers from container dropdown | spec-drafting |
-| **B-009** | Bug Fix / Safety | P0 | 3 (Settings & History UI) | Fix `Settings.tsx` "Send now" disabled state when `webhookDirty`, wrap destructive "Delete orphan blobs" & "Bundle & squash history" in `ConfirmDialog`, and guard `navigator.clipboard?.writeText` in `Settings.tsx` & `Assistant.tsx` | spec-drafting |
-| **B-010** | Feature / Usability | P1 | 3 (Settings & History UI) | Settings upgrades: per-kind reminder toggles + snooze list/clear, encrypted `.bundle.enc` download form, household actor quick-pick chips from `Places → People` (+ active actor badge in `SettingsPopover.tsx`), and user-confirmed 1-click Calendar/Timeline suggestion actions | spec-drafting |
-| **B-011** | UI / Usability | P1 | 3 (Settings & History UI) | History assistant source filter (`Any source` / `Any assistant` / `Journal` / `MCP` / `HTTP Agent`), `By: <actor>` trailer chips & actor filter, differentiated `Via:` labels (`from MCP`, `from AI agent`, `from journal`), and `Assistant.tsx` origin-aware HTTP endpoint URL | spec-drafting |
+| **B-001** | Bug Fix | P0 | 1 (Backend) | History `via` exact/prefix matching (`mcp`/`agent`/`any`), `by` actor filter, and `snapshot()` parity | done (`d0f1a1f`) |
+| **B-002** | Feature / Usability | P1 | 1 (Backend) | Per-kind reminder opt-out (`muted_kinds`), per-item snoozing (`POST /api/reminders/snooze`), and `location_id`/`location_phrase` on `checkup_due` | done (`d0f1a1f`) |
+| **B-003** | Feature / Security | P1 | 1 (Backend) | Passphrase-encrypted `.bundle.enc` download endpoint (`POST /api/storage/sync/encrypted-bundle`) with zero writes in `data/` | done (`d0f1a1f`) |
+| **B-004** | UI / Data | P2 | 1 + 3 | Expose container & inventory metadata in `place_view()` and render badges in `PlaceView.tsx` | done (`d0f1a1f`, `5b327af`) |
+| **B-005** | Bug Fix | P0 | 2 (Core UX) | Fix `Organise.tsx` `total()` double-counting deduplicated `checkup_due`/`stale` items + add 1-click "Still there" & "Snooze 7d" on RemindersPanel | done (`fe097e8`) |
+| **B-006** | Bug Fix | P0 | 2 (Core UX) | Fix `QuickLog.tsx` & `Dialogs.tsx` (`LogSightingDialog`) to render `preview.container` chip and use safe container reversal Undo | done (`fe097e8`) |
+| **B-007** | Bug Fix / Usability | P0 | 2 (Core UX) | Fix `Items.tsx` `Hot / Frequent` filter to respect category/place/archived filters, avoid loading flash, fix count, prune hidden `selected` IDs, and add bulk "Pack into container" with safe Undo | done (`fe097e8`) |
+| **B-008** | Bug Fix | P1 | 2 (Core UX) | Lock `ItemPage.tsx` stock/check-up/condition inputs when `it.archived` is true, and exclude descendant containers from container dropdown | done (`fe097e8`) |
+| **B-009** | Bug Fix / Safety | P0 | 3 (Settings & History UI) | Fix `Settings.tsx` "Send now" disabled state when `webhookDirty`, wrap destructive "Delete orphan blobs" & "Bundle & squash history" in `ConfirmDialog`, and guard `navigator.clipboard?.writeText` in `Settings.tsx` & `Assistant.tsx` | done (`5b327af`) |
+| **B-010** | Feature / Usability | P1 | 3 (Settings & History UI) | Settings upgrades: per-kind reminder toggles + snooze list/clear, encrypted `.bundle.enc` download form, household actor quick-pick chips from `Places → People` (+ active actor badge in `SettingsPopover.tsx`), and user-confirmed 1-click Calendar/Timeline suggestion actions | done (`5b327af`) |
+| **B-011** | UI / Usability | P1 | 3 (Settings & History UI) | History assistant source filter (`Any source` / `Any assistant` / `Journal` / `MCP` / `HTTP Agent`), `By: <actor>` trailer chips & actor filter, differentiated `Via:` labels (`from MCP`, `from AI agent`, `from journal`), and `Assistant.tsx` origin-aware HTTP endpoint URL | done (`5b327af`) |
 
 ---
 
 ## Specs
 
-- [001-history-reminders-sync-backend.md](specs/001-history-reminders-sync-backend.md) — Track 1: Backend (B-001, B-002, B-003, B-004 backend) — **Status:** `spec-drafting`
-- [002-quicklog-items-organise-ux.md](specs/002-quicklog-items-organise-ux.md) — Track 2: Core UX (B-005, B-006, B-007, B-008) — **Status:** `spec-drafting`
-- [003-settings-history-assistant-ui.md](specs/003-settings-history-assistant-ui.md) — Track 3: Settings, History, Assistant & PlaceView UI (B-009, B-010, B-011, B-004 frontend) — **Status:** `spec-drafting`
+- [001-history-reminders-sync-backend.md](specs/001-history-reminders-sync-backend.md) — Track 1: Backend (B-001, B-002, B-003, B-004 backend) — **Status:** `done` (`d0f1a1f`, merged `358b80e`)
+- [002-quicklog-items-organise-ux.md](specs/002-quicklog-items-organise-ux.md) — Track 2: Core UX (B-005, B-006, B-007, B-008) — **Status:** `done` (`fe097e8`, merged `5e6c25e`)
+- [003-settings-history-assistant-ui.md](specs/003-settings-history-assistant-ui.md) — Track 3: Settings, History, Assistant & PlaceView UI (B-009, B-010, B-011, B-004 frontend) — **Status:** `done` (`5b327af`, merged `6bf373d`)
 
 ---
 

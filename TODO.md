@@ -36,7 +36,7 @@ Follow-up items for **home-inventory-agent** (`lastseen`), covering git storage/
 ---
 
 ## 5. Remaining Future Ideas (P2)
-- [ ] **Encrypted cloud backup UI:** Expose passphrase-encrypted `.bundle.enc` export/restore from `#/settings` alongside CLI sync.
-- [ ] **Calendar / Timeline one-click actions:** Turn matched packing lists and Timeline visit suggestions into pre-filled Run / Log dialogs (still user-confirmed).
-- [ ] **Notification preferences per reminder kind:** Allow per-kind opt-out or snooze windows for low stock, check-ups, and warranties.
-- [ ] **Multi-household member picker:** Preset household actor profiles synced from `Places → People` instead of free-text `localStorage`.
+- [x] **Encrypted cloud backup UI:** Exposed passphrase-encrypted `.bundle.enc` download (`POST /api/storage/sync/encrypted-bundle`) from `#/settings` alongside CLI sync.
+- [x] **Calendar / Timeline one-click actions:** Turned matched packing lists, routines, and Timeline visit suggestions into pre-filled `RunSheet` / `LogSightingDialog` / `#/lists` actions (strictly user-confirmed).
+- [x] **Notification preferences per reminder kind:** Added per-kind opt-out (`muted_kinds`) and per-item snoozing (`POST /api/reminders/snooze`, Organise `"Snooze 7d"` with Undo, and Settings snooze management).
+- [x] **Multi-household member picker:** Added preset household actor quick-pick chips synced from `Places → People` in `#/settings` plus active actor badge in `SettingsPopover`.
