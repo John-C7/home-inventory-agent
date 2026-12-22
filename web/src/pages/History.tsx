@@ -4,7 +4,18 @@ import { useApp } from "../app-context";
 import { CommitBody, CommitView, type UndoFn } from "../components/CommitDetail";
 import { Async, Button, Chip, EmptyState, ErrorState, IconButton, Mono, Pill, Segmented, Skeleton } from "../components/ui";
 import { dayLong, dayMonth, findPlace, when } from "../format";
-import { commitQuery, HISTORY_VIEW_KEY, readView, trailerChips, WEEKDAY_PLURAL, WEEKDAYS, type HistoryView } from "../lib/gitlog";
+import {
+  commitQuery,
+  HISTORY_VIEW_KEY,
+  readViaFilter,
+  readView,
+  trailerChips,
+  VIA_OPTIONS,
+  WEEKDAY_PLURAL,
+  WEEKDAYS,
+  type HistoryView,
+  type ViaFilter,
+} from "../lib/gitlog";
 import { useMedia } from "../lib/media";
 import { setParam, useTitle } from "../lib/route";
 import { readPref, writePref } from "../lib/theme";
@@ -14,10 +25,10 @@ import type { Activity, CommitDetail, CommitKind, CommitPage, CommitRow, Item, R
 const PHONE = "(max-width: 559.98px)";
 
 /** History (specs 020, 028 and 049): every change is a commit in the world repo. It opens as a git log: hash, subject,
-the facts its trailers carry (routine, way back, from your assistant, when it happened), and opened, `git show` with
-every file's blobs and diff. **Diary** reads the same commits as sentences ("You saw Water bottle in your bag"). Either
-way you can take a change back within a day or see where everything was then. `#/history?commit=<sha>` opens that
-change at the top, however old it is. */
+the facts its trailers carry (routine, way back, from journal / from MCP / from AI agent, By: <actor>, when it happened),
+and opened, `git show` with every file's blobs and diff. **Diary** reads the same commits as sentences ("You saw Water
+bottle in your bag"). Either way you can take a change back within a day or see where everything was then.
+`#/history?commit=<sha>` opens that change at the top, however old it is. */
 export function HistoryPage({ params }: { params: URLSearchParams }) {
   useTitle("History");
   const { fail, changed, places } = useApp();
@@ -25,7 +36,9 @@ export function HistoryPage({ params }: { params: URLSearchParams }) {
   const setView = (v: HistoryView) => { setViewState(v); writePref(HISTORY_VIEW_KEY, v); };
   const gitDetails = view === "git";
   const [weekday, setWeekday] = useState(params.get("weekday") ?? "");
-  const [viaOnly, setViaOnly] = useState(params.get("via") === "journal");
+  const [via, setVia] = useState<ViaFilter>(() => readViaFilter(params.get("via")));
+  const [by, setBy] = useState(() => (params.get("by") ?? "").trim());
+  const [debouncedBy, setDebouncedBy] = useState(by);
   const routines = useApi<Routine[]>("/api/routines", ["events"]);
   const routineName = (id: string) => routines.data?.find((r) => r.id === id)?.name;
   const [kinds, setKinds] = useState<Set<CommitKind>>(() => new Set((params.get("kind")?.split(",") ?? []).filter(Boolean) as CommitKind[]));
@@ -42,9 +55,10 @@ export function HistoryPage({ params }: { params: URLSearchParams }) {
   const phone = useMedia(PHONE);
   const gate = useGate();
   useEffect(() => { const t = setTimeout(() => setDebounced(q.trim()), 250); return () => clearTimeout(t); }, [q]);
+  useEffect(() => { const t = setTimeout(() => setDebouncedBy(by.trim()), 250); return () => clearTimeout(t); }, [by]);
 
-  const query = useMemo(() => commitQuery({ kinds: [...kinds], item, q: debounced, day, place, weekday, via: viaOnly }),
-    [kinds, item, debounced, day, place, weekday, viaOnly]);
+  const query = useMemo(() => commitQuery({ kinds: [...kinds], item, q: debounced, day, place, weekday, via, by: debouncedBy }),
+    [kinds, item, debounced, day, place, weekday, via, debouncedBy]);
   const page = useApi<CommitPage>(`/api/commits?${query}`, "all");
   const activity = useApi<Activity>("/api/commits/activity?days=30", "all");
   const items = useApi<Item[]>("/api/items", ["items"]);
@@ -100,8 +114,21 @@ export function HistoryPage({ params }: { params: URLSearchParams }) {
   };
 
   const toggleKind = (k: CommitKind) => setKinds((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
-  const filtered = kinds.size > 0 || !!item || !!debounced || !!day || !!place || !!weekday || viaOnly;
-  const clear = () => { setKinds(new Set()); setItem(""); setQ(""); setDay(""); setPlace(""); setWeekday(""); setViaOnly(false); setParam("place", null); };
+  const filtered = kinds.size > 0 || !!item || !!debounced || !!day || !!place || !!weekday || !!via || !!debouncedBy;
+  const clear = () => {
+    setKinds(new Set());
+    setItem("");
+    setQ("");
+    setDay("");
+    setPlace("");
+    setWeekday("");
+    setVia("");
+    setBy("");
+    setDebouncedBy("");
+    setParam("place", null);
+    setParam("via", null);
+    setParam("by", null);
+  };
   const total = page.data ? Object.values(page.data.counts).reduce((a, b) => a + b, 0) : 0;
   const since = page.data?.since;
 
@@ -140,7 +167,11 @@ export function HistoryPage({ params }: { params: URLSearchParams }) {
             <option value="">Any weekday</option>
             {WEEKDAYS.map((d, i) => <option key={d} value={d}>{WEEKDAY_PLURAL[i]}</option>)}
           </select>
-          <Chip pressed={viaOnly} onClick={() => setViaOnly((v) => !v)} title="Only changes imported from your assistant's journal">From your assistant</Chip>
+          <select className="select" value={via} onChange={(e) => setVia(readViaFilter(e.target.value))} aria-label="Filter by source">
+            {VIA_OPTIONS.map((o) => <option key={o.value || "all"} value={o.value}>{o.label}</option>)}
+          </select>
+          <input className="input history-actor" type="search" placeholder="Actor (By: e.g. Alex)" maxLength={64}
+            value={by} onChange={(e) => setBy(e.target.value)} aria-label="Only changes by this household actor" />
           {filtered && <Button size="sm" variant="ghost" onClick={clear}>Clear filters</Button>}
         </div>
       </section>

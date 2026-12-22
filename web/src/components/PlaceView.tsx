@@ -273,12 +273,29 @@ function ItemRow({ it, busy, options, onSeen, onNotHere, onMove, withPerson }: {
     row.current?.querySelector<HTMLElement>(`[data-act="${act}"]`)?.focus({ preventScroll: true });
   }, [busy]);
   const press = (act: string, fn: () => void) => () => { pressed.current = act; fn(); };
+  const qty = it.inventory?.quantity;
+  const minQty = it.inventory?.min_quantity;
+  const lowStock = qty != null && minQty != null && qty <= minQty;
+  const unit = it.inventory?.unit ? ` ${it.inventory.unit}` : "";
   return (
     <li ref={row} className={moving ? "pv-item moving" : "pv-item"}>
       <div className="pv-item-line">
         <span className="pv-item-main">
           <a href={`#/item/${it.id}`}>{it.name}</a>
           {it.importance === "critical" && <Pill tone="crit">critical</Pill>}
+          {it.is_container && (
+            <Pill tone="accent" title={`${it.contents_count ?? 0} ${it.contents_count === 1 ? "item" : "items"} packed inside`}>
+              {it.contents_count ?? 0} inside
+            </Pill>
+          )}
+          {qty != null && (
+            <Pill
+              tone={lowStock ? "crit" : "ink"}
+              title={minQty != null ? `Stock: ${qty}${unit} (minimum ${minQty}${unit})` : `Stock: ${qty}${unit}`}
+            >
+              qty {qty}{unit}
+            </Pill>
+          )}
           <span className="muted small">{it.last_seen ? ago(it.last_seen.at) : "never seen"}{it.p_here < 0.5 ? ` · ${pct(it.p_here)} likely still here` : ""}</span>
         </span>
         {withPerson ? <a className="btn btn-small" href={`#/item/${it.id}`} aria-label={`Open ${it.name}`}>Open</a> : <span className="pv-actions">

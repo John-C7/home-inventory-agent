@@ -7,6 +7,7 @@ import {
   type PackOptions, type People,
 } from "../lib/assistant";
 import { useTitle } from "../lib/route";
+import { agentBriefingCommand, copyToClipboard } from "../lib/settings";
 import { readPref, writePref } from "../lib/theme";
 import type { ContextSetup, JournalApplied, JournalPreview, Patterns } from "../types";
 
@@ -72,11 +73,11 @@ function AgentBridgePanel() {
     },
   }, null, 2);
   const cliCmd = "claude mcp add home-inventory -- uv run --project backend lastseen mcp";
-  const httpCmd = "curl -s http://127.0.0.1:8000/api/agent/briefing";
+  const httpCmd = agentBriefingCommand(typeof window !== "undefined" ? window.location.origin : undefined);
 
   async function copyText(val: string, msg: string) {
     try {
-      await navigator.clipboard.writeText(val);
+      await copyToClipboard(val, "This browser won't copy from here. Select the command instead.");
       toast(msg);
     } catch (e) {
       fail(e);
@@ -165,8 +166,7 @@ function PackPanel({ opts, set }: { opts: PackOptions; set: (o: Partial<PackOpti
     if (!text) return;
     setCopying(true);
     try {
-      if (!navigator.clipboard?.writeText) throw new Error("This browser won't copy from here. Download the file instead.");
-      await navigator.clipboard.writeText(text);
+      await copyToClipboard(text, "This browser won't copy from here. Download the file instead.");
       toast("Copied LASTSEEN.md. Paste it into your assistant's chat or project.");
     } catch (e) {
       fail(e);
@@ -215,8 +215,7 @@ function PhoneSteps({ setup }: { setup: ContextSetup | undefined }) {
   async function copyPrompt() {
     try {
       if (!setup) return;
-      if (!navigator.clipboard?.writeText) throw new Error("This browser won't copy from here. Select the text instead.");
-      await navigator.clipboard.writeText(setup.project_prompt);
+      await copyToClipboard(setup.project_prompt, "This browser won't copy from here. Select the text instead.");
       toast("Copied the instructions");
     } catch (e) {
       fail(e);
