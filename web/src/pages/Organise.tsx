@@ -36,29 +36,53 @@ export function OrganisePage() {
     });
   }
   const busy = gate.busy;
-  const activeReminderCount = q.data ? dedupeOrganiseQueues(rem.data?.items, q.data.stale).activeReminders.length : 0;
+  const queues = q.data ? dedupeOrganiseQueues(rem.data?.items, q.data.stale) : null;
+  const headerTotal = q.data && queues ? total(q.data, kept, queues.activeReminders.length, queues.dedupedStale.length) : 0;
 
   return (
     <div className="page">
       <header className="page-head"><h1>Organise</h1>
-        {q.data && <span className="muted">{total(q.data, kept, activeReminderCount) === 0 ? "Everything is tidy." : `${total(q.data, kept, activeReminderCount)} things to tidy`}</span>}</header>
+        {q.data && <span className="muted">{headerTotal === 0 ? "Everything is tidy." : `${headerTotal} things to tidy`}</span>}</header>
 
       <Async q={q} skeleton={<div className="queues"><Skeleton variant="answer" count={4} label="Loading what to tidy" /></div>}>{(data) => {
-        const { activeReminders, dedupedStale } = dedupeOrganiseQueues(rem.data?.items, data.stale);
+        const { activeReminders, dedupedStale } = queues ?? dedupeOrganiseQueues(rem.data?.items, data.stale);
         return (
         <div className="queues">
           {activeReminders.length > 0 && (
-            <RemindersPanel rows={activeReminders} busy={busy}
+            <RemindersPanel rows={activeReminders} busy={busy} hiddenCount={rem.data?.hidden_count}
               onRestock={(r) => run(`restock:${r.item_id}`, () => api.post(`/api/items/${encodeURIComponent(r.item_id)}/stock`, { delta: 1 }),
-                `Restocked ${r.item_name} (+1)`, ["items"],
+                `Restocked ${r.item_name} (+1)`, ["items", "uses", "places"],
                 () => r.quantity != null ? ({
                   run: () => api.post(`/api/items/${encodeURIComponent(r.item_id)}/stock`, { quantity: r.quantity }),
                   done: `Put ${r.item_name} stock back to ${r.quantity}`,
-                  scopes: ["items"],
+                  scopes: ["items", "uses", "places"],
                 }) : undefined)}
               onReturn={(r) => r.loan_id && run(`return:${r.loan_id}`,
                 () => api.post<{ commit: string | null; phrase: string }>(`/api/loans/${encodeURIComponent(r.loan_id!)}/return`, {}),
-                gotBackDone(r.item_name, "its place"), ["items", "places"], byCommit(["items", "places"]))}
+                gotBackDone(r.item_name, "its place"), ["items", "uses", "places"], byCommit(["items", "uses", "places"]))}
+              onConfirm={(r) =>
+                r.location_id &&
+                run(
+                  `confirm:${r.kind}:${r.item_id}`,
+                  () => api.post<{ commit: string | null }>("/api/sightings", { item: r.item_id, location: r.location_id }),
+                  sightingDone(r.item_name, r.location_phrase ?? "the same place"),
+                  ["items", "uses", "places"],
+                  byCommit(["items", "uses", "places"]),
+                )
+              }
+              onSnooze={(r) =>
+                run(
+                  `snooze:${r.kind}:${r.item_id}`,
+                  () => api.post("/api/reminders/snooze", { kind: r.kind, item_id: r.item_id, hours: 168 }),
+                  `Snoozed ${r.item_name} for 7 days`,
+                  ["items", "uses", "places"],
+                  () => ({
+                    run: () => api.post("/api/reminders/snooze", { kind: r.kind, item_id: r.item_id, clear: true }),
+                    done: `Unsnoozed ${r.item_name}`,
+                    scopes: ["items", "uses", "places"],
+                  }),
+                )
+              }
               onMove={(r) => openLog(r.item_id, r.item_name, "moved")} />
           )}
           <OutOfPlace rows={data.out_of_place} busy={busy}
@@ -287,9 +311,11 @@ function OutOfPlace({ rows, busy, onPut }: {
   );
 }
 
-function RemindersPanel({ rows, busy, onRestock, onReturn, onMove }: {
+function RemindersPanel({ rows, busy, onRestock, onReturn, onConfirm, onSnooze, onMove, hiddenCount }: {
   rows: ReminderItem[]; busy: (key: string) => boolean;
-  onRestock: (r: ReminderItem) => void; onReturn: (r: ReminderItem) => void; onMove: (r: ReminderItem) => void;
+  onRestock: (r: ReminderItem) => void; onReturn: (r: ReminderItem) => void;
+  onConfirm: (r: ReminderItem) => void; onSnooze: (r: ReminderItem) => void;
+  onMove: (r: ReminderItem) => void; hiddenCount?: number;
 }) {
   const tone = (k: ReminderItem["kind"]) => k === "overdue_loan" || k === "low_stock" ? "crit" : "warn";
   const badge = (k: ReminderItem["kind"]) => ({
@@ -300,6 +326,7 @@ function RemindersPanel({ rows, busy, onRestock, onReturn, onMove }: {
     <section className="panel reminders-panel">
       <div className="panel-head">
         <h2 className="panel-title">Reminders &amp; check-ups <Count n={rows.length} /></h2>
+        {(hiddenCount ?? 0) > 0 && <a className="small muted" href="#/settings">{hiddenCount} hidden · Settings</a>}
       </div>
       <ul className="queue">
         {rows.map((r) => (
@@ -321,11 +348,34 @@ function RemindersPanel({ rows, busy, onRestock, onReturn, onMove }: {
                 <Button size="sm" busy={busy(`restock:${r.item_id}`)} onClick={() => onRestock(r)}>+1 Restock</Button>
               )}
               {r.kind === "checkup_due" && (
-                <Button size="sm" onClick={() => onMove(r)}>Check / Log…</Button>
+                <>
+                  {r.location_id && (
+                    <Button
+                      size="sm"
+                      busy={busy(`confirm:${r.kind}:${r.item_id}`)}
+                      onClick={() => onConfirm(r)}
+                      aria-label={`Confirm ${r.item_name} is still at ${r.location_phrase ?? "its place"}`}
+                    >
+                      Still there
+                    </Button>
+                  )}
+                  <Button size="sm" variant={r.location_id ? "ghost" : undefined} onClick={() => onMove(r)}>
+                    Check / Log…
+                  </Button>
+                </>
               )}
               {r.kind === "warranty_expiring" && (
                 <a className="btn btn-small" href={`#/item/${r.item_id}`}>Open item</a>
               )}
+              <Button
+                size="sm"
+                variant="ghost"
+                busy={busy(`snooze:${r.kind}:${r.item_id}`)}
+                onClick={() => onSnooze(r)}
+                aria-label={`Snooze ${r.item_name} reminder for 7 days`}
+              >
+                Snooze 7d
+              </Button>
             </span>
           </li>
         ))}
@@ -334,7 +384,20 @@ function RemindersPanel({ rows, busy, onRestock, onReturn, onMove }: {
   );
 }
 
-function total(d: Organise, kept: Record<string, number> = {}, activeReminders = 0) {
-  return activeReminders + (d.out_of_place?.length ?? 0) + d.never_placed.length + d.stale.length + d.uncategorised.length + d.duplicates.length + d.unused.length
-    + costRows(d, kept).length;
+function total(
+  d: Organise,
+  kept: Record<string, number> = {},
+  activeReminders = 0,
+  dedupedStaleCount = d.stale.length,
+): number {
+  return (
+    activeReminders +
+    (d.out_of_place?.length ?? 0) +
+    d.never_placed.length +
+    dedupedStaleCount +
+    d.uncategorised.length +
+    d.duplicates.length +
+    d.unused.length +
+    costRows(d, kept).length
+  );
 }

@@ -13,6 +13,7 @@ import { Button, CategorySelect, Count, ErrorState, Icon, InlineText, LikelyBars
 import { ago, CHANGE_LABEL, day, daysAgo, findPlace, money, SOURCE_LABEL, when } from "../format";
 import { answerPlan, checkedWords, touchedWords } from "../lib/answer";
 import { archivedDone, placeWords } from "../lib/copy";
+import { eligibleTargetContainers } from "../lib/itemsFilter";
 import { cameFromApp, useTitle } from "../lib/route";
 import { undoArchive, undoPatch } from "../lib/undo";
 import type { Item, ItemDetail, ItemUsage, ItemVersion, Sighting } from "../types";
@@ -228,7 +229,7 @@ export function ItemPage({ id }: { id: string }) {
               <select className="select" value={it.container ?? ""} disabled={it.archived}
                 onChange={(e) => void patch({ container: e.target.value || null }, e.target.value ? `Packed ${it.name} inside container` : `Took ${it.name} out of container`, "inventory")}>
                 <option value="">Not inside a container</option>
-                {(allItems.data ?? []).filter((x) => x.is_container && x.id !== it.id).map((c) => (
+                {eligibleTargetContainers(allItems.data ?? [], [it.id]).map((c) => (
                   <option key={c.id} value={c.id}>{c.name}{c.location ? ` (${c.location.phrase})` : ""}</option>
                 ))}
               </select>
@@ -308,6 +309,7 @@ export function ItemPage({ id }: { id: string }) {
                       });
                     }}>−</Button>
                   <input id={`qty-${it.id}`} className="input" type="number" min={0} max={100000}
+                    disabled={it.archived}
                     defaultValue={it.inventory?.quantity ?? ""} key={`q-${it.version.commit}`}
                     onKeyDown={blurOnEnter}
                     onBlur={(e) => {
@@ -335,6 +337,7 @@ export function ItemPage({ id }: { id: string }) {
               </div>
               <label className="field"><span>Low-stock alert at</span>
                 <input className="input" type="number" min={0} max={100000}
+                  disabled={it.archived}
                   defaultValue={it.inventory?.min_quantity ?? ""} key={`mq-${it.version.commit}`}
                   onKeyDown={blurOnEnter}
                   onBlur={(e) => {
@@ -347,6 +350,7 @@ export function ItemPage({ id }: { id: string }) {
             <div className="field-row">
               <label className="field"><span>Unit</span>
                 <input className="input" maxLength={20} placeholder="pcs, rolls, AA…"
+                  disabled={it.archived}
                   defaultValue={it.inventory?.unit ?? ""} key={`u-${it.version.commit}`}
                   onKeyDown={blurOnEnter}
                   onBlur={(e) => {
@@ -356,7 +360,7 @@ export function ItemPage({ id }: { id: string }) {
                     }
                   }} /></label>
               <label className="field"><span>Condition</span>
-                <select className="select" value={it.inventory?.condition ?? ""}
+                <select className="select" value={it.inventory?.condition ?? ""} disabled={it.archived}
                   onChange={(e) => void patch({ inventory: { ...(it.inventory ?? {}), condition: (e.target.value || null) as "new" | "good" | "fair" | "needs_repair" | null } }, `Saved condition for ${it.name}`, "inventory")}>
                   <option value="">Not set</option>
                   <option value="new">New</option>
@@ -366,7 +370,7 @@ export function ItemPage({ id }: { id: string }) {
                 </select></label>
             </div>
             <label className="field"><span>Check-up reminder</span>
-              <select className="select" value={it.inventory?.check_every_days ? String(it.inventory.check_every_days) : ""}
+              <select className="select" value={it.inventory?.check_every_days ? String(it.inventory.check_every_days) : ""} disabled={it.archived}
                 onChange={(e) => {
                   const days = e.target.value ? Number(e.target.value) : null;
                   void patch({ inventory: { ...(it.inventory ?? {}), check_every_days: days } },

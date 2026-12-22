@@ -42,6 +42,30 @@ export function undoArchive(id: string, name: string): UndoSpec {
   return { run: () => api.patch(`/api/items/${encodeURIComponent(id)}`, { archived: false }), done: `${name} is back.`, scopes: ["items"] };
 }
 
+/** Safe Undo for packing items into a container (`POST /api/containers/{cid}/items` with action "put").
+ * `World.undo_commit` only retracts log entries and cannot revert the `container` YAML field. */
+export function undoContainerPut(
+  containerId: string,
+  containerName: string,
+  itemIds: readonly string[],
+  scopes: Scope[] = ["items", "places"],
+): UndoSpec | undefined {
+  if (!containerId || itemIds.length === 0) return undefined;
+  const ids = [...itemIds];
+  return {
+    run: () =>
+      api.post(`/api/containers/${encodeURIComponent(containerId)}/items`, {
+        action: "remove",
+        items: ids,
+      }),
+    done:
+      ids.length === 1
+        ? `Took it back out of ${containerName}`
+        : `Took ${ids.length} things back out of ${containerName}`,
+    scopes,
+  };
+}
+
 /** In-flight guard for a screen's writes: `run(key, fn)` ignores a tap while `key` is saving, and
  * `busy(key)` disables its button. */
 export function useGate() {

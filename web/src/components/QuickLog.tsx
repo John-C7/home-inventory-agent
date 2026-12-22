@@ -5,7 +5,7 @@ import { addTaken, both, canBoth, isStale, needsConfirm, normalise, pick, prune,
 import { missingWhere } from "../lib/routines";
 import { refreshKey, RefreshCtx } from "../lib/refresh";
 import { dueWords } from "../lib/loans";
-import { undoCommit } from "../lib/undo";
+import { undoCommit, undoContainerPut } from "../lib/undo";
 import type { UndoSpec } from "../app-context";
 import type { QuickResult } from "../types";
 import { Button, Chip, Icon, Pill } from "./ui";
@@ -96,7 +96,13 @@ export function QuickLog({ autoFocus, compact, label = "Log it in words" }: { au
         navigate(r.navigate);
         return;
       }
-      changed(r.done ?? r.summary, { undo: r.intent === "home" ? undoHomes(r) : undoCommit(r.commit) });
+      const undo =
+        r.intent === "home"
+          ? undoHomes(r)
+          : r.container && r.commit && r.item_ids.length > 0
+            ? undoContainerPut(r.container.id, r.container.name, r.item_ids)
+            : undoCommit(r.commit);
+      changed(r.done ?? r.summary, { undo });
       reset();
     } catch (err) {
       // Not understood: show why under the line instead of a message that goes away.
@@ -162,7 +168,16 @@ export function QuickLog({ autoFocus, compact, label = "Log it in words" }: { au
               </span>
             );
           })}
-          {preview.place && <Chip tone="pin">{preview.intent === "home" ? "lives at" : preview.intent === "check" ? "not at" : "→"} {preview.place.phrase}</Chip>}
+          {preview.container && (
+            <Chip tone="pin" title={`lastseen will pack into container “${preview.container.name}”`}>
+              → inside {preview.container.name}
+            </Chip>
+          )}
+          {!preview.container && preview.place && (
+            <Chip tone="pin">
+              {preview.intent === "home" ? "lives at" : preview.intent === "check" ? "not at" : "→"} {preview.place.phrase}
+            </Chip>
+          )}
           {preview.intent === "event" && !!preview.forgot?.length && (
             // the leaving guard (spec 032): "+ Gym card" adds it to what you typed
             <span className="quick-forgot">
