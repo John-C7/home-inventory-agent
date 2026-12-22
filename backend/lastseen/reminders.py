@@ -15,7 +15,7 @@ import socket
 import threading
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -26,6 +26,42 @@ from .util import iso, now, parse_dt
 log = logging.getLogger("lastseen.reminders")
 WEBHOOK_MASK = "•••"
 ALLOW_PRIVATE_WEBHOOKS_ENV = "LASTSEEN_ALLOW_PRIVATE_WEBHOOKS"
+REMINDER_KINDS = ("overdue_loan", "low_stock", "checkup_due", "out_of_place", "warranty_expiring")
+DEFAULT_SNOOZE_HOURS = 168
+MAX_SNOOZE_HOURS = 2160
+
+
+def active_snoozes(snoozed: Any, at: datetime | None = None) -> dict[str, str]:
+    """Return only unexpired `<kind>:<item_id> -> ISO UTC expiry` entries relative to `at or now()`."""
+    if not isinstance(snoozed, dict):
+        return {}
+    ref = at or now()
+    active: dict[str, str] = {}
+    for key, raw_until in snoozed.items():
+        if not isinstance(key, str) or ":" not in key or not isinstance(raw_until, str):
+            continue
+        try:
+            until_dt = parse_dt(raw_until)
+        except (TypeError, ValueError):
+            continue
+        if until_dt > ref:
+            active[key] = raw_until
+    return active
+
+
+def _normalize_muted_kinds(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        raise DomainError(422, "validation_error", "muted_kinds must be a list of reminder kinds.")
+    out: list[str] = []
+    for k in raw:
+        if not isinstance(k, str) or k not in REMINDER_KINDS:
+            raise DomainError(
+                422, "validation_error",
+                f"Each muted kind must be one of {', '.join(REMINDER_KINDS)}.",
+            )
+        if k not in out:
+            out.append(k)
+    return out
 
 
 def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -96,13 +132,17 @@ def mask_webhook_url(url: str | None) -> str | None:
     return f"{parts.scheme}://{parts.netloc}/{WEBHOOK_MASK}"
 
 
-def public_config(data_dir_or_cfg: Path | str | dict[str, Any]) -> dict[str, Any]:
-    """Return reminders config with `webhook_url` masked and `webhook_configured` boolean added."""
+def public_config(data_dir_or_cfg: Path | str | dict[str, Any], at: datetime | None = None) -> dict[str, Any]:
+    """Return reminders config with `webhook_url` masked, `webhook_configured` boolean,
+    normalized `muted_kinds`, and only active (unexpired) `snoozed` entries. Pure read."""
     cfg = load_config(Path(data_dir_or_cfg)) if isinstance(data_dir_or_cfg, (Path, str)) else dict(data_dir_or_cfg)
     raw_url = (cfg.get("webhook_url") or "").strip() or None
     out = dict(cfg)
     out["webhook_url"] = mask_webhook_url(raw_url)
     out["webhook_configured"] = bool(raw_url)
+    raw_muted = cfg.get("muted_kinds") if isinstance(cfg.get("muted_kinds"), list) else []
+    out["muted_kinds"] = list(dict.fromkeys(k for k in raw_muted if isinstance(k, str) and k in REMINDER_KINDS))
+    out["snoozed"] = active_snoozes(cfg.get("snoozed"), at=at)
     return out
 
 
@@ -116,6 +156,8 @@ def default_config() -> dict[str, Any]:
         "interval_minutes": 60,
         "webhook_url": None,
         "min_priority": 3,
+        "muted_kinds": [],
+        "snoozed": {},
         "last_sent_at": None,
         "last_digest_hash": None,
         "history": [],
@@ -159,6 +201,39 @@ def save_config(data_dir: Path, patch: dict[str, Any]) -> dict[str, Any]:
         else:
             validate_webhook_url(raw_patch, resolve_dns=True, fail_on_dns_error=False)
             cfg["webhook_url"] = raw_patch
+    if "muted_kinds" in patch and patch["muted_kinds"] is not None:
+        cfg["muted_kinds"] = _normalize_muted_kinds(patch["muted_kinds"])
+    cfg["snoozed"] = active_snoozes(cfg.get("snoozed"))
+    _write_config(data_dir, cfg)
+    return cfg
+
+
+def set_snooze(
+    data_dir: Path,
+    kind: str,
+    item_id: str,
+    *,
+    hours: int = DEFAULT_SNOOZE_HOURS,
+    clear: bool = False,
+    at: datetime | None = None,
+) -> dict[str, Any]:
+    """Set or clear a snooze for `<kind>:<item_id>` in `data/config/reminders.json`."""
+    if kind not in REMINDER_KINDS:
+        raise DomainError(422, "validation_error", f"kind must be one of {', '.join(REMINDER_KINDS)}.")
+    clean_id = (item_id or "").strip()
+    if not clean_id or len(clean_id) > 120:
+        raise DomainError(422, "validation_error", "item_id must be a non-empty string (at most 120 characters).")
+    ref = at or now()
+    cfg = load_config(data_dir)
+    snoozed = active_snoozes(cfg.get("snoozed"), at=ref)
+    key = f"{kind}:{clean_id}"
+    if clear:
+        snoozed.pop(key, None)
+    else:
+        if isinstance(hours, bool) or not isinstance(hours, int) or not 1 <= hours <= MAX_SNOOZE_HOURS:
+            raise DomainError(422, "validation_error", f"hours must be a whole number between 1 and {MAX_SNOOZE_HOURS}.")
+        snoozed[key] = iso(ref + timedelta(hours=hours))
+    cfg["snoozed"] = snoozed
     _write_config(data_dir, cfg)
     return cfg
 

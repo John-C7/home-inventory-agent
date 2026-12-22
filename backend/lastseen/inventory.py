@@ -204,9 +204,10 @@ class InventoryMixin:
             return self.item_detail(iid) | {"commit": sha}
 
     # ══ proactive reminders & reorganisation (spec 051) ════════════════════
-    def reminders(self, at: datetime | None = None) -> dict:
+    def reminders(self, at: datetime | None = None, include_muted: bool = False) -> dict:
         """Prioritised reminders for personal AI agents & Organise: overdue loans, low stock,
         periodic check-ups due, out-of-place items, and expiring warranties."""
+        from .reminders import active_snoozes, load_config
         t = at or now()
         today = t.astimezone().date()
         items = self.store.items()
@@ -273,6 +274,7 @@ class InventoryMixin:
                 due = days_ago >= days_limit
             if due:
                 loc = views[d["id"]].get("location")
+                can_confirm = bool(loc and not loc.get("deleted") and loc.get("kind") != "person")
                 reminders.append({
                     "kind": "checkup_due",
                     "priority": 3 if d.get("importance") == "critical" else 4,
@@ -286,6 +288,8 @@ class InventoryMixin:
                     "action": "confirm_location",
                     "days_ago": days_ago,
                     "check_every_days": days_limit,
+                    "location_id": loc["id"] if can_confirm else None,
+                    "location_phrase": loc["phrase"] if loc else None,
                 })
 
         # 4. Out of place items
@@ -326,11 +330,26 @@ class InventoryMixin:
                 })
 
         reminders.sort(key=lambda r: (r["priority"], r["item_name"].lower()))
+        hidden_count = 0
+        if not include_muted:
+            cfg = load_config(self.data_dir)
+            muted = set(cfg.get("muted_kinds") or [])
+            snoozed = active_snoozes(cfg.get("snoozed"), at=t)
+            if muted or snoozed:
+                visible: list[dict] = []
+                for r in reminders:
+                    key = f"{r['kind']}:{r['item_id']}"
+                    if r["kind"] in muted or key in snoozed:
+                        hidden_count += 1
+                    else:
+                        visible.append(r)
+                reminders = visible
         counts: dict[str, int] = {}
         for r in reminders:
             counts[r["kind"]] = counts.get(r["kind"], 0) + 1
         return {
             "total": len(reminders),
+            "hidden_count": hidden_count,
             "counts": counts,
             "items": reminders,
         }

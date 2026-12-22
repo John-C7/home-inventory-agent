@@ -25,7 +25,7 @@ import yaml
 from .errors import DomainError
 from .undo import newest_sighting
 from .util import now, parse_dt
-from .worldrepo import KINDS, SAFE_REV, commit_verb, split_message
+from .worldrepo import KINDS, SAFE_BY, SAFE_REV, commit_verb, split_message
 
 KIND_LABEL = {"move": "Seen / moved", "event": "Outing", "use": "Used", "wear": "Wore", "laundry": "Washed",
               "check": "Looked", "catalogue": "Things", "plan": "Plan", "scan": "Photos", "system": "System"}
@@ -279,15 +279,33 @@ class HistoryMixin:
     def commits(self, kind: str | None = None, item: str | None = None, place: str | None = None,
                 event: str | None = None, q: str | None = None, day: str | None = None,
                 before: int | None = None, limit: int = 50, weekday: str | None = None,
-                routine: str | None = None, via: str | None = None) -> dict:
+                routine: str | None = None, via: str | None = None, by: str | None = None) -> dict:
         kinds = [k for k in (kind or "").split(",") if k]
         wd = None
         if weekday:                                     # spec 049: "every Monday" (when it happened, local time)
             if weekday not in WEEKDAYS:
                 raise DomainError(422, "validation_error", f"weekday is one of {', '.join(WEEKDAYS)}.", field="weekday")
             wd = WEEKDAYS.index(weekday)
-        if via and via not in ("journal", "mcp", "agent"):
-            raise DomainError(422, "validation_error", "via is journal, mcp or agent.", field="via")
+        if via and via not in ("any", "journal", "mcp", "agent"):
+            raise DomainError(422, "validation_error", "via is any, journal, mcp or agent.", field="via")
+        clean_by: str | None = None
+        if by is not None:
+            raw_by = str(by)
+            if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_by):
+                raise DomainError(
+                    422, "validation_error",
+                    "by must be 1–64 letters, digits, spaces, or .@+- characters.",
+                    field="by",
+                )
+            candidate = " ".join(raw_by.split())
+            if candidate:
+                if len(candidate) > 64 or not SAFE_BY.fullmatch(candidate):
+                    raise DomainError(
+                        422, "validation_error",
+                        "by must be 1–64 letters, digits, spaces, or .@+- characters.",
+                        field="by",
+                    )
+                clean_by = candidate
         if routine and routine not in self.routines and not self.store.commits(routine=routine, limit=1):
             raise DomainError(404, "not_found", f"No routine called '{routine}'.")
         bad = [k for k in kinds if k not in KINDS]
@@ -297,7 +315,7 @@ class HistoryMixin:
         q = " ".join(str(q or "").split())[:80] or None
         within = sorted({place, *self._descendants_of(place)}) if place else None   # the desk and its shelves
         rows = self.store.commits(kinds, item, None, event, q, day, before, limit + 1, places_any=within,
-                                  weekday=wd, routine=routine or None, via=via or None)
+                                  weekday=wd, routine=routine or None, via=via or None, by=clean_by)
         more = len(rows) > limit
         rows = rows[:limit]
         states = self.store.undo_state([r["sha"] for r in rows])

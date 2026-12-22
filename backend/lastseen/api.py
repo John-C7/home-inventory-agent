@@ -406,11 +406,23 @@ class SyncPushIn(BaseModel):
     dry_run: StrictBool = False
 
 
+class EncryptedBundleIn(BaseModel):
+    passphrase: str = Field(min_length=8, max_length=256)
+
+
 class ReminderConfigPatch(BaseModel):
     enabled: StrictBool | None = None
     interval_minutes: StrictInt | None = Field(default=None, ge=5, le=10_080)
     webhook_url: str | None = Field(default=None, max_length=400)
     min_priority: StrictInt | None = Field(default=None, ge=1, le=6)
+    muted_kinds: list[str] | None = Field(default=None, max_length=10)
+
+
+class ReminderSnoozeIn(BaseModel):
+    kind: str = Field(min_length=1, max_length=40)
+    item_id: str = Field(min_length=1, max_length=120)
+    hours: StrictInt = Field(default=168, ge=1, le=2160)
+    clear: StrictBool = False
 
 
 class ReminderDispatchIn(BaseModel):
@@ -565,13 +577,26 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
         b = body or SyncPushIn()
         return sync_module.sync_push(world, dry_run=b.dry_run)
 
+    @app.post("/api/storage/sync/encrypted-bundle")
+    def download_encrypted_bundle(body: EncryptedBundleIn):
+        blob = sync_module.build_encrypted_bundle_bytes(world, body.passphrase)
+        stamp = now().strftime("%Y%m%d")
+        return Response(
+            blob,
+            media_type="application/octet-stream",
+            headers={
+                "Content-Disposition": f'attachment; filename="lastseen-world-{stamp}.bundle.enc"',
+                "Cache-Control": "no-store",
+            },
+        )
+
     @app.get("/api/organise")
     def organise():
         return world.organise()
 
     @app.get("/api/reminders")
-    def reminders():
-        return world.reminders()
+    def reminders(include_hidden: bool = False):
+        return world.reminders(include_muted=include_hidden)
 
     @app.get("/api/reminders/config")
     def reminders_config():
@@ -580,6 +605,17 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     @app.patch("/api/reminders/config")
     def update_reminders_config(body: ReminderConfigPatch):
         return reminders_module.public_config(reminders_module.save_config(world.data_dir, _patch(body)))
+
+    @app.post("/api/reminders/snooze")
+    def snooze_reminder(body: ReminderSnoozeIn):
+        cfg = reminders_module.set_snooze(
+            world.data_dir,
+            kind=body.kind,
+            item_id=body.item_id,
+            hours=body.hours,
+            clear=body.clear,
+        )
+        return reminders_module.public_config(cfg)
 
     @app.post("/api/reminders/dispatch")
     def dispatch_reminders_route(body: ReminderDispatchIn | None = None):
@@ -786,8 +822,8 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     def commits(kind: str | None = None, item: str | None = None, place: str | None = None,
                 event: str | None = None, q: str | None = None, day: str | None = None,
                 before: int | None = None, limit: int = 50, weekday: str | None = None,
-                routine: str | None = None, via: str | None = None):
-        return world.commits(kind, item, place, event, q, day, before, limit, weekday, routine, via)
+                routine: str | None = None, via: str | None = None, by: str | None = None):
+        return world.commits(kind, item, place, event, q, day, before, limit, weekday, routine, via, by)
 
     @app.get("/api/commits/log.jsonl")
     def commit_log():

@@ -77,11 +77,22 @@ class PlaceViewMixin:
         for d in items:
             groups.setdefault(d["last_seen"]["location"], []).append(d)
 
+        contents_counts = self._evidence().get("contents_counts") or {}
+
         def row(d: dict) -> dict:
             lk = self.likely(d)
             here = sum(x["p"] for x in lk["likely"] if x["location"] in inside)
-            return self._lite(d) | {"last_seen": d["last_seen"], "p_here": round(here, 3),
-                                    "importance": d.get("importance"), "garment": self.is_garment(d["category"])}
+            is_c = bool(d.get("is_container"))
+            return self._lite(d) | {
+                "last_seen": d["last_seen"],
+                "p_here": round(here, 3),
+                "importance": d.get("importance"),
+                "garment": self.is_garment(d["category"]),
+                "is_container": is_c,
+                "contents_count": int(contents_counts.get(d["id"], 0)) if is_c else 0,
+                "container": d.get("container") or None,
+                "inventory": d.get("inventory") or None,
+            }
 
         kids = [l for l in self.locations.values() if l.get("parent") == lid]
         node_geo = {n["id"]: n.get("geometry") for n in self._plan_children(node)} if node else {}

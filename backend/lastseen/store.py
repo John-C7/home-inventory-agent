@@ -665,14 +665,18 @@ class Store:
         return self._commit_row(row) if row else None
 
     def commits(self, kinds=None, item=None, place=None, event=None, q=None, day=None, before=None,
-                limit=50, places_any=None, weekday=None, routine=None, via=None) -> list[dict]:
+                limit=50, places_any=None, weekday=None, routine=None, via=None, by=None) -> list[dict]:
         sql, args = "SELECT * FROM commits WHERE 1=1", []
         if weekday is not None:
             sql += " AND weekday=?"; args.append(int(weekday))
         if routine:
             sql += " AND routine=?"; args.append(routine)
-        if via:
-            sql += " AND via LIKE ?"; args.append(f"{via} %")
+        if via == "any":
+            sql += " AND via IS NOT NULL AND via != ''"
+        elif via:
+            sql += " AND (via = ? OR via LIKE ?)"; args += [via, f"{via} %"]
+        if by:
+            sql += " AND by_actor = ?"; args.append(by)
         if places_any:
             sql += (" AND EXISTS (SELECT 1 FROM json_each(commits.places) WHERE value IN"
                     f" ({','.join('?' * len(places_any))}))")
@@ -737,7 +741,7 @@ class Store:
             "retractions": [(r["id"], r["retracts"], r["log"], r["item"], r["commit_sha"]) for r in self.retractions()],
             "commits": [(c["sha"], c["ord"], c["kind"], c["event"], tuple(c["items"]), tuple(c["places"]), c["undoes"],
                          c["via"], c["happened_at"], c["weekday"], c["hour"], c["routine"], c["returns"],
-                         json.dumps(c["moves"], sort_keys=True))
+                         json.dumps(c["moves"], sort_keys=True), c["by"])
                         for c in self.commits(limit=1_000_000)],
         }
 

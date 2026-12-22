@@ -24,6 +24,8 @@ from .util import iso, now
 REMOTE_NAME = "backup"
 PUBLIC_HOST_HINTS = ("github.com", "gitlab.com", "bitbucket.org")
 ENC_MAGIC = b"LSE1"  # 4-byte header + 16-byte salt + 16-byte nonce + ciphertext + 32-byte HMAC-SHA256
+MIN_PASSPHRASE_LENGTH = 8
+MAX_PASSPHRASE_LENGTH = 256
 
 
 def sync_config_path(data_dir: Path) -> Path:
@@ -182,6 +184,28 @@ def decrypt_bytes(blob: bytes, passphrase: str) -> bytes:
     if not hmac.compare_digest(tag, expected):
         raise DomainError(422, "decryption_failed", "Wrong passphrase or damaged encrypted bundle.")
     return _ctr_xor(ct, enc_key, nonce)
+
+
+def build_encrypted_bundle_bytes(world, passphrase: str) -> bytes:
+    """Bundle `data/world` into a temp dir, encrypt with `encrypt_bytes()`, and return raw bytes.
+    Never writes anything into `data_dir` and never logs or stores `passphrase`."""
+    if not isinstance(passphrase, str) or len(passphrase) < MIN_PASSPHRASE_LENGTH:
+        raise DomainError(
+            422, "validation_error",
+            f"Passphrase must be at least {MIN_PASSPHRASE_LENGTH} characters.",
+        )
+    if len(passphrase) > MAX_PASSPHRASE_LENGTH:
+        raise DomainError(
+            422, "validation_error",
+            f"Passphrase must be at most {MAX_PASSPHRASE_LENGTH} characters.",
+        )
+    with world._lock:
+        if not world.repo.head():
+            raise DomainError(409, "empty_world", "World repo has no commits to export.")
+        with tempfile.TemporaryDirectory(prefix="lastseen-enc-") as tmp:
+            raw_bundle = Path(tmp) / "world.bundle"
+            world.repo.bundle(raw_bundle)
+            return encrypt_bytes(raw_bundle.read_bytes(), passphrase)
 
 
 def export_encrypted_bundle(world, out_path: Path, passphrase: str) -> dict[str, Any]:
