@@ -526,6 +526,7 @@ export interface QuickResult {
   item_ids: string[];
   outfit: { id: string; name: string } | null;
   place: { id: string; phrase: string; score: number } | null;
+  container?: { id: string; name: string; score?: number } | null;
   summary: string;
   problems: string[];
   ready: boolean;
@@ -567,6 +568,7 @@ export interface CommitRow {
   /** spec 049: who asked for it ("journal <hash>"), when it happened (local weekday 0 = Monday, hour), its routine,
    * the outing a way back returns from, and each sighting's move */
   via: string | null;
+  by?: string | null;
   happened_at: string;
   weekday: number;
   hour: number;
@@ -737,7 +739,15 @@ export interface PhotoDraft {
 
 
 
-export interface PlaceItem extends Lite { last_seen: LastSeen | null; p_here: number; importance?: string }
+export interface PlaceItem extends Lite {
+  last_seen: LastSeen | null;
+  p_here: number;
+  importance?: string;
+  is_container?: boolean;
+  contents_count?: number;
+  container?: string | null;
+  inventory?: InventoryInfo | null;
+}
 
 export interface PlaceViewData {
   id: string;
@@ -964,10 +974,13 @@ export interface ReminderItem {
   check_every_days?: number;
   home?: string | null;
   warranty_until?: string;
+  location_id?: string | null;
+  location_phrase?: string | null;
 }
 
 export interface RemindersResponse {
   total: number;
+  hidden_count?: number;
   counts: Record<string, number>;
   items: ReminderItem[];
 }
@@ -1069,6 +1082,8 @@ export interface ReminderConfig {
   min_priority: number;
   last_sent_at: string | null;
   last_digest_hash: string | null;
+  muted_kinds?: string[];
+  snoozed?: Record<string, string>;
   history: ReminderDelivery[];
 }
 
