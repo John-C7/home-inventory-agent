@@ -1,6 +1,8 @@
 import { useRef } from "react";
+import { readActor } from "../../api";
 import type { Theme } from "../../lib/theme";
 import { Button } from "../ui/Button";
+import { Pill } from "../ui/Chip";
 import { Segmented } from "../ui/Tabs";
 import { useDismiss } from "./TopBar";
 
@@ -12,6 +14,7 @@ export function SettingsPopover({ open, setOpen, route, theme, onTheme, gitDetai
   gitDetails: boolean; onGitDetails: (on: boolean) => void; onShortcuts: () => void; onBackup: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const actor = open ? readActor() : "";
   useDismiss(open, () => setOpen(false), root, route);
   return (
     <div className="anchor" ref={root}>
@@ -29,6 +32,18 @@ export function SettingsPopover({ open, setOpen, route, theme, onTheme, gitDetai
             <span>Show git details <span className="muted">(commit and blob ids)</span></span>
           </label>
           <p className="small muted">Saved in this browser only.</p>
+          <div className="popover-actor">
+            {actor ? (
+              <>
+                <Pill tone="ok">By: {actor}</Pill>
+                <a className="small" href="#/settings" onClick={() => setOpen(false)}>Change</a>
+              </>
+            ) : (
+              <span className="small muted">
+                No actor set · <a href="#/settings" onClick={() => setOpen(false)}>Set in Settings</a>
+              </span>
+            )}
+          </div>
           <div className="popover-actions">
             <a className="btn btn-quiet btn-small" href="#/settings" onClick={() => setOpen(false)}>Data &amp; settings…</a>
             <Button variant="quiet" size="sm" icon="box" onClick={() => { setOpen(false); onBackup(); }}>Back up…</Button>

@@ -1,10 +1,24 @@
-import { useEffect, useRef, useState } from "react";
-import { api, ApiError, errorText, readActor, saveActor, useApi } from "../api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { APP_HEADER, api, ApiError, errorText, readActor, saveActor, UNREACHABLE, UNREACHABLE_EVENT, useApi } from "../api";
 import { useApp } from "../app-context";
-import { Async, Button, Count, EmptyState, Icon, Mono, Pill, Skeleton } from "../components/ui";
+import { RunSheet, type RunTarget } from "../components/RunSheet";
+import { Async, Button, Chip, ConfirmDialog, Count, EmptyState, Icon, Mono, Pill, Skeleton } from "../components/ui";
 import { when } from "../format";
 import { useTitle } from "../lib/route";
-import { buildReminderPatch, formatBytes, webhookState } from "../lib/settings";
+import {
+  buildReminderPatch,
+  copyToClipboard,
+  defaultEncryptedBundleFilename,
+  formatBytes,
+  householdPeople,
+  parseDownloadFilename,
+  parseSnoozedEntries,
+  REMINDER_KIND_META,
+  toggleMutedKind,
+  validateBundlePassphrase,
+  webhookState,
+  type SnoozedEntry,
+} from "../lib/settings";
 import { useGate } from "../lib/undo";
 import type {
   AccessStatus,
@@ -13,6 +27,8 @@ import type {
   CacheSaveResult,
   CacheWarmResult,
   CalendarSuggestResponse,
+  Item,
+  Place,
   ReminderConfig,
   ReminderDispatchResult,
   StorageCompactResult,
@@ -49,8 +65,10 @@ function StorageAndCacheSection() {
   const q = useApi<StorageStats>("/api/storage/stats", "all");
   const gate = useGate();
   const [pruneResult, setPruneResult] = useState<BlobPruneResult | null>(null);
+  const [confirmPrune, setConfirmPrune] = useState(false);
   const [archiveOut, setArchiveOut] = useState("");
   const [squash, setSquash] = useState(false);
+  const [confirmSquash, setConfirmSquash] = useState(false);
   const [archiveResult, setArchiveResult] = useState<ArchiveResult | null>(null);
 
   async function compact() {
@@ -113,6 +131,7 @@ function StorageAndCacheSection() {
         if (archiveOut.trim()) body.out = archiveOut.trim();
         const r = await api.post<ArchiveResult>("/api/storage/archive", body);
         setArchiveResult(r);
+        if (r.squashed) setSquash(false);
         changed(
           r.squashed
             ? `Archived full history and squashed snapshot (saved ${formatBytes(r.saved_bytes)})`
@@ -159,7 +178,7 @@ function StorageAndCacheSection() {
         <div className="row wrap">
           <Button size="sm" busy={gate.busy("prune-scan")} onClick={() => void runPrune(false)}>Scan orphan blobs</Button>
           {pruneResult && pruneResult.dry_run && pruneResult.orphan_count > 0 && (
-            <Button size="sm" variant="danger" busy={gate.busy("prune-apply")} onClick={() => void runPrune(true)}>
+            <Button size="sm" variant="danger" busy={gate.busy("prune-apply")} onClick={() => setConfirmPrune(true)}>
               Delete {pruneResult.orphan_count} orphan {pruneResult.orphan_count === 1 ? "blob" : "blobs"} ({formatBytes(pruneResult.reclaimed_bytes)})
             </Button>
           )}
@@ -195,7 +214,12 @@ function StorageAndCacheSection() {
           </p>
         )}
         <div className="row wrap">
-          <Button size="sm" variant={squash ? "danger" : "secondary"} busy={gate.busy("archive")} onClick={() => void runArchive()}>
+          <Button
+            size="sm"
+            variant={squash ? "danger" : "secondary"}
+            busy={gate.busy("archive")}
+            onClick={() => (squash ? setConfirmSquash(true) : void runArchive())}
+          >
             {squash ? "Bundle & squash history" : "Create history bundle"}
           </Button>
         </div>
@@ -206,6 +230,39 @@ function StorageAndCacheSection() {
           </p>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmPrune && Boolean(pruneResult?.dry_run && pruneResult.orphan_count > 0)}
+        danger
+        title="Delete orphan photo blobs?"
+        body={pruneResult ? (
+          <p>
+            This permanently deletes <b>{pruneResult.orphan_count}</b> unreferenced{" "}
+            {pruneResult.orphan_count === 1 ? "file" : "files"} ({formatBytes(pruneResult.reclaimed_bytes)}) from{" "}
+            <code>data/blobs/</code>. Referenced photos are not touched. This cannot be undone.
+          </p>
+        ) : null}
+        confirmLabel={pruneResult ? `Delete ${pruneResult.orphan_count} ${pruneResult.orphan_count === 1 ? "blob" : "blobs"}` : "Delete blobs"}
+        onConfirm={() => runPrune(true)}
+        onClose={() => setConfirmPrune(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmSquash}
+        danger
+        title="Bundle and squash live git history?"
+        body={(
+          <p>
+            lastseen will first write a lossless git bundle to{" "}
+            {archiveOut.trim() ? <Mono>{archiveOut.trim()}</Mono> : <code>data/archives/</code>}, then replace the live
+            commit history in <code>data/world</code> with a single snapshot commit and rebuild SQLite. Commit-level undo
+            for older changes will no longer be available in the live repo.
+          </p>
+        )}
+        confirmLabel="Bundle & squash history"
+        onConfirm={() => runArchive()}
+        onClose={() => setConfirmSquash(false)}
+      />
     </section>
   );
 }
@@ -220,6 +277,11 @@ function BackupSyncSection() {
   const [confirmPrivate, setConfirmPrivate] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [lastPush, setLastPush] = useState<SyncStatus | null>(null);
+  const [passphrase, setPassphrase] = useState("");
+  const [confirmPassphrase, setConfirmPassphrase] = useState("");
+  const [bundleError, setBundleError] = useState<string | null>(null);
+  const pwValidation = validateBundlePassphrase(passphrase, confirmPassphrase);
+  const pwErrorText = bundleError ?? ((passphrase || confirmPassphrase) ? pwValidation : null);
 
   useEffect(() => {
     if (q.data && !loaded) {
@@ -257,6 +319,71 @@ function BackupSyncSection() {
         q.reload();
       } catch (err) {
         fail(err, () => void push(dryRun));
+      }
+    });
+  }
+
+  async function downloadEncryptedBundle(e: React.FormEvent) {
+    e.preventDefault();
+    const err = validateBundlePassphrase(passphrase, confirmPassphrase);
+    if (err) {
+      setBundleError(err);
+      return;
+    }
+    const secret = passphrase;
+    setPassphrase("");
+    setConfirmPassphrase("");
+    setBundleError(null);
+
+    await gate.run("enc-bundle", async () => {
+      try {
+        const headers: Record<string, string> = {
+          ...APP_HEADER,
+          "Content-Type": "application/json",
+        };
+        const actor = readActor();
+        if (actor) headers["X-Lastseen-Actor"] = actor;
+
+        let res: Response;
+        try {
+          res = await fetch("/api/storage/sync/encrypted-bundle", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ passphrase: secret }),
+          });
+        } catch {
+          if (typeof window !== "undefined") window.dispatchEvent(new Event(UNREACHABLE_EVENT));
+          throw new ApiError(0, "api_unreachable", UNREACHABLE, null);
+        }
+        if (!res.ok) {
+          const body = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
+          throw new ApiError(
+            res.status,
+            body?.error ?? "error",
+            body?.detail ?? (res.statusText || `The server answered ${res.status}.`),
+            body,
+          );
+        }
+        const blob = await res.blob();
+        const filename = parseDownloadFilename(res.headers.get("Content-Disposition"), defaultEncryptedBundleFilename());
+        const url = URL.createObjectURL(blob);
+        try {
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+        toast(`Downloaded ${filename} (${formatBytes(blob.size)}).`);
+      } catch (fetchErr) {
+        // Never attach a retry callback capturing the passphrase.
+        fail(fetchErr);
+      } finally {
+        setPassphrase("");
+        setConfirmPassphrase("");
       }
     });
   }
@@ -320,6 +447,58 @@ function BackupSyncSection() {
           )}
         </div>
       )}</Async>
+
+      <div className="settings-subgroup">
+        <h3 className="sub-title">Encrypted backup bundle (.bundle.enc)</h3>
+        <p className="small muted">
+          Download a passphrase-encrypted git bundle for cloud drives (Drive, Dropbox, iCloud). Encrypted on the fly
+          without writing to <code>data/</code>, and your passphrase is never saved or logged.
+        </p>
+        <form className="form" onSubmit={(e) => void downloadEncryptedBundle(e)}>
+          <div className="field-row">
+            <label className="field">
+              <span>Passphrase (min 8 characters)</span>
+              <input
+                className="input"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={256}
+                required
+                value={passphrase}
+                onChange={(e) => { setPassphrase(e.target.value); setBundleError(null); }}
+              />
+            </label>
+            <label className="field">
+              <span>Confirm passphrase</span>
+              <input
+                className="input"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={256}
+                required
+                value={confirmPassphrase}
+                onChange={(e) => { setConfirmPassphrase(e.target.value); setBundleError(null); }}
+              />
+            </label>
+          </div>
+          {pwErrorText && <p className="small enc-bundle-error" role="alert">{pwErrorText}</p>}
+          <div className="row wrap">
+            <Button
+              type="submit"
+              size="sm"
+              variant="primary"
+              icon="download"
+              busy={gate.busy("enc-bundle")}
+              disabled={Boolean(pwValidation)}
+              hint={pwValidation ?? undefined}
+            >
+              Download encrypted bundle
+            </Button>
+          </div>
+        </form>
+      </div>
     </section>
   );
 }
@@ -336,19 +515,23 @@ const PRIORITY_OPTIONS = [
 function RemindersSection() {
   const { toast, fail } = useApp();
   const q = useApi<ReminderConfig>("/api/reminders/config");
+  const itemsQ = useApi<Item[]>("/api/items", ["items"]);
   const gate = useGate();
   const [enabled, setEnabled] = useState(false);
   const [intervalMinutes, setIntervalMinutes] = useState(60);
   const [minPriority, setMinPriority] = useState(3);
+  const [mutedKinds, setMutedKinds] = useState<string[]>([]);
   const [webhookDraft, setWebhookDraft] = useState("");
   const [webhookDirty, setWebhookDirty] = useState(false);
   const [dispatchResult, setDispatchResult] = useState<ReminderDispatchResult | null>(null);
+  const itemNames = useMemo(() => new Map((itemsQ.data ?? []).map((i) => [i.id, i.name])), [itemsQ.data]);
 
   useEffect(() => {
     if (!q.data) return;
     setEnabled(Boolean(q.data.enabled));
     setIntervalMinutes(Number(q.data.interval_minutes) || 60);
     setMinPriority(Number(q.data.min_priority) || 3);
+    setMutedKinds(Array.isArray(q.data.muted_kinds) ? q.data.muted_kinds : []);
     setWebhookDirty(false);
     setWebhookDraft("");
   }, [q.data]);
@@ -363,11 +546,28 @@ function RemindersSection() {
           min_priority: minPriority,
           webhookDirty,
           webhookDraft,
+          muted_kinds: mutedKinds,
         });
         await api.patch<ReminderConfig>("/api/reminders/config", body);
         setWebhookDirty(false);
         setWebhookDraft("");
         toast("Saved reminder settings.");
+        q.reload();
+      } catch (err) {
+        fail(err);
+      }
+    });
+  }
+
+  async function clearSnooze(entry: SnoozedEntry) {
+    await gate.run(`unsnooze:${entry.key}`, async () => {
+      try {
+        await api.post<ReminderConfig>("/api/reminders/snooze", {
+          kind: entry.kind,
+          item_id: entry.item_id,
+          clear: true,
+        });
+        toast(`Cleared snooze for ${itemNames.get(entry.item_id) ?? entry.item_id}.`);
         q.reload();
       } catch (err) {
         fail(err);
@@ -419,6 +619,13 @@ function RemindersSection() {
 
       <Async q={q} inline skeleton={<Skeleton variant="line" count={2} label="Loading reminder settings" />}>{(cfg) => {
         const hook = webhookState(cfg);
+        const sendDisabled = !hook.configured || webhookDirty;
+        const sendHint = webhookDirty
+          ? "Save your webhook changes first"
+          : !hook.configured
+            ? "Save a webhook URL first"
+            : undefined;
+        const snoozedEntries = parseSnoozedEntries(cfg.snoozed);
         return (
           <div className="stack">
             <form className="form" onSubmit={(e) => void save(e)}>
@@ -458,12 +665,37 @@ function RemindersSection() {
                     </button>
                   </span>
                 )}
+                {hook.configured && webhookDirty && (
+                  <span className="small muted">
+                    Unsaved webhook draft. Save before sending{" · "}
+                    <button type="button" className="link-btn" onClick={() => { setWebhookDraft(""); setWebhookDirty(false); }}>
+                      Discard draft
+                    </button>
+                  </span>
+                )}
               </label>
+
+              <fieldset className="reminder-kinds">
+                <legend className="sub-title">Included reminder kinds</legend>
+                <p className="small muted">Uncheck a kind to mute it in Organise, digest previews, and webhook deliveries.</p>
+                <div className="reminder-kinds-grid">
+                  {REMINDER_KIND_META.map((k) => (
+                    <label key={k.id} className="check-field">
+                      <input
+                        type="checkbox"
+                        checked={!mutedKinds.includes(k.id)}
+                        onChange={() => setMutedKinds((cur) => toggleMutedKind(cur, k.id))}
+                      />
+                      <span>{k.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
 
               <div className="row wrap">
                 <Button type="submit" size="sm" variant="primary" busy={gate.busy("rem-save")}>Save settings</Button>
                 <Button size="sm" busy={gate.busy("rem-preview")} onClick={() => void dispatch(true)}>Preview digest</Button>
-                <Button size="sm" busy={gate.busy("rem-send")} disabled={!hook.configured && !webhookDirty} onClick={() => void dispatch(false)}>
+                <Button size="sm" busy={gate.busy("rem-send")} disabled={sendDisabled} hint={sendHint} onClick={() => void dispatch(false)}>
                   Send now
                 </Button>
               </div>
@@ -487,6 +719,37 @@ function RemindersSection() {
                 )}
               </div>
             )}
+
+            <div className="settings-subgroup">
+              <h3 className="sub-title">Snoozed reminders <Count n={snoozedEntries.length} /></h3>
+              {snoozedEntries.length === 0 ? (
+                <EmptyState inline icon="check" title="No snoozed reminders." />
+              ) : (
+                <ul className="snooze-list">
+                  {snoozedEntries.map((entry) => {
+                    const itemName = itemNames.get(entry.item_id) ?? entry.item_id;
+                    return (
+                      <li key={entry.key} className="snooze-row">
+                        <span className="snooze-row-main">
+                          <a href={`#/item/${entry.item_id}`}>{itemName}</a>
+                          <Pill>{entry.kindLabel}</Pill>
+                          <span className="small muted">until {when(entry.until)}</span>
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          busy={gate.busy(`unsnooze:${entry.key}`)}
+                          aria-label={`Clear snooze for ${itemName} (${entry.kindLabel})`}
+                          onClick={() => void clearSnooze(entry)}
+                        >
+                          Clear
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
 
             <div className="settings-subgroup">
               <h3 className="sub-title">Delivery history <Count n={cfg.history.length} /></h3>
@@ -518,7 +781,9 @@ function RemindersSection() {
 }
 
 function IntegrationsSection() {
+  const { openLog } = useApp();
   const gate = useGate();
+  const [runTarget, setRunTarget] = useState<RunTarget | null>(null);
   const calFile = useRef<HTMLInputElement>(null);
   const tlFile = useRef<HTMLInputElement>(null);
   const [calText, setCalText] = useState("");
@@ -616,8 +881,16 @@ function IntegrationsSection() {
                 <div key={`${s.event}-${idx}`} className="small">
                   <b>{s.event}</b>{s.start ? <span className="muted"> ({s.start})</span> : null}
                   <div className="row wrap">
-                    {s.matched_lists.map((l) => <a key={l.id} href="#/lists">List: {l.name} ({l.item_count})</a>)}
-                    {s.matched_routines.map((r) => <a key={r.id} href="#/events">Routine: {r.name}</a>)}
+                    {s.matched_lists.map((l) => (
+                      <Chip key={l.id} href="#/lists" title={`Open packing list ${l.name}`}>
+                        List: {l.name} ({l.item_count})
+                      </Chip>
+                    ))}
+                    {s.matched_routines.map((r) => (
+                      <Chip key={r.id} onClick={() => setRunTarget({ id: r.id, name: r.name })} title={`Preview ${r.name} routine before running`}>
+                        Run: {r.name}
+                      </Chip>
+                    ))}
                   </div>
                 </div>
               ))}
@@ -647,16 +920,42 @@ function IntegrationsSection() {
                 Scanned <b>{tlResult.total_visits}</b> visits · {tlResult.suggestions.length} matched · {tlResult.unmatched_count} unmatched.
               </p>
               {tlResult.suggestions.map((s, idx) => (
-                <div key={`${s.visited}-${idx}`} className="small">
-                  <b>{s.visited}</b> <span className="muted">— {s.suggested_action}</span>{" "}
-                  {s.matched_place && <a href={`#/place/${s.matched_place.id}`}>{s.matched_place.phrase}</a>}
-                  {s.matched_routine && <> · <a href="#/events">Routine: {s.matched_routine.name}</a></>}
+                <div key={`${s.visited}-${idx}`} className="small stack">
+                  <div>
+                    <b>{s.visited}</b> <span className="muted">— {s.suggested_action}</span>
+                  </div>
+                  <div className="row wrap">
+                    {s.matched_place && (
+                      <>
+                        <a href={`#/place/${s.matched_place.id}`}>{s.matched_place.phrase}</a>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon="plus"
+                          onClick={() => openLog(undefined, undefined, "seen", {
+                            places: [{ id: s.matched_place!.id, phrase: s.matched_place!.phrase }],
+                          })}
+                        >
+                          Log sighting…
+                        </Button>
+                      </>
+                    )}
+                    {s.matched_routine && (
+                      <Chip
+                        onClick={() => setRunTarget({ id: s.matched_routine!.id, name: s.matched_routine!.name })}
+                        title={`Preview ${s.matched_routine!.name} routine before running`}
+                      >
+                        Run: {s.matched_routine!.name}
+                      </Chip>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
           )}
         </div>
       </div>
+      <RunSheet routine={runTarget} onClose={() => setRunTarget(null)} />
     </section>
   );
 }
@@ -664,6 +963,8 @@ function IntegrationsSection() {
 function RemoteAccessSection() {
   const { toast, fail } = useApp();
   const q = useApi<AccessStatus>("/api/system/access");
+  const placesQ = useApi<Place[]>("/api/locations", ["places"]);
+  const people = useMemo(() => householdPeople(placesQ.data), [placesQ.data]);
   const [actor, setActor] = useState(() => readActor());
   const [savedActor, setSavedActor] = useState(() => readActor());
 
@@ -677,7 +978,7 @@ function RemoteAccessSection() {
 
   async function copyText(val: string, msg: string) {
     try {
-      await navigator.clipboard.writeText(val);
+      await copyToClipboard(val, "This browser won't copy from here. Select the command instead.");
       toast(msg);
     } catch (e) {
       fail(e);
@@ -704,6 +1005,21 @@ function RemoteAccessSection() {
           )}
           {savedActor && <Pill tone="ok">By: {savedActor}</Pill>}
         </form>
+        {people.length > 0 && (
+          <div className="chip-cloud" role="group" aria-label="Quick-pick from People in Places">
+            <span className="small muted">People:</span>
+            {people.map((p) => (
+              <Chip
+                key={p.id}
+                pressed={savedActor === p.name}
+                onClick={() => persistActor(p.name)}
+                title={`Set household actor to ${p.name}`}
+              >
+                {p.name}
+              </Chip>
+            ))}
+          </div>
+        )}
       </div>
 
       <Async q={q} inline skeleton={<Skeleton variant="line" count={2} label="Loading remote access status" />}>{(a) => (

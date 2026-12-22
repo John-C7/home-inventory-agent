@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useApi } from "../api";
 import { useApp } from "../app-context";
 import { ago, when } from "../format";
+import { viaChipLabel } from "../lib/gitlog";
 import type { Change, CommitDetail, WorldAt } from "../types";
 import { DiffView } from "./DiffView";
 import { Button, ErrorState, Mono, Pill, Skeleton } from "./ui";
@@ -71,6 +72,14 @@ export function CommitBody({ data, onUndo, undoing = false, git }: { data: Commi
           {gitDetails && <>commit <Mono title={data.sha}>{data.short}</Mono>{data.parent && <> · parent <Mono title={data.parent}>{data.parent.slice(0, 7)}</Mono></>} · </>}
           {when(data.at)} · {ago(data.at)}
         </span>
+        {!gitDetails && data.via && (
+          <span className="trailer-chip small" title={`Via: ${data.via}`}>{viaChipLabel(data.via)}</span>
+        )}
+        {!gitDetails && data.by && (
+          <a className="trailer-chip small" href={`#/history?by=${encodeURIComponent(data.by)}`} title={`Show changes by ${data.by}`}>
+            By: {data.by}
+          </a>
+        )}
         {data.undone_by && <a className="link-btn" href={`#/history?commit=${data.undone_by}`}>See the undo</a>}
         {data.undoes && <a className="link-btn" href={`#/history?commit=${data.undoes}`}>See what it took back</a>}
         {data.event && !data.undoes && <a className="link-btn" href="#/events">Open on Events</a>}
@@ -112,8 +121,15 @@ function GitShowHead({ data }: { data: CommitDetail }) {
       <pre className="commit-message" tabIndex={0}>{messageBody(data)}</pre>
       {data.trailers.length > 0 && (
         <dl className="trailers small">
-          {data.trailers.map(([k, v]) => (
-            <div key={k}><dt>{k}</dt><dd><Mono>{v}</Mono></dd></div>
+          {data.trailers.map(([k, v], idx) => (
+            <div key={`${k}-${idx}`}>
+              <dt>{k}</dt>
+              <dd title={k === "Via" ? viaChipLabel(v) : undefined}>
+                {k === "By"
+                  ? <a href={`#/history?by=${encodeURIComponent(v)}`} title={`Show changes by ${v}`}><Mono>{v}</Mono></a>
+                  : <Mono>{v}</Mono>}
+              </dd>
+            </div>
           ))}
         </dl>
       )}

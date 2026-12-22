@@ -1,6 +1,20 @@
-import { describe, expect, it } from "vitest";
-import type { Item, ReminderItem } from "../types";
-import { buildReminderPatch, buildRestockList, dedupeOrganiseQueues, formatBytes, webhookState } from "./settings";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Item, Place, ReminderItem } from "../types";
+import {
+  agentBriefingCommand,
+  buildReminderPatch,
+  buildRestockList,
+  copyToClipboard,
+  dedupeOrganiseQueues,
+  defaultEncryptedBundleFilename,
+  formatBytes,
+  householdPeople,
+  parseDownloadFilename,
+  parseSnoozedEntries,
+  toggleMutedKind,
+  validateBundlePassphrase,
+  webhookState,
+} from "./settings";
 
 function makeItem(overrides: Partial<Item> & { id: string; name: string }): Item {
   return {
@@ -102,5 +116,150 @@ describe("settings & organise helpers", () => {
       }),
     ];
     expect(buildRestockList(items)).toBe("- AA Batteries (1/4 pcs) — Rack A, Garage");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("includes deduplicated muted_kinds in buildReminderPatch when provided", () => {
+    expect(buildReminderPatch({
+      enabled: true, interval_minutes: 30, min_priority: 3, webhookDirty: false, webhookDraft: "",
+      muted_kinds: ["low_stock", "low_stock", "warranty_expiring"],
+    })).toEqual({
+      enabled: true, interval_minutes: 30, min_priority: 3,
+      muted_kinds: ["low_stock", "warranty_expiring"],
+    });
+
+    expect(buildReminderPatch({
+      enabled: true, interval_minutes: 30, min_priority: 3, webhookDirty: false, webhookDraft: "",
+      muted_kinds: [],
+    })).toEqual({
+      enabled: true, interval_minutes: 30, min_priority: 3,
+      muted_kinds: [],
+    });
+  });
+
+  it("toggles reminder kinds and drops unknown strings", () => {
+    expect(toggleMutedKind([], "low_stock")).toEqual(["low_stock"]);
+    expect(toggleMutedKind(["low_stock", "out_of_place"], "low_stock")).toEqual(["out_of_place"]);
+    expect(toggleMutedKind(["unknown_kind", "low_stock", "low_stock"], "overdue_loan"))
+      .toEqual(["low_stock", "overdue_loan"]);
+  });
+
+  it("parses active snoozed entries sorted soonest-first and skips expired/malformed keys", () => {
+    const now = Date.parse("2026-10-10T12:00:00Z");
+    const entries = parseSnoozedEntries({
+      "warranty_expiring:laptop": "2026-10-12T12:00:00Z",
+      "low_stock:batteries": "2026-10-10T15:00:00Z",
+      "custom_kind:item:with:colon": "2026-10-11T00:00:00Z",
+      "overdue_loan:expired": "2026-10-10T12:00:00Z",
+      "overdue_loan:past": "2026-10-09T12:00:00Z",
+      bad: "2026-10-20T00:00:00Z",
+      ":missing-kind": "2026-10-20T00:00:00Z",
+      "low_stock:": "2026-10-20T00:00:00Z",
+      "checkup_due:bad-date": "not-a-date",
+    }, now);
+    expect(entries).toEqual([
+      {
+        key: "low_stock:batteries",
+        kind: "low_stock",
+        kindLabel: "Low stock",
+        item_id: "batteries",
+        until: "2026-10-10T15:00:00Z",
+      },
+      {
+        key: "custom_kind:item:with:colon",
+        kind: "custom_kind",
+        kindLabel: "custom kind",
+        item_id: "item:with:colon",
+        until: "2026-10-11T00:00:00Z",
+      },
+      {
+        key: "warranty_expiring:laptop",
+        kind: "warranty_expiring",
+        kindLabel: "Expiring warranties",
+        item_id: "laptop",
+        until: "2026-10-12T12:00:00Z",
+      },
+    ]);
+  });
+
+  it("validates bundle passphrases without trimming", () => {
+    expect(validateBundlePassphrase("", "")).toBe("Enter a passphrase.");
+    expect(validateBundlePassphrase("short", "short")).toBe("Use at least 8 characters.");
+    expect(validateBundlePassphrase("a".repeat(257), "a".repeat(257))).toBe("Use 256 characters or fewer.");
+    expect(validateBundlePassphrase("secret123", "secret124")).toBe("Passphrases do not match.");
+    expect(validateBundlePassphrase("  pass1234  ", "pass1234")).toBe("Passphrases do not match.");
+    expect(validateBundlePassphrase("  pass1234  ", "  pass1234  ")).toBeNull();
+    expect(validateBundlePassphrase("a".repeat(256), "a".repeat(256))).toBeNull();
+  });
+
+  it("parses and sanitizes Content-Disposition filenames", () => {
+    const fb = "fallback.bundle.enc";
+    expect(parseDownloadFilename(null, fb)).toBe(fb);
+    expect(parseDownloadFilename('attachment; filename="my-world.bundle.enc"', fb)).toBe("my-world.bundle.enc");
+    expect(parseDownloadFilename("attachment; filename=plain.bundle.enc; size=42", fb)).toBe("plain.bundle.enc");
+    expect(parseDownloadFilename("attachment; filename*=UTF-8''home%20backup%202026.bundle.enc", fb))
+      .toBe("home backup 2026.bundle.enc");
+    expect(parseDownloadFilename('attachment; filename="../../evil\\path\u0000name.enc"', fb)).toBe("....evilpathname.enc");
+    expect(parseDownloadFilename('attachment; filename=".."', fb)).toBe(fb);
+    expect(parseDownloadFilename('attachment; filename="/"', fb)).toBe(fb);
+    expect(parseDownloadFilename("attachment; filename*=UTF-8''%E0%A4%A", fb)).toBe(fb);
+  });
+
+  it("formats default encrypted bundle filename with local YYYYMMDD", () => {
+    expect(defaultEncryptedBundleFilename(new Date(2026, 0, 5, 10, 30, 0))).toBe("lastseen-world-20260105.bundle.enc");
+    expect(defaultEncryptedBundleFilename(new Date(2026, 11, 22, 23, 59, 0))).toBe("lastseen-world-20261222.bundle.enc");
+  });
+
+  it("extracts unique sorted household people recursively from Place trees", () => {
+    const node = (id: string, name: string, kind: Place["kind"], children: Place[] = []): Place => ({
+      id, name, kind, parent: null, phrase: name, path: [name],
+      search_cost_s: null, effective_search_cost_s: 10, notes: "", item_count: 0, children,
+    });
+    const tree: Place[] = [
+      node("home", "Home", "home", [
+        node("living", "Living Room", "room", [
+          node("sofa", "Sofa", "zone", [node("cushion", "Cushion", "spot")]),
+        ]),
+        node("people", "People", "virtual", [
+          node("p2", " Sam ", "person"),
+          node("p1", "Alex", "person"),
+          node("p3", "   ", "person"),
+        ]),
+        node("p2", "Sam duplicate", "person"),
+      ]),
+    ];
+    expect(householdPeople(undefined)).toEqual([]);
+    expect(householdPeople(tree)).toEqual([
+      { id: "p1", name: "Alex" },
+      { id: "p2", name: "Sam" },
+    ]);
+  });
+
+  it("guards clipboard writes and preserves this binding", async () => {
+    vi.stubGlobal("navigator", {});
+    await expect(copyToClipboard("hi", "Nope")).rejects.toThrow("Nope");
+
+    let seenThis: unknown;
+    const clipboard = {
+      writeText: vi.fn(function (this: unknown, text: string) {
+        seenThis = this;
+        return Promise.resolve(text);
+      }),
+    };
+    vi.stubGlobal("navigator", { clipboard });
+    await copyToClipboard("hello");
+    expect(clipboard.writeText).toHaveBeenCalledWith("hello");
+    expect(seenThis).toBe(clipboard);
+  });
+
+  it("builds origin-aware agent briefing curl command with safe fallback", () => {
+    expect(agentBriefingCommand("https://home.tail.ts.net:8443/")).toBe("curl -s https://home.tail.ts.net:8443/api/agent/briefing");
+    expect(agentBriefingCommand("http://localhost:5173///")).toBe("curl -s http://localhost:5173/api/agent/briefing");
+    expect(agentBriefingCommand(undefined)).toBe("curl -s http://127.0.0.1:8000/api/agent/briefing");
+    expect(agentBriefingCommand("")).toBe("curl -s http://127.0.0.1:8000/api/agent/briefing");
+    expect(agentBriefingCommand("null")).toBe("curl -s http://127.0.0.1:8000/api/agent/briefing");
   });
 });
