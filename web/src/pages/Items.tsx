@@ -1,21 +1,20 @@
-import { useMemo, useState } from "react";
-import { api, useApi } from "../api";
+import { useEffect, useMemo, useState } from "react";
+import { api, useApi, type ApiState } from "../api";
 import { useApp } from "../app-context";
 import { PlacePicker } from "../components/PlacePicker";
 import { Async, Button, Chip, Count, EmptyState, IconButton, MenuButton, PlaceSelect, Pill, Skeleton } from "../components/ui";
-import { ago, findPlace, matchItem } from "../format";
-import { touchedAt, touchedWords } from "../lib/answer";
+import { ago, findPlace } from "../format";
+import { touchedWords } from "../lib/answer";
 import { archivedDone, bulkDone, sightingDone } from "../lib/copy";
+import { eligibleTargetContainers, filterAndSortItems, pruneSelected, type InvFilter, type ItemsSort } from "../lib/itemsFilter";
 import { useMedia } from "../lib/media";
 import { setParam, useTitle } from "../lib/route";
 import { buildRestockList } from "../lib/settings";
-import { useGate, undoCommit } from "../lib/undo";
+import { useGate, undoCommit, undoContainerPut } from "../lib/undo";
 import type { Category, HotItem, Item } from "../types";
 
-type Sort = "name" | "-name" | "seen" | "-seen";
-type InvFilter = "all" | "hot" | "containers" | "out_of_place" | "low_stock" | "on_loan";
-const SORTS: Sort[] = ["name", "-name", "seen", "-seen"];
-const SORT_LABEL: Record<Sort, string> = { name: "Name, A to Z", "-name": "Name, Z to A", seen: "Last seen or used, newest first", "-seen": "Last seen or used, oldest first" };
+const SORTS: ItemsSort[] = ["name", "-name", "seen", "-seen"];
+const SORT_LABEL: Record<ItemsSort, string> = { name: "Name, A to Z", "-name": "Name, Z to A", seen: "Last seen or used, newest first", "-seen": "Last seen or used, oldest first" };
 
 function CategoryTree({ nodes, active, onPick }: { nodes: Category[]; active: string; onPick: (id: string) => void }) {
   return (
@@ -60,9 +59,6 @@ function CategoryChips({ tree, active, onPick }: { tree: Category[]; active: str
   );
 }
 
-/** "Last seen" sorts by the newer of the last sighting and the last use or wear (spec 030). */
-const seenAt = (i: Item) => touchedAt(i);
-
 /** "21 d ago · worn yesterday" */
 function SeenWhen({ i, empty }: { i: Item; empty: string }) {
   if (!i.last_seen && !i.last_touched) return <>{empty}</>;
@@ -74,23 +70,6 @@ function SeenWhen({ i, empty }: { i: Item; empty: string }) {
   );
 }
 
-function sortItems(list: Item[], sort: Sort): Item[] {
-  const byName = (a: Item, b: Item) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
-  const out = [...list];
-  if (sort === "name") out.sort(byName);
-  else if (sort === "-name") out.sort((a, b) => byName(b, a));
-  else {
-    const dir = sort === "seen" ? -1 : 1;
-    // never seen sorts last either way
-    out.sort((a, b) => {
-      const x = seenAt(a), y = seenAt(b);
-      if (x === null || y === null) return x === y ? byName(a, b) : x === null ? 1 : -1;
-      return x === y ? byName(a, b) : (x - y) * dir;
-    });
-  }
-  return out;
-}
-
 export function ItemsPage({ params }: { params: URLSearchParams }) {
   useTitle("Items");
   const { categories, places, changed, fail, toast, openAddItem, openAddMany, openLog } = useApp();
@@ -100,7 +79,7 @@ export function ItemsPage({ params }: { params: URLSearchParams }) {
   const [category, setCategoryState] = useState(params.get("category") ?? "");
   const [place, setPlaceState] = useState(params.get("location") ?? "");
   const [text, setTextState] = useState(params.get("q") ?? "");
-  const [sort, setSortState] = useState<Sort>(() => (SORTS.includes(params.get("sort") as Sort) ? params.get("sort") as Sort : "name"));
+  const [sort, setSortState] = useState<ItemsSort>(() => (SORTS.includes(params.get("sort") as ItemsSort) ? params.get("sort") as ItemsSort : "name"));
   const [archived, setArchivedState] = useState(params.get("archived") === "1");
   const [invFilter, setInvFilter] = useState<InvFilter>(() => {
     const f = params.get("filter") as InvFilter | null;
@@ -109,34 +88,57 @@ export function ItemsPage({ params }: { params: URLSearchParams }) {
   const setCategory = (c: string) => { setCategoryState(c); setParam("category", c || null); };
   const setPlace = (p: string) => { setPlaceState(p); setParam("location", p || null); };
   const setText = (t: string) => { setTextState(t); setParam("q", t.trim() ? t : null); };
-  const setSort = (s: Sort) => { setSortState(s); setParam("sort", s === "name" ? null : s); };
+  const setSort = (s: ItemsSort) => { setSortState(s); setParam("sort", s === "name" ? null : s); };
   const setArchived = (a: boolean) => { setArchivedState(a); setParam("archived", a ? "1" : null); };
   const changeInvFilter = (f: InvFilter) => { setInvFilter(f); setParam("filter", f === "all" ? null : f); };
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [target, setTarget] = useState("");
+  const [packTarget, setPackTarget] = useState("");
+  const [packing, setPacking] = useState(false);
   const query = new URLSearchParams();
   if (category) query.set("category", category);
   if (place) query.set("location", place);
   if (archived) query.set("include_archived", "true");
   const items = useApi<Item[]>(`/api/items?${query}`, ["items"]);
   const hot = useApi<HotItem[]>(invFilter === "hot" ? "/api/items/hot?limit=50" : null, ["items", "uses"]);
+  const allContainers = useApi<Item[]>(
+    selected.size > 0 && (category || place) ? "/api/items" : null,
+    ["items"],
+  );
   const [moving, setMoving] = useState(false);
   const gate = useGate();
 
-  const shown = useMemo(() => {
-    const source: Item[] = invFilter === "hot" && hot.data ? hot.data : (items.data ?? []);
-    const byStatus = source.filter((i) => {
-      if (invFilter === "containers") return !!i.is_container;
-      if (invFilter === "out_of_place") return !!i.away_from_home;
-      if (invFilter === "low_stock") {
-        return i.inventory?.quantity != null && i.inventory?.min_quantity != null && i.inventory.quantity <= i.inventory.min_quantity;
-      }
-      if (invFilter === "on_loan") return !!i.loan;
-      return true;
-    }).filter((i) => matchItem(i, text));
-    return invFilter === "hot" ? byStatus : sortItems(byStatus, sort);
-  }, [items.data, hot.data, invFilter, text, sort]);
+  const shown = useMemo(
+    () =>
+      filterAndSortItems({
+        baseItems: items.data ?? [],
+        hotItems: hot.data,
+        invFilter,
+        text,
+        sort,
+      }),
+    [items.data, hot.data, invFilter, text, sort],
+  );
+  const listState: ApiState<Item[]> =
+    invFilter === "hot"
+      ? {
+          data: items.data !== undefined && hot.data !== undefined ? items.data : undefined,
+          error: items.error ?? hot.error,
+          loading: items.loading || hot.loading,
+          reload: () => { items.reload(); hot.reload(); },
+        }
+      : items;
+  useEffect(() => {
+    if (!listState.data) return;
+    setSelected((prev) => pruneSelected(prev, shown));
+  }, [listState.data, shown]);
+  const selectable = shown.filter((i) => !i.archived);
+  const packOptions = useMemo(
+    () => eligibleTargetContainers(allContainers.data ?? items.data ?? [], selected),
+    [allContainers.data, items.data, selected],
+  );
+  const validPackTarget = packOptions.some((c) => c.id === packTarget) ? packTarget : "";
   const filtered = !!(category || place || text.trim() || invFilter !== "all");
 
   const toggle = (id: string) => setSelected((prev) => {
@@ -146,7 +148,7 @@ export function ItemsPage({ params }: { params: URLSearchParams }) {
   });
 
   async function moveSelected() {
-    if (moving) return;
+    if (moving || packing) return;
     setMoving(true);
     try {
       const res = await api.post<{ count: number; commit: string | null }>("/api/sightings/bulk",
@@ -160,6 +162,34 @@ export function ItemsPage({ params }: { params: URLSearchParams }) {
       fail(e, moveSelected);
     } finally {
       setMoving(false);
+    }
+  }
+
+  async function packSelected() {
+    if (packing || !validPackTarget || selected.size === 0) return;
+    const cid = validPackTarget;
+    const ids = [...selected];
+    const box = packOptions.find((c) => c.id === cid);
+    const boxName = box?.name ?? "container";
+    setPacking(true);
+    try {
+      const res = await api.post<{ container: string; action: string; count: number; commit: string | null }>(
+        `/api/containers/${encodeURIComponent(cid)}/items`,
+        { action: "put", items: ids },
+      );
+      const msg = ids.length === 1
+        ? `Packed ${items.data?.find((i) => i.id === ids[0])?.name ?? "item"} inside ${boxName}`
+        : `Packed ${res.count} things inside ${boxName}`;
+      changed(msg, {
+        scopes: ["items", "places"],
+        undo: res.commit ? undoContainerPut(cid, boxName, ids, ["items", "places"]) : undefined,
+      });
+      setSelected(new Set());
+      setPackTarget("");
+    } catch (e) {
+      fail(e, packSelected);
+    } finally {
+      setPacking(false);
     }
   }
 
@@ -316,10 +346,18 @@ export function ItemsPage({ params }: { params: URLSearchParams }) {
           </div>
           <div className="list-meta">
             <span className="small muted" aria-live="polite">
-              {items.data ? <><b>{shown.length}</b> of {items.data.length} {items.data.length === 1 ? "thing" : "things"}</> : " "}
+              {listState.data ? (
+                <>
+                  <b>{shown.length}</b> of {listState.data.length}{" "}
+                  {listState.data.length === 1 ? "thing" : "things"}
+                  {invFilter === "hot" && hot.data && hot.data.length >= 50 && listState.data.length > 50 && (
+                    <> · top 50 frequent</>
+                  )}
+                </>
+              ) : "\u00a0"}
             </span>
             {phone && (
-              <select className="select small-select" value={sort} aria-label="Sort" onChange={(e) => setSort(e.target.value as Sort)}>
+              <select className="select small-select" value={sort} aria-label="Sort" onChange={(e) => setSort(e.target.value as ItemsSort)}>
                 {SORTS.map((s) => <option key={s} value={s}>{SORT_LABEL[s]}</option>)}
               </select>
             )}
@@ -331,11 +369,31 @@ export function ItemsPage({ params }: { params: URLSearchParams }) {
             <div className="bulkbar" role="region" aria-label="Move the selected things">
               <span><b>{selected.size}</b> selected. Move to</span>
               <div className="bulk-place"><PlacePicker id="bulk-target" value={target} onChange={setTarget} label="Move the selected things to" /></div>
-              <Button variant="primary" busy={moving} disabled={!target} onClick={moveSelected}>Move</Button>
-              <Button variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>
+              <Button variant="primary" busy={moving} disabled={!target || packing} onClick={moveSelected}>Move</Button>
+              {packOptions.length > 0 && (
+                <>
+                  <select
+                    className="select small-select"
+                    value={validPackTarget}
+                    aria-label="Pack the selected things into container"
+                    onChange={(e) => setPackTarget(e.target.value)}
+                  >
+                    <option value="">Pack into container…</option>
+                    {packOptions.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}{c.location ? ` (${c.location.phrase})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <Button busy={packing} disabled={!validPackTarget || moving} onClick={() => void packSelected()}>
+                    Pack
+                  </Button>
+                </>
+              )}
+              <Button variant="ghost" onClick={() => { setSelected(new Set()); setPackTarget(""); }}>Clear</Button>
             </div>
           )}
-          <Async q={items} skeleton={<Skeleton variant="list" count={8} label="Loading your things" />}>{() => (
+          <Async q={listState} skeleton={<Skeleton variant="list" count={8} label="Loading your things" />}>{() => (
             <>
               {shown.length > 0 && (phone ? (
                 <ul className="item-cards">
@@ -361,8 +419,9 @@ export function ItemsPage({ params }: { params: URLSearchParams }) {
                     <thead>
                       <tr>
                         <th className="cb"><label><input type="checkbox" aria-label="Select every thing shown"
-                          checked={shown.length > 0 && shown.filter((i) => !i.archived).every((i) => selected.has(i.id))}
-                          onChange={(e) => setSelected(e.target.checked ? new Set(shown.filter((i) => !i.archived).map((i) => i.id)) : new Set())} /></label></th>
+                          disabled={selectable.length === 0}
+                          checked={selectable.length > 0 && selectable.every((i) => selected.has(i.id))}
+                          onChange={(e) => setSelected(e.target.checked ? new Set(selectable.map((i) => i.id)) : new Set())} /></label></th>
                         <th aria-sort={ariaSort("name")}>{sortButton("name", "Item")}</th>
                         <th>Category</th><th>Where</th>
                         <th aria-sort={ariaSort("seen")}>{sortButton("seen", "Last seen")}</th>

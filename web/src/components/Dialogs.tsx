@@ -5,7 +5,7 @@ import { findPlace } from "../format";
 import { addedDone, archivedDone, checkDone, sightingDone } from "../lib/copy";
 import { isStale, normalise } from "../lib/quicklog";
 import type { Near } from "../lib/suggest";
-import { undoCommit, useGate } from "../lib/undo";
+import { undoCommit, undoContainerPut, useGate } from "../lib/undo";
 import type { Category, Item, QuickResult, Suggestion } from "../types";
 import { ItemPicker } from "./ItemPicker";
 import { PlacePicker } from "./PlacePicker";
@@ -57,6 +57,7 @@ export function LogSightingDialog({ open, onClose, itemId, itemName, mode, near,
         if (mine !== seq.current) return;
         setReading(r);
         if (r.intent === "seen" && r.place) setLocation(r.place.id);
+        else if (r.intent === "seen" && r.container) setLocation("");
         const only = r.intent === "seen" && r.item_ids.length === 1 ? r.items.find((i) => i.match?.id === r.item_ids[0])?.match : undefined;
         if (only) { setItem(only.id); setName(only.name); }
       }).catch(() => mine === seq.current && setReading(null));
@@ -76,7 +77,11 @@ export function LogSightingDialog({ open, onClose, itemId, itemName, mode, near,
         return;
       }
       const r = await api.post<QuickResult>("/api/quick", { text, apply: true });
-      changed(r.done ?? r.summary, { undo: undoCommit(r.commit) });
+      const undo =
+        r.container && r.commit && r.item_ids.length > 0
+          ? undoContainerPut(r.container.id, r.container.name, r.item_ids)
+          : undoCommit(r.commit);
+      changed(r.done ?? r.summary, { undo });
       onClose();
     } catch (err) {
       const parsed = err instanceof ApiError ? (err.body as { parsed?: QuickResult } | null)?.parsed : undefined;
@@ -131,8 +136,18 @@ export function LogSightingDialog({ open, onClose, itemId, itemName, mode, near,
             <p id="log-typed-reads" className={reading && !fresh ? "field-hint stale" : "field-hint"} aria-live="polite">
               {!reading ? "Type a thing and a place, or pick them below."
                 : reading.intent !== "seen" ? "This line logs where things are: say a thing and a place, e.g. “glasses on the sofa”."
-                : reading.ready ? <>Reads as: <b>{reading.summary}</b></>
-                : reading.problems.join(" ")}
+                : reading.ready ? (
+                    <>
+                      Reads as: <b>{reading.summary}</b>
+                      {reading.container && <> <Chip tone="pin">→ inside {reading.container.name}</Chip></>}
+                    </>
+                  )
+                : (
+                    <>
+                      {reading.container && <><Chip tone="pin">→ inside {reading.container.name}</Chip>{" "}</>}
+                      {reading.problems.join(" ")}
+                    </>
+                  )}
             </p>
           </div>
         )}
