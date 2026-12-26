@@ -4,7 +4,9 @@ import { labelCode, labelLink, labelPlaces, ownBase, pages, perSheet, sheetOf, S
 
 const thing = (i: number): LabelThing => ({ key: `item:${i}`, kind: "item", id: `i${i}`, name: `Box ${i}`, under: "" });
 
-describe("sheets of labels (SC-037-03)", () => {
+const SHEET = "SC-037-03", OPENS = "SC-037-04";
+
+describe(`sheets of labels (${SHEET})`, () => {
   it("keeps every label of every sheet on the A4 page, without overlap", () => {
     for (const s of SHEETS) {
       expect(s.left + (s.cols - 1) * s.px + s.w).toBeLessThanOrEqual(210);
@@ -26,7 +28,7 @@ describe("sheets of labels (SC-037-03)", () => {
   });
 });
 
-describe("what a label opens (SC-037-04)", () => {
+describe(`what a label opens (${OPENS})`, () => {
   it("is the page of the place or the container, by id", () => {
     expect(labelLink("https://mac.ts.net/", { kind: "place", id: "desk-1" })).toBe("https://mac.ts.net/#/places/desk-1");
     expect(labelLink("https://mac.ts.net", { kind: "item", id: "a b" })).toBe("https://mac.ts.net/#/item/a%20b");

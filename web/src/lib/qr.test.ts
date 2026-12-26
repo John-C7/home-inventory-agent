@@ -38,7 +38,9 @@ const STRUCTURE: Record<string, [number, number, number, number, number]> = {
   "5Q": [2, 15, 2, 16, 18], "5H": [2, 11, 2, 12, 22], "3L": [1, 55, 0, 0, 15],
 };
 
-describe("QR codes from the standard (SC-037-01)", () => {
+const STANDARD = "SC-037-01", READS = "SC-037-02";
+
+describe(`QR codes from the standard (${STANDARD})`, () => {
   it("has the published error bytes, format, version and alignment values", () => {
     expect(errorBytes([32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17], 10))
       .toEqual([196, 35, 39, 119, 235, 215, 231, 226, 93, 23]);
@@ -51,7 +53,7 @@ describe("QR codes from the standard (SC-037-01)", () => {
   });
 });
 
-describe("a code reads back as what went in (SC-037-02)", () => {
+describe(`a code reads back as what went in (${READS})`, () => {
   it("at every size, with every mask, and in any alphabet", () => {
     for (const len of [1, 14, 15, 26, 42, 62, 84, 106, 122, 152, 180, 181, 213]) {
       const text = "https://home.example/#/places/".padEnd(len, "abcdefghij0123456789").slice(0, len);
