@@ -7,7 +7,7 @@ test.describe("Draw on the plan, and templates", () => {
     const noErrors = watchErrors(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/#/map");
-    await expect(page.getByRole("button", { name: /^Kitchen/ })).toBeVisible();
+    await expect(page.locator(".plan-svg").getByRole("button", { name: /^Kitchen/ })).toBeVisible();
     await shot(page, info, "map-before");
 
     await page.getByRole("button", { name: "Add to plan" }).click();
@@ -24,7 +24,7 @@ test.describe("Draw on the plan, and templates", () => {
     await shot(page, info, "draw-room-name");
     await dialog.getByRole("button", { name: "Study" }).click();
     await dialog.getByRole("button", { name: "Add it" }).click();
-    await expect(page.getByRole("button", { name: /^Study/ })).toBeVisible();
+    await expect(page.locator(".plan-svg").getByRole("button", { name: /^Study/ })).toBeVisible();
     await noSideways(page);
 
     const plan = await (await page.request.get("/api/plan")).json();
@@ -33,7 +33,7 @@ test.describe("Draw on the plan, and templates", () => {
 
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(page.getByText("Undone: Study is off the plan")).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Study/ })).toHaveCount(0);
+    await expect(page.locator(".plan-svg").getByRole("button", { name: /^Study/ })).toHaveCount(0);
     noErrors();
   });
 
