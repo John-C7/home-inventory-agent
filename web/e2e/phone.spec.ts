@@ -1,14 +1,19 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { H, noSideways, onPhone, shot, watchErrors } from "./helpers";
 
 /** Spec 054 (SC-054-11) on the invented sample home. The phone comes in by another name, so lastseen treats it as another
  * device; the computer is `page.request`, at 127.0.0.1. */
 const PHONE = "http://phone.localhost:8124";
 
+/** The home is shared by every test: start with no phones. */
+async function forget(page: Page): Promise<void> {
+  for (const d of (await (await page.request.get("/api/devices")).json()).devices) await page.request.delete(`/api/devices/${d.id}`, { headers: H });
+}
+
 test("pair a phone, photograph a thing, open it with the computer away, and remove the phone", async ({ page, context }, info) => {
   const noErrors = watchErrors(page, /401|403|Failed to load resource|ERR_INTERNET_DISCONNECTED|ERR_FAILED/);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const d of (await (await page.request.get("/api/devices")).json()).devices) await page.request.delete(`/api/devices/${d.id}`, { headers: H });
+  await forget(page);
 
   await page.goto(`${PHONE}/#/items`);
   await expect(page.getByRole("heading", { level: 1, name: "Pair this phone" })).toBeVisible();
@@ -35,7 +40,7 @@ test("pair a phone, photograph a thing, open it with the computer away, and remo
   const picture = { name: "IMG_1.jpg", mimeType: "image/jpeg", buffer: jpg };
   const name = `Blue lunch box ${info.project.name}`;
   if (onPhone(info)) {
-    await page.getByRole("button", { name: "Log where something is" }).click();
+    await page.locator(".tabbar-log").click();
     await expect(page.getByLabel("Photograph something new")).toHaveAttribute("capture", "environment");
     await page.getByLabel("Photograph something new").setInputFiles(picture);
   } else {
@@ -69,8 +74,7 @@ test("pair a phone, photograph a thing, open it with the computer away, and remo
   await page.reload();
   await expect(page.getByText("Can't reach your computer. Check that it's on")).toBeVisible();
   await shot(page, info, "phone-offline");
-  await context.setOffline(false);
-  await page.getByRole("button", { name: "Check now" }).click();
+  await context.setOffline(false);                            // back: it notices by itself
   await expect(page.getByText("Can't reach your computer. Check that it's on")).toHaveCount(0);
 
   const { devices } = await (await page.request.get("/api/devices")).json();
@@ -84,6 +88,7 @@ test("pair a phone, photograph a thing, open it with the computer away, and remo
 test("the computer shows the steps, a code to scan, and who is paired", async ({ page, browser }, info) => {
   const noErrors = watchErrors(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await forget(page);
   await page.request.put("/api/labels/base", { headers: H, data: { base: "" } });
   await page.goto("/#/phone");
   await expect(page.getByRole("button", { name: "Show a code" })).toBeDisabled();
