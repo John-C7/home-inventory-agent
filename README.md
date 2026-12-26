@@ -66,8 +66,8 @@ Bills, memberships and renewals are documents, so they live in the sibling proje
 | ![Add many: "drill, spirit level, two extension leads and a tape measure" checked before anything is added](docs/screenshots/bulk-add.png) | ![Get started on a phone: rooms, furniture, places you go, things and routines](docs/screenshots/get-started.png) |
 
 | ![Dragging a t-shirt from the wardrobe to a shelf of the TV unit on the floor plan](docs/screenshots/map-move.png) | ![Lost and found: the plan coloured by where past searches ended, the sofa darkest](docs/screenshots/map-lost.png) |
-| ![Contents report: what you own by room, with what you paid, serial numbers and warranties](docs/screenshots/report.png) | ![QR labels: boxes and places ticked, and the sticker sheet they print on](docs/screenshots/labels.png) |
-| ![On a phone: the answer first, with the tab bar and the Log button](docs/screenshots/phone.png) | ![On a phone: the Desk's things in a bottom sheet over the plan](docs/screenshots/phone-map.png) |
+| ![Contents report: the total you paid, then every thing by room with where it's kept](docs/screenshots/report.png) | ![QR labels: boxes and places ticked, and the sticker sheet they print on](docs/screenshots/labels.png) |
+| ![On a phone: the answer first, with the tab bar and the Log button](docs/screenshots/phone.png) | ![On a phone: dragging a t-shirt onto a shelf of the TV unit, which opened as a list under the finger](docs/screenshots/phone-map.png) |
 |---|---|
 
 ## Run it
