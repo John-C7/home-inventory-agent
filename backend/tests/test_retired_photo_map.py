@@ -17,7 +17,7 @@ def _old_scan(world, room: str) -> str:
     doc = {"room": room, "shots": [{"id": "sh_1", "photo": "a" * 64, "width": 64, "height": 48, "f35": None,
                                     "added_at": "2026-09-01T10:00:00+00:00",
                                     "pose": {"x": 1.0, "y": 1.0, "heading_deg": 90, "height_m": 1.4}}]}
-    with world.repo.transaction(f"scan: add 1 photo of {world.locations[room]['name']}") as tx:
+    with world.saving(), world.repo.transaction(f"scan: add 1 photo of {world.locations[room]['name']}") as tx:
         tx.write_yaml(f"scans/{room}.yaml", doc)
     return tx.sha
 

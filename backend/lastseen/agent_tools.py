@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import secrets
+from contextlib import nullcontext
 from datetime import timedelta
 from typing import Any
 from urllib.parse import unquote
@@ -625,9 +626,6 @@ def _apply_action(world, args: dict[str, Any], via_prefix: str = "mcp") -> dict[
         raise DomainError(404, "invalid_token", "Preview token not found or already used. Preview again.")
     if entry["expires_at"] <= now():
         raise DomainError(410, "expired_token", "Preview token expired. Preview again.")
-    if world.repo.fast_head() != entry.get("base_head"):
-        raise DomainError(409, "stale_preview", "Inventory changed since preview; please preview again.")
-
     client_raw = str(args.get("client_name") or "assistant").lower()
     client_slug = re.sub(r"[^a-z0-9_-]+", "-", client_raw).strip("-")[:24] or "assistant"
     prefix = via_prefix if via_prefix in ("mcp", "agent") else "agent"
@@ -636,7 +634,10 @@ def _apply_action(world, args: dict[str, Any], via_prefix: str = "mcp") -> dict[
 
     plan = entry["plan"]
     act = plan["action"]
-    with world.repo.via(via_val):
+    # Checked and applied in one save (spec 055). A journal is one save per line, each checked again on its own.
+    with world.repo.via(via_val), nullcontext() if act == "import_journal" else world.saving():
+        if world.repo.fast_head() != entry.get("base_head"):
+            raise DomainError(409, "stale_preview", "Inventory changed since preview; please preview again.")
         if act == "quick":
             res = world.quick(plan["sentence"], apply=True)
             commit = res.get("commit")

@@ -604,6 +604,9 @@ class QuickMixin(BelongingsQuick):
                        "problems": problems, "ready": not problems}
 
     def quick(self, text: str, apply: bool = False, when: datetime | None = None, choices: dict | None = None) -> dict:
+        if apply and not self._in_gate():           # what it understood is still so when it saves (spec 055)
+            with self.saving():
+                return self.quick(text, True, when, choices)
         parsed = self.quick_parse(text, choices)
         if not apply:
             return parsed | {"applied": False}

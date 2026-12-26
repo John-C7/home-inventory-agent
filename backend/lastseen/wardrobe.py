@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta
 
 from .closet import garment_tag
 from .errors import DomainError
+from .savegate import saves
 from .usage import _day, names_line, streak, window
 from .util import iso, new_id, now, parse_dt, parse_when, slugify
 
@@ -67,6 +68,7 @@ class WardrobeMixin:
             out["seasons"] = seasons
         return out
 
+    @saves
     def create_outfit(self, data: dict, when: datetime | None = None) -> dict:
         base = {"id": "", "name": "", "items": [], "occasion": "", "seasons": [], "notes": "",
                 "created_at": iso(when or now()), "archived": False}
@@ -74,7 +76,7 @@ class WardrobeMixin:
             raise DomainError(422, "validation_error", "An outfit needs items.")
         doc = self._outfit_fields(data, base)
 
-        def change(docs):                       # under the world lock (B-02)
+        def change(docs):                       # inside the save gate (B-02)
             doc["id"] = self._unique(slugify(doc["name"], "outfit"), {d["id"] for d in docs})
             return docs + [doc], doc
 
@@ -82,6 +84,7 @@ class WardrobeMixin:
                                       f"outfit: add {doc['name']} ({len(doc['items'])} items)", when)
         return self.outfit_view(doc["id"]) | {"commit": commit}
 
+    @saves
     def update_outfit(self, oid: str, patch: dict) -> dict:
         def change(docs):
             doc = self._outfit_fields(patch, self._outfit(oid))
@@ -90,6 +93,7 @@ class WardrobeMixin:
         commit, _ = self._mutate_list("outfits", change, lambda d: f"outfit: edit {d['name']}")
         return self.outfit_view(oid) | {"commit": commit}
 
+    @saves
     def archive_outfit(self, oid: str) -> None:
         def change(docs):
             doc = self._outfit(oid) | {"archived": True}
@@ -97,6 +101,7 @@ class WardrobeMixin:
 
         self._mutate_list("outfits", change, lambda d: f"outfit: archive {d['name']}")
 
+    @saves
     def wear_outfit(self, oid: str, data: dict, when: datetime | None = None) -> dict:
         doc = self._outfit(oid)
         live = [i for i in doc["items"] if (self.store.item(i) or {}).get("archived") is False]
@@ -106,6 +111,7 @@ class WardrobeMixin:
                                  "outfit": oid, "note": data.get("note"),
                                  "message": f"wore: {doc['name']} ({len(live)} items)"}, when)
 
+    @saves
     def wear_items(self, data: dict, when: datetime | None = None) -> dict:
         return self.record_uses({"items": data.get("items"), "used_at": data.get("worn_at"),
                                  "source": "worn", "note": data.get("note")}, when, verb="wore")
@@ -123,6 +129,7 @@ class WardrobeMixin:
         return sorted(out, key=lambda o: (o["last_worn"] or "", o["name"]), reverse=True)
 
     # ══ laundry ═════════════════════════════════════════════════════════════
+    @saves
     def record_washes(self, data: dict, when: datetime | None = None) -> dict:
         ids = list(dict.fromkeys(data.get("items") or []))
         if not ids:
@@ -134,10 +141,9 @@ class WardrobeMixin:
             raise DomainError(422, "validation_error", "washed_at can't be in the future.")
         recs = [{"id": new_id("w", washed_at), "item": it["id"], "washed_at": iso(washed_at),
                  "recorded_at": iso(recorded)} for it in items]
-        with self._lock:
-            with self.repo.transaction(f"washed: {names_line([i['name'] for i in items])}", when) as tx:
-                tx.append_jsonl(f"laundry/{washed_at.astimezone():%Y/%m/%d}.jsonl", recs)
-            self.store.add_washes(recs, tx.sha)
+        with self.repo.transaction(f"washed: {names_line([i['name'] for i in items])}", when) as tx:
+            tx.append_jsonl(f"laundry/{washed_at.astimezone():%Y/%m/%d}.jsonl", recs)
+        self.store.add_washes(recs, tx.sha)
         return {"count": len(recs), "commit": tx.sha}
 
     # ══ read model ══════════════════════════════════════════════════════════

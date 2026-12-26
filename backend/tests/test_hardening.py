@@ -121,7 +121,8 @@ def test_a_sighting_never_undoes_an_archive(world):
     world.archive_item("wallet")
     rec = {"id": "s_20260101T000000_abcdef", "item": "wallet", "location": ids["ntop"], "seen_at": iso(now()),
            "recorded_at": iso(now()), "source": "manual", "confidence": 1.0, "note": "", "photo": None}
-    world._write_sightings([(rec, item)], "seen: Wallet @ Nightstand")
+    with world.saving():
+        world._write_sightings([(rec, item)], "seen: Wallet @ Nightstand")
     assert world.store.item("wallet")["archived"] is True
     assert "archived: true" in git(world, "show", "HEAD:items/wallet.yaml")
 
@@ -525,7 +526,8 @@ def test_a_thing_last_seen_in_a_place_that_is_gone_says_so(world):
         world.create_item({"name": n})
         world.record_sighting({"item": slugify(n), "location": ids["shelf"]})
     locs = [l for l in world.locations.values() if l["id"] != ids["shelf"]]      # data from before the fix
-    world._write_locations(locs, "place: delete Top shelf")
+    with world.saving():
+        world._write_locations(locs, "place: delete Top shelf")
     detail = world.item_detail("wallet")
     assert detail["status"] == "place_deleted"
     assert [l["location"] for l in detail["likely"]] == ["elsewhere"]
@@ -603,7 +605,8 @@ def test_the_answer_and_earlier_places_say_a_deleted_place(world):
     world.record_sighting({"item": "wallet", "location": ids["ntop"]})
     world.record_sighting({"item": "wallet", "location": ids["bag"]})
     locs = [l for l in world.locations.values() if l["id"] not in (ids["ntop"], ids["bag"])]
-    world._write_locations(locs, "place: delete Top and Bag")
+    with world.saving():
+        world._write_locations(locs, "place: delete Top and Bag")
     hit = world.search("wallet")["results"][0]
     assert hit["answer"].startswith("Location: a deleted place · Last seen:")
     assert hit["location"]["phrase"] == "a deleted place"

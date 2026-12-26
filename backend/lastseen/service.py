@@ -1,6 +1,7 @@
 """The domain service: every read and write of the world goes through here.
 
-Write path (spec 003): validate → write files + commit in one git transaction → update the SQLite
+Write path (spec 003, 055): every method that saves is marked `@saves`, so it runs inside the save gate
+(savegate.py): lock, catch up → validate → write files + commit in one git transaction → update the SQLite
 projection. If git fails, the projection is never touched.
 """
 from __future__ import annotations
@@ -33,6 +34,7 @@ from .placeview import PlaceViewMixin
 from .plan import PlanMixin, carry_box
 from .quick import QuickMixin
 from .report import ReportMixin
+from .savegate import SaveGateMixin, saves
 from .store import SCHEMA_VERSION, Store
 from .undo import UndoMixin, last_seen_block
 from .usage import UsageMixin
@@ -173,7 +175,7 @@ def _wardrobe(value) -> dict | None:
 
 class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, HistoryMixin, EventsMixin,
             PlaceViewMixin, UndoMixin, LostModeMixin, BelongingsMixin, BulkMixin, ContextMixin, InventoryMixin, ReportMixin,
-            DigitiseMixin):
+            DigitiseMixin, SaveGateMixin):
     def __init__(self, data_dir: Path):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -186,18 +188,24 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         self._loaded_head: str | None = None
         self.categories: dict[str, dict] = {}
         self.locations: dict[str, dict] = {}
-        self.repo.init()
-        self.repo.on_commit = self._index_commit
-        if self.repo.head() is None:
-            self._bootstrap()
-        self._recover_dirty_tree()
-        if self.store.get_meta("head") != self.repo.head() or self.store.get_meta("schema") != SCHEMA_VERSION:
-            self.rebuild()
+        self._open_repo()
         self._reload()
         if self.cache.load_from_file(self.cache_stats_path):
             self.warm_cache()
 
     # ══ bootstrap / rebuild ═════════════════════════════════════════════════
+    def _open_repo(self) -> None:
+        """Under both locks, so two programs starting at once set up one world, and neither resets the other's save."""
+        self.repo.init()
+        self.repo.on_commit = self._index_commit
+        with self._lock, self.repo.file_lock():
+            if self.repo.head() is None:
+                self._bootstrap()
+            self._set_aside_interrupted(starting=True)
+            if self.store.get_meta("head") != self.repo.head() or self.store.get_meta("schema") != SCHEMA_VERSION:
+                self.rebuild()
+        self.repo.in_gate = self._in_gate
+
     def _bootstrap(self) -> None:
         locations = [
             {"id": "home", "name": "Home", "kind": "home", "parent": None, "phrase": None,
@@ -227,30 +235,21 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             if not self.is_sample():
                 raise DomainError(409, "not_sample", "This isn't the sample home, so nothing was set aside. lastseen "
                                                      "never removes your own history.")
+            with self.saving():             # let another program's save finish. Not held for the move: on Windows an
+                pass                        # open file, the lock's too, keeps its folder where it is
             dest = self.data_dir / "set-aside" / f"sample-{now():%Y%m%dT%H%M%S}"
             dest.mkdir(parents=True, exist_ok=False)
             shutil.move(str(self.repo.root), str(dest / "world"))
             self.sample_marker.unlink()
             self.repo = WorldRepo(self.data_dir / "world")
-            self.repo.init()
-            self.repo.on_commit = self._index_commit
-            self._bootstrap()
-            self.rebuild()
+            self._open_repo()
             return {"set_aside": str(dest), "head": self.repo.head()}
 
-    def _recover_dirty_tree(self) -> None:
-        """A crash between writing files and committing leaves them in the working tree, and the next
-        commit of the same file would quietly take them along (B-06). Copy them out of the world repo
-        to data/recovered/<time>/ and reset the tree to HEAD (SC-040-09)."""
-        dest = self.data_dir / "recovered" / now().strftime("%Y%m%dT%H%M%S")
-        saved = self.repo.recover_dirty(dest)
-        if saved:
-            log.warning("lastseen: %d uncommitted file(s) in the world repo were moved to %s and the "
-                        "tree was reset to its last commit", len(saved), dest)
-
     def rebuild(self) -> dict:
-        """Recreate the whole projection from the world repo (SC-003-05)."""
-        with self._lock:
+        """Recreate the whole projection from the world repo (SC-003-05). It reads the files as they are, so it waits
+        for another program's save, and sets aside one that was cut off."""
+        with self._lock, self.repo.file_lock():
+            self._set_aside_interrupted()
             head = self.repo.head()
             cats = self.repo.read_yaml("categories.yaml", []) or []
             locs = self.repo.read_yaml("locations.yaml", []) or []
@@ -402,15 +401,6 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                     self.rebuild()
                 return True
 
-    def _index_commit(self, sha: str) -> None:
-        """Add a new commit to the commit index (spec 020). Never fails a write: the index is a
-        projection, and `rebuild()` recreates it from git. Does not advance cache head before SQLite commits."""
-        try:
-            for row in self.repo.describe(sha):
-                self.store.add_commit(row)
-        except Exception:  # noqa: BLE001
-            pass
-
     def _reload(self) -> None:
         self.categories = {c["id"]: c for c in self.store.get_list("categories")}
         self.locations = {l["id"]: l for l in self.store.get_list("locations")}
@@ -485,6 +475,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
     def _depth(self, cid: str | None) -> int:
         return len(self.category_ancestors(cid)) if cid else 0
 
+    @saves
     def create_category(self, data: dict, when: datetime | None = None) -> dict:
         name = _clean(data.get("name"))
         if not 1 <= len(name) <= 60:
@@ -509,6 +500,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         commit, cat = self._mutate_list("categories", change, f"category: add {name}", when)
         return {**cat, "commit": commit}
 
+    @saves
     def update_category(self, cid: str, patch: dict) -> dict:
         behaviour = {k: self._category_behaviour(k, patch[k]) for k in BEHAVIOUR_KEYS if k in patch}
 
@@ -540,6 +532,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         commit, updated = self._mutate_list("categories", change, lambda u: f"category: edit {u['name']}")
         return {**updated, "commit": commit}
 
+    @saves
     def delete_category(self, cid: str) -> None:
         def change(cats):
             cat = self._category(cid)
@@ -583,29 +576,19 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         return value
 
     def _mutate_list(self, table: str, fn, message, when=None):
-        """Read-modify-write of a whole-list file (`categories.yaml`, `locations.yaml`, …) under the
-        world lock, so two creates at the same moment both land (B-02, SC-040-03). `fn(docs)` gets the
-        current docs and returns `(new_docs, result)`; it runs under the lock, so ids chosen and checks
-        made inside it see the latest state. `message` is a string or `message(result)`. Returns
+        """Read-modify-write of a whole-list file (`categories.yaml`, `locations.yaml`, …) inside the save
+        gate, so two creates at the same moment both land (B-02, SC-040-03). `fn(docs)` gets the
+        current docs and returns `(new_docs, result)`; ids chosen and checks made inside it see the
+        latest state. `message` is a string or `message(result)`. Returns
         `(commit, result)`."""
-        with self._lock:
-            self.sync_if_stale()
-            docs = [dict(d) for d in self.store.get_list(table)]
-            new_docs, result = fn(docs)
-            text = message(result) if callable(message) else message
-            with self.repo.transaction(text, when) as tx:
-                tx.write_yaml(f"{table}.yaml", new_docs)
-            self.store.put_list(table, new_docs, tx.sha)
-            self._reload()
+        docs = [dict(d) for d in self.store.get_list(table)]
+        new_docs, result = fn(docs)
+        text = message(result) if callable(message) else message
+        with self.repo.transaction(text, when) as tx:
+            tx.write_yaml(f"{table}.yaml", new_docs)
+        self.store.put_list(table, new_docs, tx.sha)
+        self._reload()
         return tx.sha, result
-
-    def _write_categories(self, cats: list[dict], message: str, when=None) -> str | None:
-        with self._lock:
-            with self.repo.transaction(message, when) as tx:
-                tx.write_yaml("categories.yaml", cats)
-            self.store.put_list("categories", cats, tx.sha)
-            self._reload()
-            return tx.sha
 
     def _category(self, cid: str) -> dict:
         if cid not in self.categories:
@@ -690,6 +673,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
 
         return self.cache.get_state(self.store.head(), "location_tree", load)
 
+    @saves
     def create_location(self, data: dict, when: datetime | None = None) -> dict:
         name = _clean(data.get("name"))
         kind = data.get("kind")
@@ -749,6 +733,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             raise DomainError(422, "validation_error", "Each row needs its own key.")
         return rows
 
+    @saves
     def create_places(self, batch: list[dict], when: datetime | None = None) -> dict:
         """Many places in one commit (spec 047, Get started): rooms, furniture in them, spots on the furniture and places
         you go. Each row is {key, name, kind, parent, phrase?}; `parent` is an existing place's id or an earlier row's
@@ -789,13 +774,12 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                 return None, None
             return locs + new, len(new)
 
-        with self._lock:
-            docs = [dict(d) for d in self.store.get_list("locations")]
-            new_docs, count = change(docs)
-            commit = None
-            if new_docs is not None:
-                commit, _ = self._mutate_list("locations", lambda _docs: (new_docs, count),
-                                              f"place: set up {count} place{'s' if count != 1 else ''}", when)
+        docs = [dict(d) for d in self.store.get_list("locations")]
+        new_docs, count = change(docs)
+        commit = None
+        if new_docs is not None:
+            commit, _ = self._mutate_list("locations", lambda _docs: (new_docs, count),
+                                          f"place: set up {count} place{'s' if count != 1 else ''}", when)
         return out | {"commit": commit}
 
     @staticmethod
@@ -809,6 +793,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                               field="search_cost_s")
         return value
 
+    @saves
     def update_location(self, lid: str, patch: dict) -> dict:
         if "search_cost_s" in patch:
             cost = self._search_cost_value(patch["search_cost_s"])
@@ -934,6 +919,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                 "loans": len(open_loans), "loans_out": sum(1 for l in open_loans if l["direction"] == "out"),
                 "owns": len(owned), "owner_of": owned[:5]}
 
+    @saves
     def delete_location(self, lid: str) -> None:
         def change(locs):
             loc = self._location(lid)
@@ -981,21 +967,11 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         self._mutate_list("locations", change, lambda loc: f"place: delete {loc['name']}")
 
     def _write_locations(self, locs: list[dict], message: str, when=None) -> str | None:
-        with self._lock:
-            with self.repo.transaction(message, when) as tx:
-                tx.write_yaml("locations.yaml", locs)
-            self.store.put_list("locations", locs, tx.sha)
-            self._reload()
-            return tx.sha
-
-    def _write_list(self, table: str, docs: list[dict], message: str, when=None) -> str | None:
-        """outfits.yaml, lists.yaml: small lists stored whole, like categories."""
-        with self._lock:
-            with self.repo.transaction(message, when) as tx:
-                tx.write_yaml(f"{table}.yaml", docs)
-            self.store.put_list(table, docs, tx.sha)
-            self._reload()
-            return tx.sha
+        with self.repo.transaction(message, when) as tx:
+            tx.write_yaml("locations.yaml", locs)
+        self.store.put_list("locations", locs, tx.sha)
+        self._reload()
+        return tx.sha
 
     def _location(self, lid: str) -> dict:
         if lid not in self.locations:
@@ -1003,6 +979,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         return self.locations[lid]
 
     # ══ items (spec 001) ════════════════════════════════════════════════════
+    @saves
     def create_item(self, data: dict, when: datetime | None = None) -> dict:
         name = _clean(data.get("name"))
         if not 1 <= len(name) <= 80:
@@ -1029,39 +1006,33 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         # "Where is it now?" (spec 029): checked like any sighting before anything is written.
         first = (self._sighting_fields({"location": loc_arg, "seen_at": data.get("seen_at")}, when)
                  if loc_arg else None)
-        with self._lock:
-            iid = self._unique(slugify(name, "item"), self.store.item_ids())
-            doc = {
-                "id": iid, "name": name, "brand": _clean(data.get("brand")),
-                "model": _clean(data.get("model")), "category": category, "category_source": source,
-                "home": home, "owner": None, "tags": _norm_list(data.get("tags")), "aliases": _norm_list(data.get("aliases")),
-                "color": _clean(data.get("color")), "importance": importance, "pinned": None,
-                "notes": _clean(data.get("notes")), "purchase": _purchase(data.get("purchase")),
-                "wardrobe": _wardrobe(data.get("wardrobe")), "is_container": is_container,
-                "container": container_id, "inventory": inventory_doc,
-                "photo": data.get("photo") or None,
-                "created_at": iso(when or now()), "archived": False, "last_seen": None,
-            }
-            self._check_photo(doc["photo"])
-            self._check_photo((doc["purchase"] or {}).get("receipt_ref"))
-            self._check_photo((doc["wardrobe"] or {}).get("picture"))
-            if first:
-                # The item and its first sighting are one commit, the ADR-0007 way: the item file is
-                # written once, with its last_seen, next to the sightings line.
-                rec = {**first, "item": iid}
-                commit = self._write_sightings([(rec, doc)], f"item: add {name} @ {self.short_path(rec['location'])}",
-                                               when, new_items={iid: doc})
-            else:
-                commit = self._write_items([doc], f"item: add {name}", when)
-            return self.item_detail(iid) | {"commit": commit}
+        iid = self._unique(slugify(name, "item"), self.store.item_ids())
+        doc = {
+            "id": iid, "name": name, "brand": _clean(data.get("brand")),
+            "model": _clean(data.get("model")), "category": category, "category_source": source,
+            "home": home, "owner": None, "tags": _norm_list(data.get("tags")), "aliases": _norm_list(data.get("aliases")),
+            "color": _clean(data.get("color")), "importance": importance, "pinned": None,
+            "notes": _clean(data.get("notes")), "purchase": _purchase(data.get("purchase")),
+            "wardrobe": _wardrobe(data.get("wardrobe")), "is_container": is_container,
+            "container": container_id, "inventory": inventory_doc,
+            "photo": data.get("photo") or None,
+            "created_at": iso(when or now()), "archived": False, "last_seen": None,
+        }
+        self._check_photo(doc["photo"])
+        self._check_photo((doc["purchase"] or {}).get("receipt_ref"))
+        self._check_photo((doc["wardrobe"] or {}).get("picture"))
+        if first:
+            # The item and its first sighting are one commit, the ADR-0007 way: the item file is
+            # written once, with its last_seen, next to the sightings line.
+            rec = {**first, "item": iid}
+            commit = self._write_sightings([(rec, doc)], f"item: add {name} @ {self.short_path(rec['location'])}",
+                                           when, new_items={iid: doc})
+        else:
+            commit = self._write_items([doc], f"item: add {name}", when)
+        return self.item_detail(iid) | {"commit": commit}
 
+    @saves
     def update_item(self, iid: str, patch: dict) -> dict:
-        """Reads and writes under the world lock, so an edit and a sighting at the same moment can't
-        overwrite each other (B-01, SC-040-02)."""
-        with self._lock:
-            return self._update_item(iid, patch)
-
-    def _update_item(self, iid: str, patch: dict) -> dict:
         doc = self._item(iid, allow_archived=True)
         changed = []
         for key in ("name", "brand", "model", "color", "notes"):
@@ -1153,13 +1124,13 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             commit = self._write_items([doc], f"item: edit {doc['name']} ({', '.join(changed)})")
         return self.item_detail(iid) | {"commit": commit}
 
+    @saves
     def archive_item(self, iid: str) -> dict:
-        with self._lock:
-            doc = self._item(iid)
-            self._ensure_container_empty(iid, "archive")
-            doc["archived"] = True
-            commit = self._write_items([doc], f"item: archive {doc['name']}")
-            return self.item_detail(iid) | {"commit": commit}
+        doc = self._item(iid)
+        self._ensure_container_empty(iid, "archive")
+        doc["archived"] = True
+        commit = self._write_items([doc], f"item: archive {doc['name']}")
+        return self.item_detail(iid) | {"commit": commit}
 
     def _item(self, iid: str, allow_archived: bool = False) -> dict:
         doc = self.store.item(iid)
@@ -1169,13 +1140,11 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         return item_doc(doc)
 
     def _write_items(self, docs: list[dict], message: str, when=None) -> str | None:
-        with self._lock:
-            self.sync_if_stale()
-            with self.repo.transaction(message, when) as tx:
-                for d in docs:
-                    tx.write_yaml(f"items/{d['id']}.yaml", item_yaml(d))
-            self._project_items(docs, tx.sha)
-            return tx.sha
+        with self.repo.transaction(message, when) as tx:
+            for d in docs:
+                tx.write_yaml(f"items/{d['id']}.yaml", item_yaml(d))
+        self._project_items(docs, tx.sha)
+        return tx.sha
 
     def _project_items(self, docs: list[dict], sha: str | None) -> list[tuple]:
         if sha:
@@ -1198,6 +1167,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             raise DomainError(422, "unknown_photo", "Upload the photo first (POST /api/photos).")
 
     # ══ sightings and checks (spec 003) ═════════════════════════════════════
+    @saves
     def record_sighting(self, data: dict, when: datetime | None = None) -> dict:
         rec, item = self._sighting_record(data, when)
         verb = {"placed": "placed", "photo": "seen (photo)", "detector": "detected"}.get(
@@ -1222,6 +1192,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         blob = blobs.get(item["id"]) or ((self.store.item(item["id"]) or {}).get("_version") or {}).get("blob")
         return {"sighting": rec | {"commit": sha}, "commit": sha, "blob": blob, "moved_contents": len(children)}
 
+    @saves
     def record_bulk(self, data: dict, when: datetime | None = None) -> dict:
         ids = list(dict.fromkeys(data.get("items") or []))
         if not ids:
@@ -1287,58 +1258,57 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         `new_items`: documents of items this commit creates (not in the projection yet, spec 029), each written whether
         or not it has a sighting (spec 035). `patches`:
         {item id: fields} set on those item files in the same commit (spec 034: a borrowed thing's owner)."""
-        with self._lock:
-            self.sync_if_stale()
-            changed: dict[str, dict] = {}
-            with self.repo.transaction(message, when) as tx:
-                tx.event = event
-                by_day: dict[str, list[dict]] = {}
-                for rec, _ in pairs:
-                    day = parse_dt(rec["seen_at"]).astimezone()
-                    by_day.setdefault(f"sightings/{day:%Y/%m/%d}.jsonl", []).append(rec)
-                for rel, recs in by_day.items():
-                    tx.append_jsonl(rel, recs)
-                for rec, item in pairs:
-                    # Re-read inside the lock: `item` was read before it, and another write (a note
-                    # edit, an archive) may have landed since (B-01, SC-040-02).
-                    doc = (changed.get(item["id"]) or (new_items or {}).get(item["id"])
-                           or self._item(item["id"], allow_archived=True))
-                    last = doc.get("last_seen")
-                    if len(pairs) > 1 or event or force_body:
-                        was = ("never seen" if not last else self.short_path(last["location"])
-                               if last["location"] in self.locations else "a deleted place")
-                        tx.body.append(f"- {doc['name']}: {was} → {self.short_path(rec['location'])}")
-                    # ">=": of two sightings in the same second, the one recorded later wins
-                    if last is None or parse_dt(rec["seen_at"]) >= parse_dt(last["at"]):
-                        doc = {**doc, "last_seen": last_seen_block(rec)}
-                        changed[item["id"]] = doc
-                for iid, doc in (new_items or {}).items():
-                    # A new item without a sighting (spec 035: a bulk add's unplaced rows) is written all the same.
-                    changed.setdefault(iid, doc)
-                for iid, fields in (patches or {}).items():
-                    doc = changed.get(iid) or (new_items or {}).get(iid) or self._item(iid, allow_archived=True)
-                    # Only a real change rewrites the file: an unchanged file isn't in the commit, so its version
-                    # must stay the commit that last changed it, as rebuild() finds it (SC-034-10).
-                    if iid in changed or any(doc.get(k) != v for k, v in fields.items()):
-                        changed[iid] = {**doc, **fields}
-                for doc in changed.values():
-                    tx.write_yaml(f"items/{doc['id']}.yaml", item_yaml(doc))
-                if extra:
-                    extra(tx)
-            sha = tx.sha
-            rows = []
-            if changed:
-                docs = list(changed.values())
-                resolved = self.repo.rev_parse_many([f"{sha}:items/{d['id']}.yaml" for d in docs])
-                rows = [(item_doc(d), sha, b) for d, b in zip(docs, resolved)]
-                if blobs is not None:
-                    blobs.update({d["id"]: b for d, b in zip(docs, resolved)})
-            self.store.add_sightings([r for r, _ in pairs], sha, rows, sha)
-            self._search_index = None
-            self._loaded_head = self.store.head()
-            self.cache.invalidate(self._loaded_head)
-            return sha
+        changed: dict[str, dict] = {}
+        with self.repo.transaction(message, when) as tx:
+            tx.event = event
+            by_day: dict[str, list[dict]] = {}
+            for rec, _ in pairs:
+                day = parse_dt(rec["seen_at"]).astimezone()
+                by_day.setdefault(f"sightings/{day:%Y/%m/%d}.jsonl", []).append(rec)
+            for rel, recs in by_day.items():
+                tx.append_jsonl(rel, recs)
+            for rec, item in pairs:
+                # Re-read inside the lock: `item` was read before it, and another write (a note
+                # edit, an archive) may have landed since (B-01, SC-040-02).
+                doc = (changed.get(item["id"]) or (new_items or {}).get(item["id"])
+                       or self._item(item["id"], allow_archived=True))
+                last = doc.get("last_seen")
+                if len(pairs) > 1 or event or force_body:
+                    was = ("never seen" if not last else self.short_path(last["location"])
+                           if last["location"] in self.locations else "a deleted place")
+                    tx.body.append(f"- {doc['name']}: {was} → {self.short_path(rec['location'])}")
+                # ">=": of two sightings in the same second, the one recorded later wins
+                if last is None or parse_dt(rec["seen_at"]) >= parse_dt(last["at"]):
+                    doc = {**doc, "last_seen": last_seen_block(rec)}
+                    changed[item["id"]] = doc
+            for iid, doc in (new_items or {}).items():
+                # A new item without a sighting (spec 035: a bulk add's unplaced rows) is written all the same.
+                changed.setdefault(iid, doc)
+            for iid, fields in (patches or {}).items():
+                doc = changed.get(iid) or (new_items or {}).get(iid) or self._item(iid, allow_archived=True)
+                # Only a real change rewrites the file: an unchanged file isn't in the commit, so its version
+                # must stay the commit that last changed it, as rebuild() finds it (SC-034-10).
+                if iid in changed or any(doc.get(k) != v for k, v in fields.items()):
+                    changed[iid] = {**doc, **fields}
+            for doc in changed.values():
+                tx.write_yaml(f"items/{doc['id']}.yaml", item_yaml(doc))
+            if extra:
+                extra(tx)
+        sha = tx.sha
+        rows = []
+        if changed:
+            docs = list(changed.values())
+            resolved = self.repo.rev_parse_many([f"{sha}:items/{d['id']}.yaml" for d in docs])
+            rows = [(item_doc(d), sha, b) for d, b in zip(docs, resolved)]
+            if blobs is not None:
+                blobs.update({d["id"]: b for d, b in zip(docs, resolved)})
+        self.store.add_sightings([r for r, _ in pairs], sha, rows, sha)
+        self._search_index = None
+        self._loaded_head = self.store.head()
+        self.cache.invalidate(self._loaded_head)
+        return sha
 
+    @saves
     def record_check(self, data: dict, when: datetime | None = None) -> dict:
         item = self._item(data.get("item") or "")
         lid = data.get("location") or ""
@@ -1355,15 +1325,13 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             # A "not here" during a lost-mode search (spec 033) says which search it belongs to.
             check_session(data["session"], recorded)
             rec["session"] = data["session"]
-        with self._lock:
-            self.sync_if_stale()
-            with self.repo.transaction(f"checked: {item['name']} not at {self.locations[lid]['name']}",
-                                       when) as tx:
-                tx.append_jsonl(f"checks/{checked_at.astimezone():%Y/%m/%d}.jsonl", [rec])
-            self.store.add_check(rec, tx.sha, tx.sha)
-            self._loaded_head = self.store.head()
-            self.cache.invalidate(self._loaded_head)
-            return {"check": rec | {"commit": tx.sha}, "commit": tx.sha}
+        with self.repo.transaction(f"checked: {item['name']} not at {self.locations[lid]['name']}",
+                                   when) as tx:
+            tx.append_jsonl(f"checks/{checked_at.astimezone():%Y/%m/%d}.jsonl", [rec])
+        self.store.add_check(rec, tx.sha, tx.sha)
+        self._loaded_head = self.store.head()
+        self.cache.invalidate(self._loaded_head)
+        return {"check": rec | {"commit": tx.sha}, "commit": tx.sha}
 
     def recent_locations(self, limit: int = 6) -> list[dict]:
         """Places you logged something at lately, newest first (spec 029): one row per place, from live
@@ -1877,7 +1845,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
     def archive_history(self, out_path: Path | None = None, squash: bool = False) -> dict:
         """Create a lossless git bundle of full history, and optionally squash `data/world` to a single
         snapshot commit while keeping every working-tree file verbatim and rebuilding SQLite."""
-        with self._lock:
+        with self.saving():
             head = self.repo.head()
             if not head:
                 raise DomainError(409, "empty_world", "World repo has no commits yet.")
@@ -1895,7 +1863,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
     def prune_orphan_blobs(self, dry_run: bool = True) -> dict:
         """Find (and optionally delete) photo blobs in `data/blobs/` no longer referenced by `data/world`."""
         from .backup import referenced_blobs
-        with self._lock:
+        with self._lock if dry_run else self.saving():      # no photo goes that a save is about to use
             referenced = referenced_blobs(self.repo.root)
             orphans: list[dict] = []
             reclaimed = 0

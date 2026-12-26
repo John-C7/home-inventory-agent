@@ -7,30 +7,33 @@ sequenceDiagram
   autonumber
   actor You
   participant API as Guard + API
-  participant W as World
+  participant W as World, in the save gate
   participant G as World repo (git)
   participant S as SQLite
 
   You->>API: POST /api/sightings
   API->>W: record_sighting
-  W->>S: read the item and the place, check the request
-  Note over W: take this process's lock
-  W->>S: catch up if git has moved on (most saves, not all)
-  Note over W,G: take the lock shared by all processes
-  W->>G: append the log line, rewrite the item's file
-  W->>G: git add, git commit
-  G-->>W: commit id
-  W->>S: add the commit to the index
-  Note over W,G: release the shared lock
-  W->>S: save the record, the item and the new commit id
+  rect rgb(220, 252, 231)
+    Note over W,S: take this program's lock, then the one all programs share
+    W->>G: was another save cut off? set it aside
+    W->>S: catch up if git has moved on
+    W->>S: read the item and the place, check the request
+    W->>G: append the log line, rewrite the item's file
+    W->>G: git add, git commit
+    G-->>W: commit id
+    W->>S: the record, the item, the commit index and the commit id, in one step
+    Note over W,S: let go of both
+  end
   W-->>API: done
   API-->>You: 201, with the commit id for Undo
 ```
 
+- **Every save goes this way**, whichever program asks: dashboard, phone, assistant or command line. The second one waits, then sees the first one's change.
 - If the commit fails, the files are put back and SQLite is never touched.
-- If the program dies before the commit, the half-written files are set aside at the next start. If it dies after it, SQLite catches up from git.
+- If the program dies before the commit, the half-written files are set aside before the next save by any program, or at the next start. If it dies after it, SQLite catches up from git.
+- If another program holds the shared lock for 30 seconds, the save gives up and says so. Nothing is changed.
 - One save runs git 5 times and took 0.12 to 0.16 s in a test. That's fine for a home.
-- **The gap:** the checks and the reads (steps 3 and 4) happen before the lock that all processes share. That's [weak point 1](../design-note.md#weak-points-in-todays-code).
+- **Still slow at times:** packing runs inside every 250th save. That's [weak point 3](../design-note.md#weak-points-in-todays-code).
 
 ## Reading: "where are my keys?"
 

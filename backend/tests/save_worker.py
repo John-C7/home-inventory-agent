@@ -46,7 +46,7 @@ def pause_after(method: str, nth: int, folder: Path) -> None:
     setattr(World, method, staticmethod(paused) if static else paused)
 
 
-def die_at(where: str) -> None:
+def die_at(world: World, where: str) -> None:
     git = WorldRepo.git
 
     def stop_in_git(self, *args, **kwargs):
@@ -61,7 +61,7 @@ def die_at(where: str) -> None:
 
     WorldRepo.git = stop_in_git
     if where == "commit":
-        World._index_commit = lambda self, *a, **k: os._exit(KILLED)
+        world.repo.on_commit = lambda *_: os._exit(KILLED)
     if where == "copy":
         Store.add_loans = lambda self, *a, **k: os._exit(KILLED)
 
@@ -73,7 +73,7 @@ def main() -> None:
         method, nth, folder = plan["pause"]
         pause_after(method, nth, Path(folder))
     if plan.get("die"):
-        die_at(plan["die"])
+        die_at(world, plan["die"])
     print("READY", flush=True)
     if plan.get("start"):
         wait_for(Path(plan["start"]), 30)

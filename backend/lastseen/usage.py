@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 
 from .errors import DomainError
+from .savegate import saves
 from .util import iso, local_day, new_id, now, parse_dt, parse_when
 
 USE_SOURCES = {"click", "typed", "worn", "outfit"}
@@ -62,6 +63,7 @@ def names_line(names: list[str], limit: int = 3) -> str:
 
 class UsageMixin:
     # ══ writing ═════════════════════════════════════════════════════════════
+    @saves
     def record_uses(self, data: dict, when: datetime | None = None, verb: str = "used") -> dict:
         ids = list(dict.fromkeys(data.get("items") or []))
         if not ids:
@@ -81,25 +83,24 @@ class UsageMixin:
                  "recorded_at": iso(recorded), "source": source, "outfit": outfit,
                  "note": " ".join(str(data.get("note") or "").split())} for it in items]
         message = data.get("message") or f"{verb}: {names_line([it['name'] for it in items])}"
-        with self._lock:
-            with self.repo.transaction(message, when) as tx:
-                tx.append_jsonl(f"uses/{used_at.astimezone():%Y/%m/%d}.jsonl", recs)
-            self.store.add_uses(recs, tx.sha)
+        with self.repo.transaction(message, when) as tx:
+            tx.append_jsonl(f"uses/{used_at.astimezone():%Y/%m/%d}.jsonl", recs)
+        self.store.add_uses(recs, tx.sha)
         return {"count": len(recs), "uses": [r | {"commit": tx.sha} for r in recs], "commit": tx.sha}
 
+    @saves
     def retract_use(self, use_id: str, when: datetime | None = None) -> dict:
-        with self._lock:                        # checked under the lock: two undos can't both land (B-01)
-            rec = self.store.use(use_id)
-            if not rec:
-                raise DomainError(404, "not_found", f"No use called '{use_id}'.")
-            if rec["retracted"]:
-                raise DomainError(409, "already_undone", "That use was already undone.")
-            recorded = when or now()
-            rx = {"id": new_id("x", recorded), "retracts": use_id, "recorded_at": iso(recorded)}
-            item = self.store.item(rec["item"]) or {"name": rec["item"]}
-            with self.repo.transaction(f"undo use: {item['name']}", when) as tx:
-                tx.append_jsonl(f"uses/{parse_dt(rec['used_at']).astimezone():%Y/%m/%d}.jsonl", [rx])
-            self.store.add_retractions([("uses", rx)], tx.sha, [], tx.sha)
+        rec = self.store.use(use_id)
+        if not rec:
+            raise DomainError(404, "not_found", f"No use called '{use_id}'.")
+        if rec["retracted"]:
+            raise DomainError(409, "already_undone", "That use was already undone.")
+        recorded = when or now()
+        rx = {"id": new_id("x", recorded), "retracts": use_id, "recorded_at": iso(recorded)}
+        item = self.store.item(rec["item"]) or {"name": rec["item"]}
+        with self.repo.transaction(f"undo use: {item['name']}", when) as tx:
+            tx.append_jsonl(f"uses/{parse_dt(rec['used_at']).astimezone():%Y/%m/%d}.jsonl", [rx])
+        self.store.add_retractions([("uses", rx)], tx.sha, [], tx.sha)
         return {"retracted": use_id, "commit": tx.sha}
 
     # ══ reading ═════════════════════════════════════════════════════════════

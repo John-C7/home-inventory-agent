@@ -2,7 +2,7 @@
 
 How lastseen's backend works today, and how it should work before a phone app is built on it.
 
-**Built** means it's in the code on `main`. **Improved** means proposed: nothing in that folder exists yet.
+**Built** means it's in the code on `main`. **Improved** means proposed, except [saving](improved/2-saving.md), which is now built.
 
 | | Built today | Improved (proposed) |
 |---|---|---|

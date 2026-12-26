@@ -21,6 +21,7 @@ from rapidfuzz import fuzz, process
 from . import search
 from .errors import DomainError
 from .quick import ITEM_SPLIT, PLACE_SPLIT
+from .savegate import saves
 from .util import fold, iso, now, parse_when, slugify
 
 MAX_ROWS = 200                 # the same limit as moving things in one go (B-13, SC-040-20)
@@ -493,6 +494,7 @@ class BulkMixin:
             warnings.append(f"“{name}” is in the list more than once: each one is a separate thing unless you leave it out.")
 
     # ── apply ───────────────────────────────────────────────────────────────
+    @saves
     def bulk_apply(self, data: dict, when: datetime | None = None) -> dict:
         from .service import _count, item_doc
         rows = list(data.get("rows") or [])
@@ -502,96 +504,95 @@ class BulkMixin:
             raise DomainError(422, "validation_error",
                               f"Add at most {MAX_ROWS} things at once (this list has {len(rows)}).")
         recorded = when or now()
-        with self._lock:
-            checked = []
-            problems = []
-            for n, row in enumerate(rows):
-                if not isinstance(row, dict):
-                    problems.append({"line": n + 1, "index": n, "problem": "this row isn't a thing to add."})
-                    checked.append((n + 1, {"action": "skip"}))
-                    continue
-                line = row.get("line") if isinstance(row.get("line"), int) else n + 1
-                plan, problem = self._check_row(row, recorded)
-                if problem:
-                    problems.append({"line": line, "index": n, "problem": problem})
-                checked.append((line, plan))
-            if problems:
-                more = len(problems) - 1
-                raise DomainError(422, "validation_error",
-                                  f"Row {problems[0]['line']}: {problems[0]['problem']}"
-                                  + (f" (and {more} more {'row' if more == 1 else 'rows'})" if more else ""),
-                                  rows=problems)
-            if all(p["action"] == "skip" for _, p in checked):
-                raise DomainError(422, "validation_error", "Nothing to add: every row is left out.")
+        checked = []
+        problems = []
+        for n, row in enumerate(rows):
+            if not isinstance(row, dict):
+                problems.append({"line": n + 1, "index": n, "problem": "this row isn't a thing to add."})
+                checked.append((n + 1, {"action": "skip"}))
+                continue
+            line = row.get("line") if isinstance(row.get("line"), int) else n + 1
+            plan, problem = self._check_row(row, recorded)
+            if problem:
+                problems.append({"line": line, "index": n, "problem": problem})
+            checked.append((line, plan))
+        if problems:
+            more = len(problems) - 1
+            raise DomainError(422, "validation_error",
+                              f"Row {problems[0]['line']}: {problems[0]['problem']}"
+                              + (f" (and {more} more {'row' if more == 1 else 'rows'})" if more else ""),
+                              rows=problems)
+        if all(p["action"] == "skip" for _, p in checked):
+            raise DomainError(422, "validation_error", "Nothing to add: every row is left out.")
 
-            taken = set(self.store.item_ids())
-            pairs: list[tuple[dict, dict]] = []
-            new_items: dict[str, dict] = {}
-            patches: dict[str, dict] = {}
-            merged: list[str] = []
-            unplaced: list[str] = []
-            body: list[str] = []
-            for _, p in checked:
-                if p["action"] == "skip":
-                    continue
-                f = p["fields"]
-                if p["action"] == "merge":
-                    target = self._item(p["duplicate_of"])
-                    cur = patches.get(target["id"], {"aliases": target["aliases"], "tags": target["tags"]})
-                    alias = [f["name"].lower()] if fold(f["name"]) != fold(target["name"]) else []
-                    patches[target["id"]] = {
-                        "aliases": _merge_list(cur["aliases"], [a for a in alias + f["aliases"]
-                                                                if fold(a) != fold(target["name"])]),
-                        "tags": _merge_list(cur["tags"], f["tags"])}
-                    if p["sighting"]:
-                        pairs.append(({**p["sighting"], "item": target["id"]}, target))
-                    merged.append(target["id"])
-                    continue
-                iid = self._unique(slugify(f["name"], "item"), taken)
-                taken.add(iid)
-                doc = item_doc({
-                    "id": iid, "name": f["name"], "brand": f["brand"], "model": f["model"],
-                    "category": p["category"], "category_source": p["category_source"], "home": p["home"],
-                    "owner": None, "tags": f["tags"], "aliases": f["aliases"], "color": f["color"],
-                    "importance": "normal", "pinned": None, "notes": f["notes"], "purchase": self._purchase_of(f),
-                    "wardrobe": None, "photo": None, "created_at": iso(recorded), "archived": False, "last_seen": None})
-                new_items[iid] = doc
+        taken = set(self.store.item_ids())
+        pairs: list[tuple[dict, dict]] = []
+        new_items: dict[str, dict] = {}
+        patches: dict[str, dict] = {}
+        merged: list[str] = []
+        unplaced: list[str] = []
+        body: list[str] = []
+        for _, p in checked:
+            if p["action"] == "skip":
+                continue
+            f = p["fields"]
+            if p["action"] == "merge":
+                target = self._item(p["duplicate_of"])
+                cur = patches.get(target["id"], {"aliases": target["aliases"], "tags": target["tags"]})
+                alias = [f["name"].lower()] if fold(f["name"]) != fold(target["name"]) else []
+                patches[target["id"]] = {
+                    "aliases": _merge_list(cur["aliases"], [a for a in alias + f["aliases"]
+                                                            if fold(a) != fold(target["name"])]),
+                    "tags": _merge_list(cur["tags"], f["tags"])}
                 if p["sighting"]:
-                    pairs.append(({**p["sighting"], "item": iid}, doc))
-                else:
-                    unplaced.append(iid)
-                    body.append(f"- {f['name']}: added, not placed yet")
-            for tid in list(patches):
-                target = self._item(tid)
-                added = [x for x in patches[tid]["aliases"] if x not in target["aliases"]] + \
-                    [x for x in patches[tid]["tags"] if x not in target["tags"]]
-                if not added:
-                    del patches[tid]
-                    continue
-                body.append(f"- {target['name']}: the same thing, with {', '.join(added)} added to its other names "
-                            "and tags")
-            if not new_items and not patches and not pairs:
-                raise DomainError(422, "validation_error",
-                                  "Nothing to add: every row is left out or already there.")
-
-            spots = list(dict.fromkeys(rec["location"] for rec, _ in pairs))
-            n_new = len(new_items)
-            if n_new == 1 and not merged:
-                doc = next(iter(new_items.values()))
-                message = f"item: add {doc['name']}" + (f" @ {self.short_path(spots[0])}" if spots else "")
-            elif n_new:
-                message = f"item: add {_count(n_new, 'item', 'items')}" + (
-                    f" @ {self.short_path(spots[0])}" if len(spots) == 1 else " (several places)" if spots else "")
+                    pairs.append(({**p["sighting"], "item": target["id"]}, target))
+                merged.append(target["id"])
+                continue
+            iid = self._unique(slugify(f["name"], "item"), taken)
+            taken.add(iid)
+            doc = item_doc({
+                "id": iid, "name": f["name"], "brand": f["brand"], "model": f["model"],
+                "category": p["category"], "category_source": p["category_source"], "home": p["home"],
+                "owner": None, "tags": f["tags"], "aliases": f["aliases"], "color": f["color"],
+                "importance": "normal", "pinned": None, "notes": f["notes"], "purchase": self._purchase_of(f),
+                "wardrobe": None, "photo": None, "created_at": iso(recorded), "archived": False, "last_seen": None})
+            new_items[iid] = doc
+            if p["sighting"]:
+                pairs.append(({**p["sighting"], "item": iid}, doc))
             else:
-                names = [self._item(i)["name"] for i in dict.fromkeys(merged)]
-                what = names[0] if len(names) == 1 else _count(len(names), "item", "items")
-                fields = [k for k in ("aliases", "tags") if any(patches[t][k] != self._item(t)[k] for t in patches)]
-                message = f"item: edit {what} ({', '.join(fields + (['place'] if pairs else []))})"
+                unplaced.append(iid)
+                body.append(f"- {f['name']}: added, not placed yet")
+        for tid in list(patches):
+            target = self._item(tid)
+            added = [x for x in patches[tid]["aliases"] if x not in target["aliases"]] + \
+                [x for x in patches[tid]["tags"] if x not in target["tags"]]
+            if not added:
+                del patches[tid]
+                continue
+            body.append(f"- {target['name']}: the same thing, with {', '.join(added)} added to its other names "
+                        "and tags")
+        if not new_items and not patches and not pairs:
+            raise DomainError(422, "validation_error",
+                              "Nothing to add: every row is left out or already there.")
 
-            def extra(tx) -> None:
-                tx.body.extend(body)
-            sha = self._write_sightings(pairs, message, when, new_items=new_items, patches=patches, extra=extra,
-                                        force_body=True)
+        spots = list(dict.fromkeys(rec["location"] for rec, _ in pairs))
+        n_new = len(new_items)
+        if n_new == 1 and not merged:
+            doc = next(iter(new_items.values()))
+            message = f"item: add {doc['name']}" + (f" @ {self.short_path(spots[0])}" if spots else "")
+        elif n_new:
+            message = f"item: add {_count(n_new, 'item', 'items')}" + (
+                f" @ {self.short_path(spots[0])}" if len(spots) == 1 else " (several places)" if spots else "")
+        else:
+            names = [self._item(i)["name"] for i in dict.fromkeys(merged)]
+            what = names[0] if len(names) == 1 else _count(len(names), "item", "items")
+            fields = [k for k in ("aliases", "tags") if any(patches[t][k] != self._item(t)[k] for t in patches)]
+            message = f"item: edit {what} ({', '.join(fields + (['place'] if pairs else []))})"
+
+        def extra(tx) -> None:
+            tx.body.extend(body)
+        sha = self._write_sightings(pairs, message, when, new_items=new_items, patches=patches, extra=extra,
+                                    force_body=True)
 
         items = [{"id": iid, "name": d["name"]} for iid, d in new_items.items()]
         place = self.location_view(spots[0]) if len(spots) == 1 else None

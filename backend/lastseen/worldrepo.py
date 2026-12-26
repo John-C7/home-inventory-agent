@@ -41,7 +41,8 @@ else:
     msvcrt = None
 
 _THREAD_FILE_LOCKS = threading.local()
-_FILE_LOCK_TIMEOUT_S = 30.0
+_FILE_LOCK_TIMEOUT_S = 30.0     # how long a save waits for another program's
+_GIT_FINISH_S = 5.0             # how long a git that outlived its program gets to finish
 
 GIT_IDENTITY = ["-c", "user.name=lastseen", "-c", "user.email=lastseen@localhost",
                 "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
@@ -121,6 +122,50 @@ class WorldWriteError(RuntimeError):
     """Raised when a change can't be committed. The working tree has been restored."""
 
 
+class WorldBusyError(WorldWriteError):
+    """Another program held the shared lock for too long. Nothing was changed."""
+
+    def __init__(self) -> None:
+        super().__init__("Another lastseen program is still saving. Nothing was changed: try again in a moment.")
+
+
+def _grab(path: Path, deadline: float):
+    """The operating system's lock on a small file, as the open file that holds it."""
+    fh = os.fdopen(os.open(str(path), os.O_CREAT | os.O_RDWR), "r+b", buffering=0)
+    try:
+        while True:
+            try:
+                fh.seek(0)
+                if msvcrt is not None:
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise WorldBusyError() from None
+                time.sleep(0.01)
+        if not os.fstat(fh.fileno()).st_size:
+            fh.write(b"\0")                 # Windows locks a byte, so let there be one
+        return fh
+    except BaseException:
+        fh.close()
+        raise
+
+
+def _let_go(fh) -> None:
+    try:
+        if msvcrt is not None:
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        pass
+    finally:
+        fh.close()
+
+
 class _Dumper(yaml.SafeDumper):
     def ignore_aliases(self, data):  # never emit &anchors / *aliases: diffs must stay literal
         return True
@@ -148,6 +193,8 @@ class Transaction:
 
     def _remember(self, rel: str) -> Path:
         path = self.repo.root / rel
+        if not self._originals:
+            self.repo._mark_saving()
         if rel not in self._originals:
             self._originals[rel] = path.read_bytes() if path.exists() else None
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -216,7 +263,8 @@ class WorldRepo:
     def __init__(self, root: Path):
         self.root = Path(root)
         self._lock = threading.RLock()
-        self.on_commit = None        # called with each new commit's sha (World indexes it, spec 020)
+        self.on_commit = None        # called with each new commit's sha and its parent's (World indexes it, spec 020)
+        self.in_gate = None          # says whether this thread is inside World's save gate (spec 055); None: no World here
         self._via = threading.local()  # set by `via()`: this thread's commits carry a `Via:` trailer (spec 046)
         self._by: ContextVar[str | None] = ContextVar("lastseen_by", default=None)
         self._head_cache: str | None = None
@@ -229,10 +277,18 @@ class WorldRepo:
             ["git", *GIT_IDENTITY, *args], cwd=self.root, capture_output=True, text=True,
             encoding="utf-8", errors="replace",
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})}, input=input_text,
+            pass_fds=self._lock_fds(),
         )
         if check and proc.returncode != 0:
             raise subprocess.CalledProcessError(proc.returncode, args, proc.stdout, proc.stderr)
         return proc.stdout
+
+    def _lock_fds(self) -> tuple[int, ...]:
+        """The shared lock, for git to hold too: if this program is killed while git runs, the next save waits until git
+        is done. Windows has no such thing; there `_clear_git_locks` waits instead."""
+        if fcntl is None:
+            return ()
+        return tuple(fh.fileno() for fh, _ in getattr(_THREAD_FILE_LOCKS, "held", {}).values())
 
     def _git_dir(self) -> Path | None:
         dot_git = self.root / ".git"
@@ -250,7 +306,8 @@ class WorldRepo:
 
     @contextmanager
     def file_lock(self) -> Iterator[None]:
-        """Re-entrant in-process + cross-process OS lock on `<gitdir>/lastseen.lock`."""
+        """Re-entrant in-process + cross-process OS lock on `<gitdir>/lastseen.lock`. The operating system lets go of it
+        when a program ends, however it ends. Waits `_FILE_LOCK_TIMEOUT_S` at most, then raises `WorldBusyError`."""
         with self._lock:
             git_dir = self._git_dir()
             if git_dir is None:
@@ -269,47 +326,20 @@ class WorldRepo:
                 finally:
                     held[key][1] -= 1
                 return
-            fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR)
-            fh = os.fdopen(fd, "r+b")
-            locked = False
+            deadline = time.monotonic() + _FILE_LOCK_TIMEOUT_S
+            # Whoever waits for the lock holds the turn, so a program that saves many times in a row (a long journal)
+            # has to let the others in between: it can't take its own next turn first.
+            turn = _grab(git_dir / "lastseen.turn", deadline)
             try:
-                fh.seek(0, os.SEEK_END)
-                if fh.tell() == 0:
-                    fh.write(b"\0")
-                    fh.flush()
-                fh.seek(0)
-                if msvcrt is not None:
-                    deadline = time.monotonic() + _FILE_LOCK_TIMEOUT_S
-                    while True:
-                        try:
-                            fh.seek(0)
-                            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-                            locked = True
-                            break
-                        except OSError:
-                            if time.monotonic() >= deadline:
-                                raise
-                            time.sleep(0.02)
-                else:
-                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-                    locked = True
-                held[key] = [fh, 1]
+                fh = _grab(lock_path, deadline)
+            finally:
+                _let_go(turn)
+            held[key] = [fh, 1]
+            try:
                 yield
             finally:
                 held.pop(key, None)
-                if locked:
-                    try:
-                        if msvcrt is not None:
-                            fh.seek(0)
-                            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-                        else:
-                            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-                    except OSError:
-                        pass
-                try:
-                    fh.close()
-                except OSError:
-                    pass
+                _let_go(fh)
 
     def exists(self) -> bool:
         return (self.root / ".git").exists()
@@ -413,7 +443,10 @@ class WorldRepo:
 
     @contextmanager
     def transaction(self, message: str, when: datetime | None = None) -> Iterator[Transaction]:
-        """Write files inside the block; they're committed together when it exits."""
+        """Write files inside the block; they're committed together when it exits. A `World`'s repo refuses one outside
+        its save gate (spec 055): what the caller read could be out of date by now."""
+        if self.in_gate and not self.in_gate():
+            raise RuntimeError("A save has to go through World.saving(): mark the method @saves (spec 055).")
         with self.file_lock():
             tx = Transaction(
                 self, message, when,
@@ -435,9 +468,11 @@ class WorldRepo:
                              env=env, input_text=tx.full_message())
                 except subprocess.CalledProcessError as exc:
                     if "nothing to commit" in (exc.stdout or "") + (exc.stderr or ""):
+                        self._saving_mark().unlink(missing_ok=True)
                         return  # the files already said this: no new version
                     raise
-                tx.sha = self.git("rev-parse", "HEAD").strip()
+                tx.sha, *parents = self.git("rev-parse", "HEAD", "HEAD^@").split()
+                self._saving_mark().unlink(missing_ok=True)
                 self._head_cache = tx.sha
                 self._writes_since_compact += 1
             except Exception as exc:
@@ -449,7 +484,7 @@ class WorldRepo:
                     raise WorldWriteError(exc.stderr.strip() or str(exc)) from exc
                 raise
             if tx.sha and self.on_commit:
-                self.on_commit(tx.sha)
+                self.on_commit(tx.sha, parents[0] if parents else None)
             auto_every = int(os.environ.get("LASTSEEN_AUTO_COMPACT", "250") or 0)
             if auto_every > 0 and self._writes_since_compact >= auto_every:
                 try:
@@ -457,7 +492,36 @@ class WorldRepo:
                 except Exception:  # noqa: BLE001
                     self._writes_since_compact = 0
 
-    # ── crash recovery (spec 040, B-06) ────────────────────────────────────
+    # ── crash recovery (spec 040, B-06; while other programs run, spec 055) ─
+    def _saving_mark(self) -> Path:
+        """A file that is there from a save's first write until its commit. Found with the lock held, it means a save was
+        cut off: its program died, or git failed and what it wrote was put back."""
+        return (self._git_dir() or self.root / ".git") / "lastseen.saving"
+
+    def _mark_saving(self) -> None:
+        self._saving_mark().write_text("A lastseen save is under way, or was cut off.\n", encoding="utf-8")
+
+    def interrupted(self) -> bool:
+        return self._saving_mark().exists()
+
+    def _clear_git_locks(self) -> None:
+        """git killed in the middle leaves its own lock files, and every later commit fails on them. Only the ones made
+        since the cut-off save began are cleared, and only after a git that outlived its program had time to finish."""
+        git_dir, mark = self._git_dir(), self._saving_mark()
+        if git_dir is None or not mark.exists():
+            return
+        since = mark.stat().st_mtime_ns
+        locks = [git_dir / "index.lock", git_dir / "HEAD.lock", *(git_dir / "refs" / "heads").rglob("*.lock")]
+        deadline = time.monotonic() + _GIT_FINISH_S
+        for lock in locks:
+            try:
+                while lock.stat().st_mtime_ns >= since and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                if lock.stat().st_mtime_ns >= since:
+                    lock.unlink()
+            except FileNotFoundError:
+                pass
+
     WORLD_PATHS = ("items", "sightings", "checks", "uses", "laundry", "events", "searches", "loans", "scans", "categories.yaml",
                    "locations.yaml", "outfits.yaml", "lists.yaml", "routines.yaml", "README.md")
 
@@ -478,14 +542,17 @@ class WorldRepo:
         return paths
 
     def recover_dirty(self, dest: Path) -> list[str]:
-        """Copy every uncommitted world file to `dest` (outside the repo), then reset the tree to HEAD.
-        Called on start, so a write that crashed before its commit can't be adopted by the next one.
+        """Copy every uncommitted world file to `dest` (outside the repo), then reset the tree to HEAD. Called on start
+        and before a save that finds `interrupted()`, so a write that crashed before its commit can't be adopted by the
+        next one. Refuses to go on (`WorldWriteError`) when the tree can't be reset: the next save would adopt it.
         Returns the paths that were set aside."""
         if self.head() is None:
             return []
         with self.file_lock():
+            self._clear_git_locks()
             paths = self.dirty_paths()
             if not paths:
+                self._saving_mark().unlink(missing_ok=True)
                 return []
             for rel in paths:
                 src = self.root / rel
@@ -508,6 +575,9 @@ class WorldRepo:
                 self.git("checkout", "HEAD", "--", *in_head, check=False)
             self.git("clean", "-fdq", "--", *self.WORLD_PATHS, check=False)
             self._head_cache = None
+            if self.dirty_paths():
+                raise WorldWriteError(f"A save was cut off, and git couldn't take it back. A copy is in {dest}.")
+            self._saving_mark().unlink(missing_ok=True)
             return paths
 
     # ── space-efficient storage & compaction (spec 050, ADR-0020) ───────────

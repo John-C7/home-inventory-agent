@@ -3,7 +3,7 @@
 Home object memory: catalogue + places + git-versioned sightings + search + a probabilistic locator,
 plus a 2D floor plan, a usage tracker, a wardrobe, checklists, events, a browsable commit history, habits learnt from
 history and an assistant pack (one file for a phone's AI chat, and its journal imported back), with a React dashboard.
-Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 037, 039–041, 043, and 046–054 are built;
+Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 037, 039–041, 043, and 046–055 are built;
 015, 019 and 022 were retired by 048; 024–026 are planned, and iteration 6 reserves 036, 038, 042, 044 and 045 with no spec folder
 yet: see `docs/roadmap.md`). `docs/architecture.md` explains the modules iteration by iteration; read its "Iteration 5"
 section before changing undo, lost mode, loans, bulk add or the web shell, and "Iteration 6, first slice" before changing
@@ -24,6 +24,9 @@ patterns, the pack, the journal import or Get started.
   Run them on a temp `LASTSEEN_DATA` for demos; the owner runs them on `data/`.
 
 ## Architecture rules
+- **One save gate** (055, ADR-0027): a `World` method that saves is marked `@saves` (`savegate.py`), so its reads and checks happen after
+  both locks are taken and git is caught up. `repo.transaction()` refuses a commit from outside. Don't take `World._lock` or call
+  `sync_if_stale()` in a save, and keep anything slow (network, pictures) out of one.
 - **git first, projection second.** Every write goes through `World` (`backend/lastseen/service.py`): validate → `repo.transaction()` writes files and commits → update `Store`. Never write the SQLite projection without a commit, and never commit without updating the projection.
 - The projection must always be rebuildable: `World.rebuild()` must reproduce `Store.snapshot()` exactly (SC-003-05). If you add a table or field, add it to `rebuild()` and `snapshot()`.
 - YAML in the world repo: fixed key order (`ITEM_KEYS`), no anchors, one fact per line. JSONL: append-only, sorted keys.
@@ -40,7 +43,7 @@ patterns, the pack, the journal import or Get started.
 - Assistants and the phone never get destructive actions; their writes go through preview → apply (ADR-0010).
 - If you add a projection table or a column (or change an index), bump `store.SCHEMA_VERSION`: an older database is dropped and rebuilt from git once, on start (SC-040-01).
 - Error bodies are `{"error": code, "detail": sentence, ...}`. Raise `DomainError` from the service; the API maps it.
-- Read-modify-write under `World._lock`: whole-list files go through `World._mutate_list` (ids chosen inside it), and item writes re-read the item inside the lock (SC-040-02/03). Request timestamps go through `util.parse_when(value, field)`.
+- Read-modify-write inside the save gate: whole-list files go through `World._mutate_list` (ids chosen inside it) (SC-040-02/03). Request timestamps go through `util.parse_when(value, field)`.
 - Git commands take only validated input (`SAFE_REV`, `SAFE_PATH` in `worldrepo.py`). Never pass request strings straight to git.
 - Local only (ADR-0012): `guard.LocalOnly` answers only loopback Hosts plus `LASTSEEN_ALLOWED_HOSTS`, and every write needs the header `X-Lastseen: 1` (`api.ts` sends it; tests use `conftest.app_client`). Never add CORS headers, and any new client (MCP, phone) sends the header (SC-040-18/19).
 - Lost mode (033, ADR-0014): a search in progress is only its checks (a `session` key on the check record); a finished search is one `searches/` record, written in the find's commit (`found:`) or as one `searched:` commit. Its order is the locator's, with places ruled out moved last; don't add search maths outside `locator.py`.
@@ -87,5 +90,5 @@ patterns, the pack, the journal import or Get started.
 - Tests use real git and real SQLite in temp dirs (see `tests/conftest.py`). No mocks of the world repo.
 - **Never commit `data/`, real photos of a home, or anything personal.** Screenshots only show the sample home.
 - Learner-owned code: `backend/lastseen/locator.py` is the owner's exercise to rewrite (spec 010). Don't rewrite it unless asked. Propose changes as a diff with reasoning. Tasks tagged [HAND] in `specs/*/tasks.md` are the owner's too.
-- Record non-obvious decisions as ADRs in `docs/adr/` (context, options, decision, consequences, revisit-when). The next free number is 0023; 0008 is reserved for merging duplicates (PROMPTS.md §3). Check the folder before naming one in a plan: the iteration-5 drafts guessed numbers that were taken.
+- Record non-obvious decisions as ADRs in `docs/adr/` (context, options, decision, consequences, revisit-when). The next free number is 0028; 0008 is reserved for merging duplicates (PROMPTS.md §3). Check the folder before naming one in a plan: the iteration-5 drafts guessed numbers that were taken.
 - Finishing a spec: set its status line to done, record anything that differs from the plan under "Deviations" in its plan.md, add its row to the README table and `docs/roadmap.md`, its modules, data and verbs to `docs/architecture.md`, and any new rule here. Run the full `uv run pytest -q`, `npx tsc -b && npm run build` in `web/`, and `scripts/check-scenarios.sh`.

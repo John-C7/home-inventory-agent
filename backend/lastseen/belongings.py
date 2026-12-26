@@ -20,6 +20,7 @@ import re
 from datetime import date, datetime, timedelta
 
 from .errors import DomainError
+from .savegate import saves
 from .util import iso, new_id, now, parse_dt, parse_when, slugify
 
 DIRECTIONS = ("out", "in")
@@ -189,65 +190,65 @@ class BelongingsMixin:
         rows.sort(key=lambda r: (self.home_words(r["home"]).lower(), r["since"], r["name"].lower()))
         return rows
 
+    @saves
     def put_back(self, data: dict, when: datetime | None = None) -> dict:
         """One commit with a sighting at each thing's home. Without `items`, everything out of place."""
         ids = data.get("items")
-        with self._lock:
-            skipped: list[dict] = []
-            if ids is None:
-                items = self.store.items()
-                views = {d["id"]: {"id": d["id"], "name": d["name"], "home": d.get("home")} for d in items}
-                docs = [self._item(r["id"]) for r in self.out_of_place(items, views, when)]
-                if not docs:
-                    raise DomainError(409, "nothing_to_put_back", "Everything that has a home is at home.")
-            else:
-                if not isinstance(ids, list) or not ids:
-                    raise DomainError(422, "validation_error", "Choose at least one thing to put back.", field="items")
-                ids = list(dict.fromkeys(ids))
-                if len(ids) > MAX_PUT_BACK:
-                    raise DomainError(422, "validation_error", f"Put back at most {MAX_PUT_BACK} things at once.")
-                docs = []
-                for iid in ids:
-                    doc = self._item(iid)
-                    if not doc.get("home") or doc["home"] not in self.locations:
-                        raise DomainError(422, "no_home", f"{doc['name']} has no home yet. Set Lives at on its page first.",
-                                          item=iid)
-                    last = doc.get("last_seen") or {}
-                    if self.is_person(last.get("location")):
-                        raise DomainError(409, "on_loan", f"{doc['name']} is {self.phrase(last['location']).lower()}. "
-                                          "Use Got it back when you have it.", item=iid)
-                    if self._within(last.get("location"), doc["home"]):
-                        skipped.append({"id": iid, "name": doc["name"]})
-                        continue
-                    docs.append(doc)
-                if not docs:
-                    names = " and ".join(s["name"] for s in skipped)
-                    raise DomainError(409, "nothing_to_put_back",
-                                      f"{names} {'is' if len(skipped) == 1 else 'are'} already where "
-                                      f"{'it lives' if len(skipped) == 1 else 'they live'}.")
-            pairs = [self._sighting_record({"item": d["id"], "location": d["home"], "source": "placed",
-                                            "note": "put back"}, when) for d in docs]
-            moved = [{"id": d["id"], "name": d["name"], "from": (d.get("last_seen") or {}).get("location"),
-                      "to": d["home"], "phrase": self.phrase(d["home"])} for d in docs]
-            message = (f"put back: {docs[0]['name']} → {self.short_path(docs[0]['home'])}" if len(docs) == 1
-                       else f"put back: {len(docs)} items")
-            sha = self._write_sightings(pairs, message, when, force_body=True)
+        skipped: list[dict] = []
+        if ids is None:
+            items = self.store.items()
+            views = {d["id"]: {"id": d["id"], "name": d["name"], "home": d.get("home")} for d in items}
+            docs = [self._item(r["id"]) for r in self.out_of_place(items, views, when)]
+            if not docs:
+                raise DomainError(409, "nothing_to_put_back", "Everything that has a home is at home.")
+        else:
+            if not isinstance(ids, list) or not ids:
+                raise DomainError(422, "validation_error", "Choose at least one thing to put back.", field="items")
+            ids = list(dict.fromkeys(ids))
+            if len(ids) > MAX_PUT_BACK:
+                raise DomainError(422, "validation_error", f"Put back at most {MAX_PUT_BACK} things at once.")
+            docs = []
+            for iid in ids:
+                doc = self._item(iid)
+                if not doc.get("home") or doc["home"] not in self.locations:
+                    raise DomainError(422, "no_home", f"{doc['name']} has no home yet. Set Lives at on its page first.",
+                                      item=iid)
+                last = doc.get("last_seen") or {}
+                if self.is_person(last.get("location")):
+                    raise DomainError(409, "on_loan", f"{doc['name']} is {self.phrase(last['location']).lower()}. "
+                                      "Use Got it back when you have it.", item=iid)
+                if self._within(last.get("location"), doc["home"]):
+                    skipped.append({"id": iid, "name": doc["name"]})
+                    continue
+                docs.append(doc)
+            if not docs:
+                names = " and ".join(s["name"] for s in skipped)
+                raise DomainError(409, "nothing_to_put_back",
+                                  f"{names} {'is' if len(skipped) == 1 else 'are'} already where "
+                                  f"{'it lives' if len(skipped) == 1 else 'they live'}.")
+        pairs = [self._sighting_record({"item": d["id"], "location": d["home"], "source": "placed",
+                                        "note": "put back"}, when) for d in docs]
+        moved = [{"id": d["id"], "name": d["name"], "from": (d.get("last_seen") or {}).get("location"),
+                  "to": d["home"], "phrase": self.phrase(d["home"])} for d in docs]
+        message = (f"put back: {docs[0]['name']} → {self.short_path(docs[0]['home'])}" if len(docs) == 1
+                   else f"put back: {len(docs)} items")
+        sha = self._write_sightings(pairs, message, when, force_body=True)
         return {"count": len(docs), "commit": sha, "items": moved, "skipped": skipped}
 
+    @saves
     def set_homes(self, ids: list[str], home, when: datetime | None = None) -> dict:
         """One catalogue commit giving every thing in `ids` the same home (the quick log's "scissors and tape live in
         the drawer"). Things that already live there are left alone."""
         home = self._home_value(home)
-        with self._lock:
-            docs = [self._item(i) for i in dict.fromkeys(ids)]
-            changed = [d | {"home": home} for d in docs if d.get("home") != home]
-            if not changed:
-                return {"commit": None, "items": [d["id"] for d in docs]}
-            n = [d["name"] for d in changed]
-            names = (n[0] if len(n) == 1 else ", ".join(n[:-1]) + " and " + n[-1]) if len(n) <= 3 else f"{len(n)} items"
-            message = (f"item: home {names} → {self.short_path(home)}" if home
-                       else f"item: no home for {names}")
-            sha = self._write_items(changed, message, when)
+        docs = [self._item(i) for i in dict.fromkeys(ids)]
+        changed = [d | {"home": home} for d in docs if d.get("home") != home]
+        if not changed:
+            return {"commit": None, "items": [d["id"] for d in docs]}
+        n = [d["name"] for d in changed]
+        names = (n[0] if len(n) == 1 else ", ".join(n[:-1]) + " and " + n[-1]) if len(n) <= 3 else f"{len(n)} items"
+        message = (f"item: home {names} → {self.short_path(home)}" if home
+                   else f"item: no home for {names}")
+        sha = self._write_items(changed, message, when)
         return {"commit": sha, "items": [d["id"] for d in docs]}
 
     # ══ people ══════════════════════════════════════════════════════════════
@@ -291,6 +292,7 @@ class BelongingsMixin:
             raise DomainError(422, "validation_error", "The date you want it back can't be before the loan.", field="due")
         return due.isoformat()
 
+    @saves
     def lend(self, data: dict, when: datetime | None = None) -> dict:
         """Lend (`direction: out`) or borrow (`in`) one or more things, in one commit. A new name creates the person
         in the same commit."""
@@ -314,126 +316,125 @@ class BelongingsMixin:
         if where and direction == "out":
             raise DomainError(422, "validation_error", "A thing you lent is with the person: leave out location.",
                               field="location")
-        with self._lock:
-            pid, name, new = self.resolve_person(data.get("person"))
-            docs = [self._item(i) for i in ids]
-            open_loans = self.store.open_loans_by_item()
+        pid, name, new = self.resolve_person(data.get("person"))
+        docs = [self._item(i) for i in ids]
+        open_loans = self.store.open_loans_by_item()
+        for d in docs:
+            owner = d.get("owner")
+            if owner and (direction == "out" or owner != pid):
+                whose = self.locations.get(owner, {}).get("name", "someone else")
+                raise DomainError(409, "not_yours", f"{d['name']} is {whose}'s. Give it back to {whose} instead."
+                                  if direction == "out" else f"{d['name']} is already {whose}'s.", item=d["id"])
+            loan = open_loans.get(d["id"])
+            if loan:
+                who = self.locations.get(loan["person"], {}).get("name", "someone")
+                raise DomainError(409, "already_on_loan",
+                                  f"{d['name']} is already {'with ' + who if loan['direction'] == 'out' else 'borrowed from ' + who}."
+                                  f" {'Use Got it back' if loan['direction'] == 'out' else 'Give it back'} first.",
+                                  loan=loan["id"], item=d["id"])
+            last = d.get("last_seen")
+            if direction == "out" and last and parse_dt(last["at"]) > at:
+                raise DomainError(422, "validation_error",
+                                  f"{d['name']} was seen {self.phrase(last['location']).lower()} after that. "
+                                  "Lend it from now, or pick a later time.", field="at", item=d["id"])
+            if d.get("is_container"):
+                for kid in self._contained_descendants(d["id"]):
+                    if kid.get("owner") and direction == "out":
+                        whose = self.locations.get(kid["owner"], {}).get("name", "someone else")
+                        raise DomainError(409, "not_yours",
+                                          f"{d['name']} holds {kid['name']} ({whose}'s). Take it out first.",
+                                          item=d["id"])
+        new_locs = None
+        if new:
+            pid = self._unique(slugify(name, "person"), set(self.locations))
+            person = {"id": pid, "name": name, "kind": "person", "parent": "home", "phrase": None,
+                      "search_cost_s": None, "notes": ""}
+            new_locs = [*self.store.get_list("locations"), person]
+            self.locations[pid] = person            # so the commit's body can name them; reloaded below
+        try:
+            recs, pairs, patches = [], [], {}
             for d in docs:
-                owner = d.get("owner")
-                if owner and (direction == "out" or owner != pid):
-                    whose = self.locations.get(owner, {}).get("name", "someone else")
-                    raise DomainError(409, "not_yours", f"{d['name']} is {whose}'s. Give it back to {whose} instead."
-                                      if direction == "out" else f"{d['name']} is already {whose}'s.", item=d["id"])
-                loan = open_loans.get(d["id"])
-                if loan:
-                    who = self.locations.get(loan["person"], {}).get("name", "someone")
-                    raise DomainError(409, "already_on_loan",
-                                      f"{d['name']} is already {'with ' + who if loan['direction'] == 'out' else 'borrowed from ' + who}."
-                                      f" {'Use Got it back' if loan['direction'] == 'out' else 'Give it back'} first.",
-                                      loan=loan["id"], item=d["id"])
-                last = d.get("last_seen")
-                if direction == "out" and last and parse_dt(last["at"]) > at:
-                    raise DomainError(422, "validation_error",
-                                      f"{d['name']} was seen {self.phrase(last['location']).lower()} after that. "
-                                      "Lend it from now, or pick a later time.", field="at", item=d["id"])
-                if d.get("is_container"):
-                    for kid in self._contained_descendants(d["id"]):
-                        if kid.get("owner") and direction == "out":
-                            whose = self.locations.get(kid["owner"], {}).get("name", "someone else")
-                            raise DomainError(409, "not_yours",
-                                              f"{d['name']} holds {kid['name']} ({whose}'s). Take it out first.",
-                                              item=d["id"])
-            new_locs = None
-            if new:
-                pid = self._unique(slugify(name, "person"), set(self.locations))
-                person = {"id": pid, "name": name, "kind": "person", "parent": "home", "phrase": None,
-                          "search_cost_s": None, "notes": ""}
-                new_locs = [*self.store.get_list("locations"), person]
-                self.locations[pid] = person            # so the commit's body can name them; reloaded below
-            try:
-                recs, pairs, patches = [], [], {}
-                for d in docs:
-                    rec = {"id": new_id("l", at), "item": d["id"], "person": pid, "direction": direction, "at": iso(at),
-                           "due": due, "from": self._place_at(d["id"], at) if direction == "out" else None,
-                           "note": note, "recorded_at": iso(recorded)}
-                    recs.append(rec)
-                    if direction == "out":
-                        pairs.append((self._loan_sighting(d["id"], pid, at, recorded, f"lent to {name}"), d))
-                    else:
-                        patches[d["id"]] = {"owner": pid}
-                        if where:
-                            pairs.append(self._sighting_record({"item": d["id"], "location": where, "seen_at": iso(at),
-                                                                "note": f"borrowed from {name}"}, when))
-                what = docs[0]["name"] if len(docs) == 1 else f"{len(docs)} items"
-                message = f"lent: {what} → {name}" if direction == "out" else f"borrowed: {what} ← {name}"
+                rec = {"id": new_id("l", at), "item": d["id"], "person": pid, "direction": direction, "at": iso(at),
+                       "due": due, "from": self._place_at(d["id"], at) if direction == "out" else None,
+                       "note": note, "recorded_at": iso(recorded)}
+                recs.append(rec)
+                if direction == "out":
+                    pairs.append((self._loan_sighting(d["id"], pid, at, recorded, f"lent to {name}"), d))
+                else:
+                    patches[d["id"]] = {"owner": pid}
+                    if where:
+                        pairs.append(self._sighting_record({"item": d["id"], "location": where, "seen_at": iso(at),
+                                                            "note": f"borrowed from {name}"}, when))
+            what = docs[0]["name"] if len(docs) == 1 else f"{len(docs)} items"
+            message = f"lent: {what} → {name}" if direction == "out" else f"borrowed: {what} ← {name}"
 
-                def extra(tx):
-                    if direction == "in" and not where:
-                        tx.body.extend(f"- {d['name']}: borrowed from {name}" for d in docs)
-                    if due:
-                        tx.body.append(f"- due {due_words(due)}")
-                    if new:
-                        tx.body.append(f"- new person: {name}")
-                        tx.write_yaml("locations.yaml", new_locs)
-                    tx.append_jsonl(f"loans/{at.astimezone():%Y/%m/%d}.jsonl", recs)
+            def extra(tx):
+                if direction == "in" and not where:
+                    tx.body.extend(f"- {d['name']}: borrowed from {name}" for d in docs)
+                if due:
+                    tx.body.append(f"- due {due_words(due)}")
+                if new:
+                    tx.body.append(f"- new person: {name}")
+                    tx.write_yaml("locations.yaml", new_locs)
+                tx.append_jsonl(f"loans/{at.astimezone():%Y/%m/%d}.jsonl", recs)
 
-                sha = self._write_sightings(pairs, message, when, extra=extra, patches=patches, force_body=True)
-            except Exception:
-                self._reload()
-                raise
-            self.store.add_loans(recs, sha)
-            if new:
-                self.store.put_list("locations", new_locs, sha)
-                self._reload()
+            sha = self._write_sightings(pairs, message, when, extra=extra, patches=patches, force_body=True)
+        except Exception:
+            self._reload()
+            raise
+        self.store.add_loans(recs, sha)
+        if new:
+            self.store.put_list("locations", new_locs, sha)
+            self._reload()
         t = now()
         views = [self.loan_view(self.store.loan(r["id"]), t) for r in recs]
         return {"loan": views[0], "loans": views, "commit": sha, "created_person": new,
                 "person": {"id": pid, "name": name, "phrase": self.phrase(pid)}}
 
+    @saves
     def return_loan(self, loan_id: str, data: dict | None = None, when: datetime | None = None) -> dict:
         """Got it back (a loan out: to `to`, else its home, else where it was before) or gave it back (a loan in: to
         its owner). One commit: the sighting and the close record."""
         data = data or {}
-        with self._lock:
-            loan = self.store.loan(loan_id) if isinstance(loan_id, str) else None
-            if not loan:
-                raise DomainError(404, "not_found", f"No loan called '{loan_id}'.")
-            # An archived thing can still come back: otherwise its loan would stay open for good.
-            doc = self._item(loan["item"], allow_archived=True)
-            who = self.locations.get(loan["person"], {}).get("name", "them")
-            if loan["closed_at"]:
-                raise DomainError(409, "already_returned",
-                                  f"{'You got ' + doc['name'] + ' back' if loan['direction'] == 'out' else 'You gave ' + doc['name'] + ' back'}"
-                                  f" on {local_date(loan['closed_at']):%a} {local_date(loan['closed_at']).day} "
-                                  f"{local_date(loan['closed_at']):%b}.", closed_by=loan["closed_by"])
-            recorded = when or now()
-            at = parse_when(data["at"], "at") if data.get("at") else recorded
-            if at > recorded + timedelta(minutes=5):
-                raise DomainError(422, "validation_error", "That can't be in the future.", field="at")
-            if at < parse_dt(loan["at"]):
-                raise DomainError(422, "validation_error", "That's before the loan started.", field="at")
-            if loan["direction"] == "out":
-                to = data.get("to") or next((p for p in (doc.get("home"), loan.get("from"))
-                                             if p and p in self.locations and not self.is_person(p)), None)
-                if not to:
-                    raise DomainError(422, "validation_error", f"Say where {doc['name']} is now.", field="to")
-                rec = {**self._sighting_fields({"location": to, "seen_at": iso(at), "source": "placed",
-                                                "note": f"back from {who}"}, when), "item": doc["id"]}
-                message = f"returned: {doc['name']} ← {who}"
-            else:
-                to = loan["person"]
-                if to not in self.locations:
-                    raise DomainError(409, "person_gone", f"The person {doc['name']} came from was deleted.")
-                rec = self._loan_sighting(doc["id"], to, at, recorded, f"given back to {who}")
-                message = f"gave back: {doc['name']} → {who}"
-            close = {"id": new_id("lc", at), "closes": loan["id"], "item": doc["id"], "person": loan["person"],
-                     "at": iso(at), "recorded_at": iso(recorded)}
+        loan = self.store.loan(loan_id) if isinstance(loan_id, str) else None
+        if not loan:
+            raise DomainError(404, "not_found", f"No loan called '{loan_id}'.")
+        # An archived thing can still come back: otherwise its loan would stay open for good.
+        doc = self._item(loan["item"], allow_archived=True)
+        who = self.locations.get(loan["person"], {}).get("name", "them")
+        if loan["closed_at"]:
+            raise DomainError(409, "already_returned",
+                              f"{'You got ' + doc['name'] + ' back' if loan['direction'] == 'out' else 'You gave ' + doc['name'] + ' back'}"
+                              f" on {local_date(loan['closed_at']):%a} {local_date(loan['closed_at']).day} "
+                              f"{local_date(loan['closed_at']):%b}.", closed_by=loan["closed_by"])
+        recorded = when or now()
+        at = parse_when(data["at"], "at") if data.get("at") else recorded
+        if at > recorded + timedelta(minutes=5):
+            raise DomainError(422, "validation_error", "That can't be in the future.", field="at")
+        if at < parse_dt(loan["at"]):
+            raise DomainError(422, "validation_error", "That's before the loan started.", field="at")
+        if loan["direction"] == "out":
+            to = data.get("to") or next((p for p in (doc.get("home"), loan.get("from"))
+                                         if p and p in self.locations and not self.is_person(p)), None)
+            if not to:
+                raise DomainError(422, "validation_error", f"Say where {doc['name']} is now.", field="to")
+            rec = {**self._sighting_fields({"location": to, "seen_at": iso(at), "source": "placed",
+                                            "note": f"back from {who}"}, when), "item": doc["id"]}
+            message = f"returned: {doc['name']} ← {who}"
+        else:
+            to = loan["person"]
+            if to not in self.locations:
+                raise DomainError(409, "person_gone", f"The person {doc['name']} came from was deleted.")
+            rec = self._loan_sighting(doc["id"], to, at, recorded, f"given back to {who}")
+            message = f"gave back: {doc['name']} → {who}"
+        close = {"id": new_id("lc", at), "closes": loan["id"], "item": doc["id"], "person": loan["person"],
+                 "at": iso(at), "recorded_at": iso(recorded)}
 
-            def extra(tx):
-                tx.append_jsonl(f"loans/{at.astimezone():%Y/%m/%d}.jsonl", [close])
+        def extra(tx):
+            tx.append_jsonl(f"loans/{at.astimezone():%Y/%m/%d}.jsonl", [close])
 
-            sha = self._write_sightings([(rec, doc)], message, when, extra=extra, force_body=True)
-            self.store.add_loans([close], sha)
+        sha = self._write_sightings([(rec, doc)], message, when, extra=extra, force_body=True)
+        self.store.add_loans([close], sha)
         return {"loan": self.loan_view(self.store.loan(loan["id"])), "commit": sha, "to": to, "phrase": self.phrase(to)}
 
     # ══ reading ═════════════════════════════════════════════════════════════

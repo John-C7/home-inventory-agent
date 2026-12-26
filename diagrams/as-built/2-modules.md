@@ -1,6 +1,6 @@
 # Modules: built today
 
-Three layers: ways in, the World service, and storage. `World` is one class made of 16 mixins, so all of it shares one `self`.
+Three layers: ways in, the World service, and storage. `World` is one class made of 17 mixins, so all of it shares one `self`.
 
 ```mermaid
 flowchart TB
@@ -12,11 +12,12 @@ flowchart TB
     cli["cli.py"]
   end
 
-  subgraph svc["World (service.py + 16 mixins)"]
+  subgraph svc["World (service.py + 17 mixins)"]
     direction LR
     write["Changes<br/>sightings, events, loans,<br/>lists, lost mode, plan,<br/>bulk add, undo"]
     read["Views<br/>find, today, place, wardrobe,<br/>history, report, reminders,<br/>assistant pack"]
     closet["digitise.py<br/>photos to garments"]
+    gate["savegate.py<br/>the one way to save"]
   end
 
   subgraph pure["Pure logic, no files"]
@@ -52,7 +53,7 @@ flowchart TB
 
   classDef app fill:#dbeafe,stroke:#2563eb,color:#0f172a
   classDef data fill:#fef3c7,stroke:#b45309,color:#0f172a
-  class guard,api,mcp,cli,write,read,closet,cl,vision,search,locator,patterns,rem,sync,backup app
+  class guard,api,mcp,cli,write,read,closet,gate,cl,vision,search,locator,patterns,rem,sync,backup app
   class repo,st,cache,photos data
 ```
 

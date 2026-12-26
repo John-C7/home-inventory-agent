@@ -12,6 +12,7 @@ import re
 
 from . import locator
 from .errors import DomainError
+from .savegate import saves
 from .util import ago_words, now, parse_dt
 
 LIKELY_MIN = 0.15
@@ -130,6 +131,7 @@ class PlaceViewMixin:
                 "children": children, "items": direct, "count": len(items), "probably": probably[:12],
                 "recent": [self._commit_view(c) for c in self.store.commits(places_any=sorted(inside), limit=8)]}
 
+    @saves
     def confirm_place(self, lid: str, data: dict, when=None) -> dict:
         """"Everything here is still here" (spec 031): one commit with a sighting for each thing at the spot it
         was last seen in, so the Wardrobe's top shelf stays the top shelf. `items` picks some of them, `spot` one
@@ -146,34 +148,33 @@ class PlaceViewMixin:
         where = self.locations[scope_id]
         here = f"{preposition(where['kind'], where['name'])} {where['name']}"
         ids = data.get("items")
-        with self._lock:            # read where things are and write the sightings as one step
-            if ids is not None:
-                ids = list(dict.fromkeys(ids))
-                if not ids:
-                    raise DomainError(422, "validation_error",
-                                      "Choose at least one thing, or leave items out to confirm everything here.",
-                                      field="items")
-                docs = [self._item(i) for i in ids]
-                away = [d for d in docs if (d.get("last_seen") or {}).get("location") not in scope]
-                if away:
-                    names = ", ".join(d["name"] for d in away)
-                    was = "was" if len(away) == 1 else "were"
-                    raise DomainError(422, "not_here",
-                                      f"{names} {was} last seen somewhere else, not {here}. "
-                                      f"Use Moved it… to say where {'it is' if len(away) == 1 else 'they are'} now.",
-                                      items=[d["id"] for d in away])
-            else:
-                docs = self.store.items_last_seen_in(scope)
-                if not docs:
-                    raise DomainError(422, "nothing_here",
-                                      f"Nothing was last seen {here}, so there's nothing to confirm.")
-            if len(docs) > MAX_CONFIRM:
-                raise DomainError(422, "validation_error", f"Confirm at most {MAX_CONFIRM} things at once.")
-            pairs = [self._sighting_record({"item": d["id"], "location": d["last_seen"]["location"]}, when)
-                     for d in docs]
-            message = (f"seen: {len(docs)} items @ {where['name']}" if len(docs) > 1
-                       else f"seen: {docs[0]['name']} @ {self.short_path(docs[0]['last_seen']['location'])}")
-            sha = self._write_sightings(pairs, message, when)
+        if ids is not None:
+            ids = list(dict.fromkeys(ids))
+            if not ids:
+                raise DomainError(422, "validation_error",
+                                  "Choose at least one thing, or leave items out to confirm everything here.",
+                                  field="items")
+            docs = [self._item(i) for i in ids]
+            away = [d for d in docs if (d.get("last_seen") or {}).get("location") not in scope]
+            if away:
+                names = ", ".join(d["name"] for d in away)
+                was = "was" if len(away) == 1 else "were"
+                raise DomainError(422, "not_here",
+                                  f"{names} {was} last seen somewhere else, not {here}. "
+                                  f"Use Moved it… to say where {'it is' if len(away) == 1 else 'they are'} now.",
+                                  items=[d["id"] for d in away])
+        else:
+            docs = self.store.items_last_seen_in(scope)
+            if not docs:
+                raise DomainError(422, "nothing_here",
+                                  f"Nothing was last seen {here}, so there's nothing to confirm.")
+        if len(docs) > MAX_CONFIRM:
+            raise DomainError(422, "validation_error", f"Confirm at most {MAX_CONFIRM} things at once.")
+        pairs = [self._sighting_record({"item": d["id"], "location": d["last_seen"]["location"]}, when)
+                 for d in docs]
+        message = (f"seen: {len(docs)} items @ {where['name']}" if len(docs) > 1
+                   else f"seen: {docs[0]['name']} @ {self.short_path(docs[0]['last_seen']['location'])}")
+        sha = self._write_sightings(pairs, message, when)
         return {"count": len(docs), "commit": sha, "items": [d["id"] for d in docs]}
 
     def place_answer(self, lid: str) -> dict | None:

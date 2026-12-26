@@ -16,6 +16,7 @@ from PIL import Image
 from . import closet
 from .errors import DomainError
 from .photos import PhotoError, find_blob, open_upload, store_image
+from .savegate import saves
 from .util import iso, now, slugify
 from .vision import Vision
 
@@ -114,6 +115,7 @@ class DigitiseMixin:
         return view(best, "looks the same") if best else None
 
     # ── saving ──────────────────────────────────────────────────────────────
+    @saves
     def add_garments(self, data: dict, when: datetime | None = None) -> dict:
         from .service import _clean, _norm_list, item_doc
         rows = list(data.get("items") or [])
@@ -122,38 +124,37 @@ class DigitiseMixin:
         if len(rows) > MAX_GARMENTS:
             raise DomainError(422, "validation_error", f"Add at most {MAX_GARMENTS} garments at once (this list has {len(rows)}).")
         recorded = when or now()
-        with self._lock:
-            sighting = self._sighting_fields({"location": data["location"]}, when) if data.get("location") else None
-            taken, new_items, pairs, body = set(self.store.item_ids()), {}, [], []
-            for n, row in enumerate(rows, 1):
-                name = _clean(row.get("name"))
-                if not 1 <= len(name) <= 80:
-                    raise DomainError(422, "validation_error", f"Garment {n} needs a name of 1–80 characters.", index=n - 1)
-                category = row.get("category") or "clothing"
-                if category not in self.categories or not self.is_garment(category):
-                    raise DomainError(422, "unknown_category", f"{name}: choose a category inside Clothing.", index=n - 1)
-                self._check_photo(row.get("photo"))
-                self._check_photo(row.get("picture"))
-                iid = self._unique(slugify(name, "item"), taken)
-                taken.add(iid)
-                doc = item_doc({
-                    "id": iid, "name": name, "brand": "", "model": "", "category": category, "category_source": "manual",
-                    "tags": _norm_list(row.get("tags"))[:30], "aliases": [], "color": _clean(row.get("color"))[:40],
-                    "importance": "normal", "notes": "", "photo": row.get("photo") or None,
-                    "wardrobe": ({"size": "", "material": "", "seasons": [], "occasions": [], "picture": row["picture"]}
-                                 if row.get("picture") else None),
-                    "created_at": iso(recorded), "archived": False, "last_seen": None})
-                new_items[iid] = doc
-                if sighting:
-                    from .util import new_id, parse_dt
-                    pairs.append(({**sighting, "id": new_id("s", parse_dt(sighting["seen_at"])), "item": iid}, doc))
-                else:
-                    body.append(f"- {name}: added, not placed yet")
-            names = [d["name"] for d in new_items.values()]
-            message = f"item: add {names[0] if len(names) == 1 else f'{len(names)} items'}" + (
-                f" @ {self.short_path(sighting['location'])}" if sighting else "")
-            sha = self._write_sightings(pairs, message, when, new_items=new_items, force_body=True,
-                                        extra=lambda tx: tx.body.extend(body))
+        sighting = self._sighting_fields({"location": data["location"]}, when) if data.get("location") else None
+        taken, new_items, pairs, body = set(self.store.item_ids()), {}, [], []
+        for n, row in enumerate(rows, 1):
+            name = _clean(row.get("name"))
+            if not 1 <= len(name) <= 80:
+                raise DomainError(422, "validation_error", f"Garment {n} needs a name of 1–80 characters.", index=n - 1)
+            category = row.get("category") or "clothing"
+            if category not in self.categories or not self.is_garment(category):
+                raise DomainError(422, "unknown_category", f"{name}: choose a category inside Clothing.", index=n - 1)
+            self._check_photo(row.get("photo"))
+            self._check_photo(row.get("picture"))
+            iid = self._unique(slugify(name, "item"), taken)
+            taken.add(iid)
+            doc = item_doc({
+                "id": iid, "name": name, "brand": "", "model": "", "category": category, "category_source": "manual",
+                "tags": _norm_list(row.get("tags"))[:30], "aliases": [], "color": _clean(row.get("color"))[:40],
+                "importance": "normal", "notes": "", "photo": row.get("photo") or None,
+                "wardrobe": ({"size": "", "material": "", "seasons": [], "occasions": [], "picture": row["picture"]}
+                             if row.get("picture") else None),
+                "created_at": iso(recorded), "archived": False, "last_seen": None})
+            new_items[iid] = doc
+            if sighting:
+                from .util import new_id, parse_dt
+                pairs.append(({**sighting, "id": new_id("s", parse_dt(sighting["seen_at"])), "item": iid}, doc))
+            else:
+                body.append(f"- {name}: added, not placed yet")
+        names = [d["name"] for d in new_items.values()]
+        message = f"item: add {names[0] if len(names) == 1 else f'{len(names)} items'}" + (
+            f" @ {self.short_path(sighting['location'])}" if sighting else "")
+        sha = self._write_sightings(pairs, message, when, new_items=new_items, force_body=True,
+                                    extra=lambda tx: tx.body.extend(body))
         return {"commit": sha, "added": len(names),
                 "items": [{"id": i, "name": d["name"], "tag": closet.garment_tag(i)} for i, d in new_items.items()]}
 

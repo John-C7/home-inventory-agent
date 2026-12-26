@@ -13,7 +13,9 @@ from pathlib import Path
 import pytest
 
 from lastseen import worldrepo
+from lastseen.lostmode import new_session
 from lastseen.service import World
+from lastseen.util import now
 from lastseen.worldrepo import WorldRepo, WorldWriteError
 
 from .conftest import build_room, git
@@ -117,4 +119,319 @@ def test_two_programs_saving_at_once_keep_both_changes(home, tmp_path, case):
     changed = {k for k in after if after[k] != before[k]}
     rooms = after["rooms"] - before["rooms"]
     assert (len(changed) if "rooms" not in changed else len(changed) - 1 + len(rooms)) == 2, (before, after)
+    sound(world)
+
+
+@sc("SC-055-02")
+def test_many_programs_saving_at_once_lose_nothing(home, tmp_path):
+    """Four programs, twelve saves each, all of them touching the same few files, plus the one this test runs in."""
+    world, ids = home
+    for n in range(4):
+        world.create_item({"name": f"Thing {n}", "category": "other"})
+    commits = int(git(world, "rev-list", "--count", "HEAD"))
+    start = tmp_path / "start"
+    procs = []
+    for n in range(4):
+        steps = []
+        for k in range(3):
+            steps += [["create_location", [{"name": f"Room {n}-{k}", "kind": "room"}]],
+                      ["update_item", ["wallet", {["notes", "color", "brand", "model"][n]: f"{n}-{k}"}]],
+                      ["record_sighting", [{"item": f"thing-{n}", "location": ids[["shelf", "ntop", "bag"][k]]}]],
+                      ["record_uses", [{"items": [f"thing-{n}", "keys"]}]]]
+        procs.append(worker(world.data_dir, steps, start=str(start)))
+    start.write_text("")
+    for k in range(4):
+        world.create_list({"name": f"List {k}", "items": ["wallet", "keys"]})
+    results = [answers(p) for p in procs]
+    assert all(r["ok"] and r["commit"] for rows in results for r in rows)
+    world.sync_if_stale()
+    names = {l["name"] for l in world.locations.values()}
+    assert {f"Room {n}-{k}" for n in range(4) for k in range(3)} <= names
+    wallet = world.store.item("wallet")
+    assert [wallet[f] for f in ("notes", "color", "brand", "model")] == ["0-2", "1-2", "2-2", "3-2"]
+    assert all(world.store.item(f"thing-{n}")["last_seen"]["location"] == ids["bag"] for n in range(4))
+    assert len(world.store.uses(item="keys")) == 12 and len(world.lists) == 4
+    assert int(git(world, "rev-list", "--count", "HEAD")) == commits + 4 * 12 + 4
+    sound(world)
+
+
+@sc("SC-055-02")
+def test_the_same_thing_done_in_two_programs_lands_once(home, tmp_path):
+    """An undo pressed on two screens, and a journal imported twice: the second one finds it done."""
+    world, ids = home
+    seen = world.record_sighting({"item": "keys", "location": ids["shelf"]})["commit"]
+    journal = "- 2026-10-04 08:10 · used wallet\n- 2026-10-04 09:10 · used keys"
+    start = tmp_path / "start"
+    procs = [worker(world.data_dir, [["undo_commit", [seen]], ["journal_apply", [journal]]], start=str(start)) for _ in range(2)]
+    start.write_text("")
+    one, two = (answers(p) for p in procs)
+    assert sorted(r[0]["ok"] for r in (one, two)) == [False, True]
+    world.sync_if_stale()
+    assert [len(world.store.uses(item=i)) for i in ("wallet", "keys")] == [1, 1]
+    assert world.store.item("keys")["last_seen"]["location"] == ids["bag"]
+    sound(world)
+
+
+@sc("SC-055-02")
+def test_two_programs_starting_on_an_empty_folder_make_one_world(tmp_path):
+    procs = [program("-m", "tests.save_worker", str(tmp_path / "new"),
+                     json.dumps({"steps": [["create_location", [{"name": f"Room {n}", "kind": "room"}]]]})) for n in range(3)]
+    for p in procs:
+        out, err = p.communicate(timeout=120)
+        assert p.returncode == 0 and json.loads(out.splitlines()[-1])[0]["ok"], err
+    world = World(tmp_path / "new")
+    try:
+        assert {l["name"] for l in world.locations.values()} == {"Home", "Elsewhere", "Room 0", "Room 1", "Room 2"}
+        assert git(world, "log", "--format=%s").splitlines().count("world: init") == 1
+        sound(world)
+    finally:
+        world.store.close()
+
+
+# ── SQLite never skips a commit ─────────────────────────────────────────────
+
+def by_hand(world: World, name: str) -> str:
+    """A commit that reached git and not SQLite: another program stopped right after it, or someone ran git."""
+    repo = WorldRepo(world.repo.root)
+    doc = repo.read_yaml("items/keys.yaml") | {"notes": name}
+    with repo.transaction("item: edit Keys (notes)") as tx:
+        tx.write_yaml("items/keys.yaml", doc)
+    return tx.sha
+
+
+@sc("SC-055-03")
+@pytest.mark.parametrize("save", ["use", "undo a use", "wash", "undo", "give up a search"])
+def test_a_save_catches_up_before_it_marks_sqlite_up_to_date(home, save):
+    world, ids = home
+    use = world.record_uses({"items": ["wallet"]})["uses"][0]["id"]
+    seen = world.record_sighting({"item": "wallet", "location": ids["bag"]})["commit"]
+    session = new_session(now())
+    world.lost_stop("wallet", {"session": session, "result": "not_here", "location": ids["ntop"]})
+    missed = by_hand(world, "from another program")
+    {"use": lambda: world.record_uses({"items": ["wallet"]}), "undo a use": lambda: world.retract_use(use),
+     "wash": lambda: world.record_washes({"items": ["wallet"]}), "undo": lambda: world.undo_commit(seen),
+     "give up a search": lambda: world.lost_end("wallet", {"session": session})}[save]()
+    assert world.store.item("keys")["notes"] == "from another program" and world.store.commit(missed)
+    sound(world)
+
+
+@sc("SC-055-03")
+def test_a_commit_made_by_hand_during_a_save_is_not_skipped(home, monkeypatch):
+    """git run by hand takes no lock of ours, so it can land between a save's catch-up and its commit."""
+    world, _ = home
+    real = World._item
+    done = []
+
+    def then_by_hand(self, *args, **kwargs):
+        out = real(self, *args, **kwargs)
+        if not done:
+            done.append(True)
+            head = git(world, "rev-parse", "HEAD").strip()
+            tree = git(world, "rev-parse", "HEAD^{tree}").strip()
+            git(world, "update-ref", "HEAD", git(world, "commit-tree", tree, "-p", head, "-m", "by hand").strip())
+        return out
+
+    monkeypatch.setattr(World, "_item", then_by_hand)
+    world.record_uses({"items": ["wallet"]})
+    assert "by hand" in [c["subject"] for c in world.store.all_commits()]
+    assert len(world.store.uses(item="wallet")) == 1
+    sound(world)
+
+
+# ── a save cut off partway ──────────────────────────────────────────────────
+
+@sc("SC-055-04")
+@pytest.mark.parametrize("where", ["files", "half-line", "index", "commit", "copy"])
+def test_a_program_that_dies_mid_save_harms_nobody(home, where):
+    """Another program is killed at each point of a save, while this one stays open and saves next to the same files."""
+    world, ids = home
+    world.record_sighting({"item": "keys", "location": ids["bag"]})          # today's log exists already
+    step = (["lend", [{"item": "wallet", "person": "Priya"}]] if where == "copy" else
+            ["record_sighting", [{"item": "wallet", "location": ids["ntop"], "note": "cut off"}]])
+    answers(worker(world.data_dir, [step], die=where), code=9)
+    committed = where in ("commit", "copy")
+
+    world.record_sighting({"item": "keys", "location": ids["shelf"]})        # the very next save, no restart
+    log = "".join(p.read_text(encoding="utf-8") for p in (world.repo.root / "sightings").rglob("*.jsonl"))
+    assert all(json.loads(line) for line in log.splitlines())
+    recovered = [p for p in (world.data_dir / "recovered").rglob("*") if p.is_file()]
+    if committed:                            # it was saved: it's there, whole
+        at = world.store.item("wallet")["last_seen"]["location"]
+        assert at == ("priya" if where == "copy" else ids["ntop"]) and recovered == []
+        assert len(world.store.loans(open_only=True)) == (where == "copy")
+    else:                                    # it wasn't: nothing of it is, and a copy was kept
+        assert world.store.item("wallet")["last_seen"]["location"] == ids["shelf"] and "cut off" not in log
+        assert any("items" in p.parts and p.name == "wallet.yaml" for p in recovered)
+    sound(world)
+
+
+@sc("SC-055-04")
+def test_a_failed_save_leaves_a_lock_that_isnt_ours_alone(home):
+    """Someone's own git holds the index: the save is refused and put back, their lock stays, and the next save works."""
+    world, ids = home
+    lock = world.repo.root / ".git" / "index.lock"
+    lock.write_text("")
+    for _ in range(2):
+        with pytest.raises(WorldWriteError):
+            world.record_sighting({"item": "wallet", "location": ids["bag"]})
+        assert lock.exists()
+    lock.unlink()
+    world.record_sighting({"item": "wallet", "location": ids["bag"]})
+    sound(world)
+
+
+# ── waiting, and forgetting ─────────────────────────────────────────────────
+
+HOLD = """
+import pathlib, sys
+from lastseen.worldrepo import WorldRepo
+with WorldRepo(pathlib.Path(sys.argv[1])).file_lock():
+    print("LOCKED", flush=True)
+    sys.stdin.readline()
+"""
+
+
+@sc("SC-055-05")
+def test_a_stuck_program_doesnt_block_saves_for_good(home, monkeypatch):
+    world, ids = home
+    head = world.repo.head()
+    p = program("-c", HOLD, str(world.repo.root))
+    assert p.stdout.readline().strip() == "LOCKED"
+    try:
+        monkeypatch.setattr(worldrepo, "_FILE_LOCK_TIMEOUT_S", 0.3)
+        with pytest.raises(WorldWriteError, match="still saving"):
+            world.record_sighting({"item": "wallet", "location": ids["bag"]})
+        assert world.item_detail("wallet")["name"] == "Wallet"               # reading goes on
+        assert world.repo.head() == head
+        monkeypatch.setattr(worldrepo, "_FILE_LOCK_TIMEOUT_S", 30.0)
+        waited = []
+        t = threading.Thread(target=lambda: waited.append(world.record_sighting({"item": "wallet", "location": ids["bag"]})))
+        t.start()
+        time.sleep(0.3)
+        assert not waited
+        p.kill()                                                             # its lock goes with it
+        t.join(20)
+        assert waited and world.repo.head() == waited[0]["commit"]
+    finally:
+        p.kill()
+        p.communicate()
+    sound(world)
+
+
+@sc("SC-055-05")
+def test_a_program_that_saves_nonstop_lets_the_others_in(home, tmp_path):
+    """A long import in one program must not keep the dashboard waiting: a save gets in between two of its saves."""
+    world, ids = home
+    start = tmp_path / "start"
+    steps = [["record_check", [{"item": "keys", "location": ids["ntop"]}]]] * 60
+    busy = [worker(world.data_dir, steps, start=str(start)) for _ in range(2)]
+    start.write_text("")
+    head = world.repo.head()
+    while world.repo.head() == head:
+        time.sleep(0.01)
+    for n in range(4):
+        world.create_location({"name": f"Shed {n}", "kind": "room"})
+    for p in busy:
+        answers(p)
+    order = git(world, "log", "--reverse", "--format=%H %s").splitlines()
+    at = [n for n, line in enumerate(order) if "Shed" in line]
+    assert len(at) == 4 and max(b - a for a, b in zip(at, at[1:])) <= 12, at    # it came round, not at the very end
+    sound(world)
+
+
+@sc("SC-055-05")
+def test_the_api_says_who_is_busy(client, monkeypatch):
+    def busy(*_a, **_k):
+        raise worldrepo.WorldBusyError()
+    monkeypatch.setattr(client.app.state.world, "record_sighting", busy)
+    res = client.post("/api/sightings", json={"item": "airpods-pro", "location": "bag"})
+    assert res.status_code == 503 and res.json()["error"] == "busy" and "try again" in res.json()["detail"]
+
+
+@sc("SC-055-06")
+def test_a_save_outside_the_gate_is_refused(home):
+    world, _ = home
+    head = world.repo.head()
+    with pytest.raises(RuntimeError, match="@saves"):
+        with world.repo.transaction("place: a shortcut") as tx:
+            tx.write_text("README.md", "x\n")
+    refused = []
+
+    def other_thread():                      # being inside the gate counts for the thread that is, not for others
+        try:
+            with world.repo.transaction("place: a shortcut") as tx:
+                tx.write_text("README.md", "x\n")
+        except RuntimeError as exc:
+            refused.append(exc)
+    with world.saving():
+        t = threading.Thread(target=other_thread)
+        t.start()
+        t.join(20)
+    assert len(refused) == 1 and world.repo.head() == head
+    sound(world)
+
+
+# ── the three programs people run ───────────────────────────────────────────
+
+@sc("SC-055-07")
+def test_the_dashboard_an_assistant_and_the_command_line_together(home, tmp_path):
+    """`lastseen serve`, `lastseen mcp` and `lastseen journal --apply`, started the way they're started for real."""
+    import httpx
+    world, ids = home
+    data = str(world.data_dir)
+    api = program("-c", "import sys, uvicorn; from lastseen.api import create_app;"
+                        "uvicorn.run(create_app(sys.argv[1]), host='127.0.0.1', port=0)", data)
+    mcp = program("-m", "lastseen.cli", "--data", data, "mcp")
+    days = [f"- 2026-10-{d:02} 08:10 · used keys" for d in range(1, 9)]
+    (tmp_path / "journal.md").write_text("\n".join(days), encoding="utf-8")
+    try:
+        port = None
+        for line in api.stderr:
+            if found := re.search(r"http://127\.0\.0\.1:(\d+)", line):
+                port = found[1]
+                break
+        assert port, "the API server didn't start"
+        threading.Thread(target=api.stderr.read, daemon=True).start()        # keep its log from filling the pipe
+        dashboard = httpx.Client(base_url=f"http://127.0.0.1:{port}", headers={"X-Lastseen": "1"}, timeout=60)
+
+        def ask(tool: str, arguments: dict) -> dict:
+            mcp.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                        "params": {"name": tool, "arguments": arguments}}) + "\n")
+            mcp.stdin.flush()
+            return json.loads(mcp.stdout.readline())["result"]["structuredContent"]
+
+        applied = []
+
+        def assistant():
+            for n in range(1, 6):
+                while True:                  # "Inventory changed since preview": it previews again, as told
+                    token = ask("preview_inventory_action", {"action": "set_stock", "item": "wallet", "quantity": n})["token"]
+                    out = ask("apply_inventory_action", {"token": token, "client_name": "claude"})
+                    if out.get("applied"):
+                        applied.append(out["commit"])
+                        break
+                    assert out["error"] == "stale_preview", out
+
+        cli = program("-m", "lastseen.cli", "--data", data, "journal", str(tmp_path / "journal.md"), "--apply")
+        talk = threading.Thread(target=assistant)
+        talk.start()
+        codes = []
+        for n in range(8):
+            codes.append(dashboard.post("/api/locations", json={"name": f"Room A{n}", "kind": "room"}).status_code)
+            codes.append(dashboard.patch("/api/items/wallet", json={"notes": f"note {n}"}).status_code)
+        talk.join(90)
+        out, err = cli.communicate(timeout=90)
+        assert cli.returncode == 0, err
+        assert codes == [201, 200] * 8 and len(applied) == 5
+        # what each program shows right away includes what the others saved
+        seen = dashboard.get("/api/items/wallet").json()
+        assert seen["notes"] == "note 7" and seen["inventory"]["quantity"] == 5
+        assert ask("locate_item", {"query": "wallet"})
+    finally:
+        for p in (api, mcp):
+            p.kill()
+            p.communicate()
+    world.sync_if_stale()
+    assert {f"Room A{n}" for n in range(8)} <= {l["name"] for l in world.locations.values()}
+    assert len(world.store.uses(item="keys")) == 8
     sound(world)

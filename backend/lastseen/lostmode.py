@@ -22,6 +22,7 @@ from statistics import mean
 from typing import Callable
 
 from .errors import DomainError
+from .savegate import saves
 from .usage import names_line
 from .util import iso, new_id, now, parse_dt
 
@@ -307,9 +308,10 @@ class LostModeMixin:
             raise DomainError(422, "too_vague", "Somewhere else isn't a place you can look in. Pick one.")
         return loc
 
+    @saves
     def lost_stop(self, iid: str, data: dict, when: datetime | None = None) -> dict:
         """One stop of a search: `not_here` is a check with the session; `found` ends the search in one commit
-        (the sighting, the item file and the search record). Checked and written under the world lock, so a
+        (the sighting, the item file and the search record). Checked and written inside the save gate, so a
         double tap writes once."""
         recorded = when or now()
         session = data.get("session")
@@ -318,19 +320,18 @@ class LostModeMixin:
         if result not in RESULTS:
             raise DomainError(422, "validation_error", "result is not_here or found.", field="result")
         lid = data.get("location") or ""
-        with self._lock:
-            doc = self._item(iid)
-            self._lost_place(lid)
-            if self._finished(iid, session):
-                raise DomainError(409, "search_ended", "You already finished this search. Start a new one to look again.")
-            checks = self._session_checks(iid, session)
-            if result == "not_here":
-                if any(c["location"] == lid for c in checks):
-                    raise DomainError(409, "already_checked", f"You already looked in {self.phrase(lid)} in this search.",
-                                      location=lid)
-                sha = self.record_check({"item": iid, "location": lid, "session": session}, when)["commit"]
-            else:
-                sha = self._write_found(doc, session, checks, lid, when, recorded)
+        doc = self._item(iid)
+        self._lost_place(lid)
+        if self._finished(iid, session):
+            raise DomainError(409, "search_ended", "You already finished this search. Start a new one to look again.")
+        checks = self._session_checks(iid, session)
+        if result == "not_here":
+            if any(c["location"] == lid for c in checks):
+                raise DomainError(409, "already_checked", f"You already looked in {self.phrase(lid)} in this search.",
+                                  location=lid)
+            sha = self.record_check({"item": iid, "location": lid, "session": session}, when)["commit"]
+        else:
+            sha = self._write_found(doc, session, checks, lid, when, recorded)
         return self.lost_view(iid, session) | {"commit": sha}
 
     def _stops(self, checks: list[dict]) -> list[dict]:
@@ -354,29 +355,29 @@ class LostModeMixin:
         self.store.add_search(search, sha)
         return sha
 
+    @saves
     def lost_end(self, iid: str, data: dict, when: datetime | None = None) -> dict:
         """Give up for now: one `searched:` commit with the search record. The places you ruled out stay ruled
         out. A search with no stops has nothing to keep, so nothing is written (`commit: null`)."""
         recorded = when or now()
         session = data.get("session")
         started = check_session(session, recorded)
-        with self._lock:
-            doc = self._item(iid)
-            if self._finished(iid, session):
-                raise DomainError(409, "search_ended", "You already finished this search.")
-            checks = self._session_checks(iid, session)
-            if not checks:
-                return self.lost_view(iid, session) | {"commit": None}
-            stops = self._stops(checks)
-            started = min(started, parse_dt(stops[0]["at"]))
-            search = {"id": new_id("q", recorded), "item": doc["id"], "session": session, "started_at": iso(started),
-                      "ended_at": iso(recorded), "result": "gave_up", "found_at": None, "stops": stops}
-            n = len(stops)
-            where = names_line([self.short_path(s["location"]) for s in stops])
-            with self.repo.transaction(f"searched: {doc['name']} (gave up after {stops_words(n)})", when) as tx:
-                tx.body.append(f"- looked in {where}, {duration_words((recorded - started).total_seconds())}")
-                tx.append_jsonl(f"searches/{recorded.astimezone():%Y/%m/%d}.jsonl", [search])
-            self.store.add_search(search, tx.sha)
+        doc = self._item(iid)
+        if self._finished(iid, session):
+            raise DomainError(409, "search_ended", "You already finished this search.")
+        checks = self._session_checks(iid, session)
+        if not checks:
+            return self.lost_view(iid, session) | {"commit": None}
+        stops = self._stops(checks)
+        started = min(started, parse_dt(stops[0]["at"]))
+        search = {"id": new_id("q", recorded), "item": doc["id"], "session": session, "started_at": iso(started),
+                  "ended_at": iso(recorded), "result": "gave_up", "found_at": None, "stops": stops}
+        n = len(stops)
+        where = names_line([self.short_path(s["location"]) for s in stops])
+        with self.repo.transaction(f"searched: {doc['name']} (gave up after {stops_words(n)})", when) as tx:
+            tx.body.append(f"- looked in {where}, {duration_words((recorded - started).total_seconds())}")
+            tx.append_jsonl(f"searches/{recorded.astimezone():%Y/%m/%d}.jsonl", [search])
+        self.store.add_search(search, tx.sha)
         return self.lost_view(iid, session) | {"commit": tx.sha}
 
     # ══ the map's layer (spec 043) ══════════════════════════════════════════
