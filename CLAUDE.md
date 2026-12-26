@@ -3,8 +3,8 @@
 Home object memory: catalogue + places + git-versioned sightings + search + a probabilistic locator,
 plus a 2D floor plan, a usage tracker, a wardrobe, checklists, events, a browsable commit history, habits learnt from
 history and an assistant pack (one file for a phone's AI chat, and its journal imported back), with a React dashboard.
-Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 040, 041, 043, and 046–052 are built;
-015, 019 and 022 were retired by 048; 024–026 are planned, and iteration 6 reserves 036–039, 042, 044 and 045 with no spec folder
+Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 037, 039–041, 043, and 046–052 are built;
+015, 019 and 022 were retired by 048; 024–026 are planned, and iteration 6 reserves 036, 038, 042, 044 and 045 with no spec folder
 yet: see `docs/roadmap.md`). `docs/architecture.md` explains the modules iteration by iteration; read its "Iteration 5"
 section before changing undo, lost mode, loans, bulk add or the web shell, and "Iteration 6, first slice" before changing
 patterns, the pack, the journal import or Get started.
@@ -61,6 +61,11 @@ patterns, the pack, the journal import or Get started.
 - Drag and the lost layer (043): a drop is an ordinary `placed` sighting. While a thing is held nothing on the page may change
   size (the plan would slide under the finger). Drop targets and counts are pure in `lib/planMove.ts`; `GET /api/plan/lost`
   counts finished, live searches and never feeds the locator.
+- Contents report (039, ADR-0023): `report.py` is read only; a past day is the tree at that day's last commit. Money is summed per
+  currency, never converted. `purchase.receipt_ref` is a photo: anything that lists blobs in use must count it.
+- QR labels (037, ADR-0024): `lib/qr.ts` is ours and pure (no library). A label holds the address from `data/config/labels.json`
+  and an id, never contents or a home address. `#/places/<id>` and `#/item/<id>` are printed on stickers: never change them.
+- On paper: `.no-print` hides, `@media print` is in `utilities.css`.
 - Get started (047): `create_places` is one commit and reuses same-named places; the sample is marked by
   `data/config/sample.json`, and `leave_sample()` only ever moves a repo carrying that marker to `data/set-aside/`.
 

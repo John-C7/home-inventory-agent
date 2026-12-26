@@ -267,10 +267,10 @@ def seed(world: World, rhythm: bool = False) -> dict:
             spec["purchase"] = {"price": PRICES[spec["name"]], "currency": "EUR"}
             more = BOUGHT.get(spec["name"])
             if more:
-                today = now().astimezone().date()
-                spec["purchase"] |= {"date": (today - timedelta(days=more["ago"])).isoformat(), "retailer": more["retailer"],
+                made = now().astimezone().date()
+                spec["purchase"] |= {"date": (made - timedelta(days=more["ago"])).isoformat(), "retailer": more["retailer"],
                                      "serial": more.get("serial"),
-                                     "warranty_until": (today + timedelta(days=more["warranty"])).isoformat() if "warranty" in more else None}
+                                     "warranty_until": (made + timedelta(days=more["warranty"])).isoformat() if "warranty" in more else None}
         if spec["name"] in HOMES:
             spec["home"] = ids[HOMES[spec["name"]]]
     item_ids = {spec["name"]: world.create_item(spec, step())["id"] for spec in specs + GARMENTS}
