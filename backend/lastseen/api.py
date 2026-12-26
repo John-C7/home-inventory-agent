@@ -92,6 +92,7 @@ class PurchaseIn(BaseModel):
     serial: str | None = Field(default=None, max_length=100)
     warranty_until: str | None = Field(default=None, max_length=10)
     retailer: str | None = Field(default=None, max_length=80)
+    receipt_ref: str | None = Field(default=None, max_length=64)          # a photo's sha (spec 039)
 
 
 class InventoryIn(BaseModel):
@@ -954,6 +955,18 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     @app.get("/api/search")
     def do_search(q: str = "", limit: int = 8):
         return world.search(q, max(1, min(limit, 50)))
+
+    # ── contents and value report (spec 039) ────────────────────────────────
+    @app.get("/api/report/contents")
+    def contents_report(as_of: str | None = None, by: str = "room"):
+        return world.contents_report(as_of, by)
+
+    @app.get("/api/report/contents.csv")
+    def contents_csv(as_of: str | None = None):
+        text = world.contents_csv(as_of)
+        name = f"lastseen-contents-{as_of or now().astimezone().date().isoformat()}.csv"
+        return Response(text, media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     # ── floor plan (spec 014) ───────────────────────────────────────────────
     @app.get("/api/plan")

@@ -72,6 +72,13 @@ def main(argv: list[str] | None = None) -> None:
     journal.add_argument("--apply", action="store_true", help="import the ready lines (default: only preview)")
     log_cmd = sub.add_parser("log", help="write the whole history as JSON lines for pattern mining (spec 049)")
     log_cmd.add_argument("--out", type=Path, help="the file to write (default: ~/lastseen-log.jsonl; - for stdout)")
+    report = sub.add_parser("report", help="a contents and value report for insurance, now or as of a past day (spec 039)")
+    report.add_argument("--as-of", help="a day, YYYY-MM-DD (default: now)")
+    report.add_argument("--by", choices=["room", "category"], default="room")
+    kind = report.add_mutually_exclusive_group()
+    kind.add_argument("--csv", action="store_true")
+    kind.add_argument("--json", action="store_true")
+    report.add_argument("--out", type=Path, help="the file to write (default: the terminal)")
     sub.add_parser("mcp", help="run the local stdio MCP server for personal AI agents (spec 052)")
     args = parser.parse_args(argv)
 
@@ -123,6 +130,23 @@ def main(argv: list[str] | None = None) -> None:
         out.write_text(text, encoding="utf-8", newline="\n")
         print(f"Wrote {out} ({_plural(len(pack['things']), 'thing', 'things')}, about {estimate_tokens(text):,} tokens). "
               f"{pack['coverage']['summary']}")
+        return
+    if args.cmd == "report":
+        import json
+        from .report import report_text
+        try:
+            text = world.contents_csv(args.as_of) if args.csv else None
+            if text is None:
+                rep = world.contents_report(args.as_of, args.by)
+                text = json.dumps(rep, ensure_ascii=False, indent=1) + "\n" if args.json else report_text(rep)
+        except DomainError as exc:
+            print(f"lastseen report: {exc.detail}", file=sys.stderr)
+            raise SystemExit(1) from None
+        if args.out and str(args.out) != "-":
+            args.out.expanduser().write_text(text, encoding="utf-8", newline="")
+            print(f"Wrote {args.out}.")
+        else:
+            sys.stdout.write(text)
         return
     if args.cmd == "log":
         import json

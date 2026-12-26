@@ -562,7 +562,8 @@ class HistoryMixin:
             parts = [f"{value.get('price'):.2f} {value.get('currency') or ''}".strip()
                      if value.get("price") is not None else None, value.get("date"),
                      value.get("serial") and f"S/N {value['serial']}",
-                     value.get("warranty_until") and f"warranty {value['warranty_until']}"]
+                     value.get("warranty_until") and f"warranty {value['warranty_until']}",
+                     "a receipt" if value.get("receipt_ref") else None]
             return " · ".join(p for p in parts if p) or None
         if key == "wardrobe":
             parts = [value.get("size") and f"size {value['size']}", value.get("material"),
