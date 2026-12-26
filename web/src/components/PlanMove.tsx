@@ -36,7 +36,7 @@ export function MoveThingDialog({ thing, onClose, onMove }: {
   );
 }
 
-export const LOST_DAYS = [{ id: "30", label: "Last 30 days" }, { id: "90", label: "Last 90 days" }, { id: "365", label: "Last year" }, { id: "", label: "Everything" }];
+export const LOST_DAYS = [{ id: "30", label: "30 days" }, { id: "90", label: "90 days" }, { id: "365", label: "A year" }, { id: "", label: "Everything" }];
 
 /** What the lost-and-found layer counts, over which days, and what its colours mean. */
 export function LostBar({ metric, onMetric, days, onDays }: {

@@ -333,6 +333,7 @@
   /* what's held and where it would go: over the plan, so nothing moves under the finger */
   .plan-status { position: absolute; left: var(--space-2); right: var(--space-2); top: var(--space-2); z-index: 1; margin: 0; padding: var(--space-3);
     border-radius: var(--r-md); background: var(--toast-bg); color: var(--toast-ink); font: 600 var(--text-sm) / 1.35 var(--font-ui); pointer-events: none; }
+  @media (min-width: 560px) { .plan-status { top: auto; right: auto; bottom: var(--space-3); left: 50%; translate: -50%; } }   /* the open list is often at the top */
   .plan-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   @media (max-width: 559.98px) {
     .plan-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
