@@ -31,8 +31,8 @@ flowchart TB
   ai --> mcp --> world
   cli --> world
   world -.-> closet
-  world -- "1. commit" --> git
-  world -- "2. copy" --> db
+  world -- "first: commit" --> git
+  world -- "then: copy" --> db
   world --> blobs
   world --> config
   world -.-> hook

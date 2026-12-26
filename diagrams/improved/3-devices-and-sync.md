@@ -1,6 +1,7 @@
 # Devices and sync: improved
 
 > **Proposed. Not built.** It extends the pairing in [spec 026](../../specs/026-phone-and-assistants/spec.md). It has to exist before a phone app does.
+> It changes one rule, so it needs an ADR: [ADR-0010](../../docs/adr/0010-phone-and-assistants-through-local-mcp-and-a-tailnet-pwa.md) has the phone preview every write. Here a tap on a known thing and place saves at once, with Undo. Typed sentences still preview first.
 
 ## Pairing a phone
 
@@ -28,12 +29,12 @@ sequenceDiagram
 ```mermaid
 flowchart LR
   req["A request"] --> where{"From this<br/>computer?"}
-  where -- "yes" --> all["Everything"]
+  where -- "yes" --> all["Everything<br/>(assistants keep their<br/>preview, then apply)"]
   where -- "no" --> key{"A key that's<br/>still allowed?"}
-  key -- "no" --> refuse["401, nothing else"]
+  key -- "no" --> refuse["Only the empty app page<br/>and pairing with a code"]
   key -- "yes" --> what{"What does<br/>it want?"}
-  what -- "look, log, undo" --> ok["Allowed"]
-  what -- "settings, backup,<br/>clean-up, rebuild" --> only["Refused: only on<br/>the computer"]
+  what -- "look, log, undo,<br/>edit a thing" --> ok["Allowed"]
+  what -- "delete, archive, settings,<br/>backup, clean-up, rebuild" --> only["Refused: only on<br/>the computer"]
 
   classDef app fill:#dbeafe,stroke:#2563eb,color:#0f172a
   classDef new fill:#dcfce7,stroke:#15803d,color:#0f172a,stroke-width:2px
@@ -59,11 +60,16 @@ sequenceDiagram
   loop each change, oldest first
     P->>A: op id + the change + when it happened
     A->>V: save
-    V-->>P: commit id
-    P->>P: take it out of the outbox
+    alt saved
+      V-->>P: commit id
+      P->>P: take it out of the outbox
+    else refused, for example the place is gone
+      V-->>P: why
+      P->>P: set it aside, show it to you, go on with the next
+    end
   end
   P->>A: what changed since commit abc123?
-  A-->>P: the changed things and places, and the new commit
+  A-->>P: everything that changed, removals and undos too, and the new commit
   Note over P: if abc123 isn't known any more, fetch everything again
 ```
 
@@ -75,8 +81,8 @@ sequenceDiagram
 
 | Where | New | Why |
 |---|---|---|
-| Commit message | `Op:` trailer | The same change sent twice is saved once, even after SQLite is rebuilt |
-| SQLite `commits` | `op` column | To look that up quickly |
+| World repo | an `ops/` log: the op id, written in the same commit as its change | The same change sent twice is saved once, even after SQLite is rebuilt or the history is squashed |
+| SQLite | an `ops` table | To look that up quickly |
 | `data/config/` | Paired devices: name, key hash, last used | To know a phone, and to remove a lost one. Never in git or in a backup |
 
-Squashing the history also drops the old op ids. So squash only once every paired phone's outbox is empty.
+After the history is squashed, the phone's last commit isn't known any more, so it fetches everything again. Its outbox still works, because the `ops/` log is kept.

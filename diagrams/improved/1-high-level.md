@@ -25,7 +25,7 @@ flowchart TB
     blobs[("Photos<br/>and settings")]
   end
 
-  safe["Your backup place<br/>encrypted: history, photos, settings"]
+  safe["Your backup place<br/>encrypted: history, photos, some settings"]
 
   browser --> guard
   phone -.-> guard
@@ -37,8 +37,8 @@ flowchart TB
   mcp --> views
   mcp --> gate
   cli --> gate
-  gate -- "1. commit" --> git
-  gate -- "2. copy" --> db
+  gate -- "first: commit" --> git
+  gate -- "then: copy" --> db
   gate --> blobs
   views --> db
   feed --> db
@@ -57,6 +57,6 @@ flowchart TB
   class guard,gate,feed,jobs,safe,phone new
 ```
 
-**What stays, on purpose:** git as the truth, SQLite as a copy, one program, no cloud account, no second database server. In a test with 2,000 made-up things a thing's page took 20 ms, so speed isn't the problem to solve.
+**What stays, on purpose:** git as the truth, SQLite as a copy, one program, no cloud account, no second database server. In a test with 2,000 made-up things a thing's page took about 20 ms, so speed isn't the problem to solve.
 
 Next: [saving](2-saving.md) · [devices and sync](3-devices-and-sync.md) · [jobs and backups](4-jobs-and-backups.md) · [why, and in what order](../design-note.md)

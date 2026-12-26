@@ -48,5 +48,5 @@ flowchart LR
 | A host name you allowed, no API token set | The same | Everything, storage and backup settings included |
 | A host name you allowed, API token set | One shared token | Everything. But the dashboard doesn't send a token, so it stops working on the phone |
 
-- The push can also run by itself after git is packed (every 250 saves, or when you press Compact), if you turn that on.
+- If you turn it on, the push also runs when you press Compact or run `lastseen compact`. The packing that happens by itself every 250 saves doesn't push.
 - Photos are only in `lastseen export`. No automatic backup includes them.

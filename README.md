@@ -208,8 +208,8 @@ flowchart TB
   guard --> api --> world
   ai --> mcp --> world
   cli --> world
-  world -- "1. commit" --> git
-  world -- "2. copy" --> db
+  world -- "first: commit" --> git
+  world -- "then: copy" --> db
   world --> blobs
   world --> config
   world -.-> hook

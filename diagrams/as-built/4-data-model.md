@@ -82,7 +82,7 @@ erDiagram
 |---|---|---|
 | One YAML file per thing | `items/<id>.yaml` | A thing's git log is its history |
 | One YAML file per list | categories, places, outfits, lists, routines | Small, and read whole |
-| Append-only logs, one file per day | sightings, checks, uses, laundry, events, searches, loans | Nothing is ever deleted. An undo adds a line that takes another back |
+| Append-only logs, one file per day | sightings, checks, uses, laundry, events, searches, loans | Nothing is deleted: an undo adds a line that takes another back |
 | SQLite only | the commit index | Built from the commit messages and changed files |
 
 `last_seen` is stored twice on purpose: in the log as a fact, and in the item's file so its history reads well.
