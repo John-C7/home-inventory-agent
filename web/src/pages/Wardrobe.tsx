@@ -52,7 +52,7 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
   const groups = useMemo(() => groupClothes(filterClothes(garments, show, looking)), [garments, show, looking]);
   const end = useCallback((el: HTMLElement | null) => {
     if (!el) return;
-    const io = new IntersectionObserver((seen) => { if (seen.some((s) => s.isIntersecting)) setRoom((n) => n + MORE); }, { rootMargin: "1600px" });
+    const io = new IntersectionObserver((seen) => { if (seen.some((s) => s.isIntersecting)) setRoom((n) => n + MORE); }, { rootMargin: "800px" });
     io.observe(el);
     return () => io.disconnect();
   }, []);

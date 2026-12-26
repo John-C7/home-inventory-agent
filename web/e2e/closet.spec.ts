@@ -100,6 +100,13 @@ test("photos become garments, twice is spotted, and Undo takes them back", async
   await shot(page, info, "closet-again");
   await dialog.getByRole("button", { name: "Cancel" }).click();
 
+  await plate.locator(".plate-name").click();
+  await expect(page.locator(".thumb.cutout")).toBeVisible();
+  await expect(page.locator(".crumb .plate-tag")).toHaveText(/^[0-9a-f]{7}$/);
+  await noSideways(page);
+  await shot(page, info, "closet-item");
+  await page.goto("/#/wardrobe");
+
   const undone = await page.request.post(`/api/commits/${commit}/undo`, { headers: H });
   expect(undone.ok()).toBe(true);
   await page.reload();

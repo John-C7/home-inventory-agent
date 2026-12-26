@@ -99,7 +99,7 @@ class Vision:
     def status(self) -> dict:
         missing = [f for f in FILES if not self._present(f)]
         why = ("" if self.ready else "onnxruntime isn't installed: run `make install`." if not package_installed()
-               else "run `make models` once to download them.")
+               else "run “make models” once to download them (on Windows, “./dev.ps1 models”).")
         return {"ready": self.ready, "why": why, "download_bytes": sum(f.bytes for f in missing),
                 "models": [{"name": f.name, "what": f.what, "bytes": f.bytes, "licence": f.licence, "present": self._present(f)}
                            for f in FILES]}

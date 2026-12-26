@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText, useApi } from "./api";
 import { AppCtx, type AddItemInit, type ChangeOptions, type Ctx, type LogOptions } from "./app-context";
 import { CommandPalette, ShortcutsDialog } from "./components/CommandPalette";
@@ -24,21 +24,29 @@ import type { Category, Place } from "./types";
 /** Every page but Find arrives when it's first opened (spec 053). A page that won't load usually means the app was rebuilt
  * under an open tab: reload once to get the new files, then let the boundary say what's wrong. */
 const RELOADED = "lastseen.reloaded";
-function page<P extends object>(load: () => Promise<React.ComponentType<P>>) {
-  return lazy(async () => {
-    try {
-      const component = await load();
-      sessionStorage.removeItem(RELOADED);
-      return { default: component };
-    } catch (e) {
-      if (!sessionStorage.getItem(RELOADED) && navigator.onLine) {
+type Loaded<P> = React.ComponentType<P> & { load: () => Promise<unknown> };
+/** Not React.lazy: that waits a moment before it swaps its placeholder, even when the page is already here. */
+function page<P extends object>(load: () => Promise<React.ComponentType<P>>): Loaded<P> {
+  let Page: React.ComponentType<P> | null = null;
+  const get = async () => { Page = await load(); };
+  function LoadedPage(props: P) {
+    const [failed, setFailed] = useState<{ error: unknown } | null>(null);
+    const [, arrived] = useState(false);
+    useEffect(() => {
+      if (Page) return;
+      let here = true;
+      get().then(() => { sessionStorage.removeItem(RELOADED); if (here) arrived(true); }, (error: unknown) => {
+        if (!here) return;
+        if (sessionStorage.getItem(RELOADED) || !navigator.onLine) { setFailed({ error }); return; }
         sessionStorage.setItem(RELOADED, "1");
         window.location.reload();
-        return new Promise<never>(() => undefined);
-      }
-      throw e;
-    }
-  });
+      });
+      return () => { here = false; };
+    }, []);
+    if (failed) throw failed.error;
+    return Page ? <Page {...props} /> : <div className="page"><Skeleton variant="page" label="Opening the page" /></div>;
+  }
+  return Object.assign(LoadedPage, { load: get });
 }
 const AssistantPage = page(() => import("./pages/Assistant").then((m) => m.AssistantPage));
 const CategoriesPage = page(() => import("./pages/Categories").then((m) => m.CategoriesPage));
@@ -57,12 +65,11 @@ const PlacesPage = page(() => import("./pages/Places").then((m) => m.PlacesPage)
 const ReportPage = page(() => import("./pages/Report").then((m) => m.ReportPage));
 const SettingsPage = page(() => import("./pages/Settings").then((m) => m.SettingsPage));
 const TodayPage = page(() => import("./pages/Today").then((m) => m.TodayPage));
-const wardrobe = () => import("./pages/Wardrobe");
-const WardrobePage = page(() => wardrobe().then((m) => m.WardrobePage));
+const WardrobePage = page(() => import("./pages/Wardrobe").then((m) => m.WardrobePage));
 
 /** Once Find has settled, fetch the pages people open next, one at a time, so opening them doesn't wait. */
 function warmUp(): () => void {
-  const next: (() => Promise<unknown>)[] = [() => import("./pages/Today"), wardrobe, () => import("./pages/Map"), () => import("./pages/Items"), () => import("./pages/ItemPage")];
+  const next = [TodayPage.load, WardrobePage.load, MapPage.load, ItemsPage.load, ItemPage.load];
   let timer = 0;
   const step = () => { const load = next.shift(); if (load) void load().catch(() => undefined).then(() => { timer = window.setTimeout(step, 150); }); };
   timer = window.setTimeout(step, 1500);
@@ -234,7 +241,7 @@ function Shell({ bumpScopes }: { bumpScopes: (scopes?: Scope[]) => void }) {
         theme={theme} onTheme={setTheme} gitDetails={gitDetails} onGitDetails={setGitDetails} onShortcuts={() => setHelp(true)}
         settingsOpen={settings} setSettingsOpen={setSettings} onBackup={openBackup} />
       <HealthBanner onBack={onHealthBack} />
-      <main id="main" tabIndex={-1}><PageBoundary key={route.nav}><Suspense fallback={<div className="page"><Skeleton variant="page" label="Opening the page" /></div>}>{page}</Suspense></PageBoundary></main>
+      <main id="main" tabIndex={-1}><PageBoundary key={route.nav}>{page}</PageBoundary></main>
       <TabBar active={active} onLog={() => openLog()} onMore={() => setMore(true)} moreOpen={more} />
       <MoreSheet open={more} onClose={() => setMore(false)} active={active} />
 

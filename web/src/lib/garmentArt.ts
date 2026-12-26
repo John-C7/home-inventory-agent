@@ -40,6 +40,7 @@ const ART = {
   tie: { body: "M42 8 H58 L55 22 L64 74 L50 93 L36 74 L45 22 Z", seams: "M45 22 H55 M42 46 L60 58 M39 60 L62 73" },
   belt: { body: "M8 42 H92 V58 H8 Z", seams: "M66 50 H67 M74 50 H75 M82 50 H83", shade: "M8 42 H26 V58 H8 Z M13 46 V54 H21 V46 Z" },
   saree: { body: "M34 10 H66 L70 34 L84 90 C62 95 38 95 16 90 L30 34 Z", seams: "M66 10 L30 44 M30 34 H70 M44 40 L36 92 M52 38 L50 93 M60 36 L64 92", shade: "M66 10 L30 44 L24 58 L70 24 Z" },
+  watch: { body: "M39 6 H61 L64 28 C78 36 78 64 64 72 L61 94 H39 L36 72 C22 64 22 36 36 28 Z", seams: "M50 30 C76 30 76 70 50 70 C24 70 24 30 50 30 M50 38 V50 L58 55 M43 14 H57 M43 86 H57", shade: "M39 6 H61 L64 28 H36 Z M36 72 H64 L61 94 H39 Z" },
   hanger: { body: "M50 34 L90 66 C94 70 91 75 86 75 H14 C9 75 6 70 10 66 Z M50 43 L22 67 H78 Z", seams: "M50 34 V28 C58 26 58 15 50 15 C45 15 42 18 42 22" },
 } satisfies Record<string, Art>;
 export type ArtKind = keyof typeof ART;
@@ -56,7 +57,7 @@ const WORDS: [RegExp, ArtKind][] = [
   [/\b(sandals?|flip-?flops?|slippers?|sliders?|chappals?|crocs)\b/, "sandal"], [/\b(heels?|pumps|stilettos?)\b/, "heel"],
   [/\b(shoes?|sneakers?|trainers?|loafers?|oxfords|brogues)\b/, "sneaker"], [/\b(shirts?|blouses?|flannel)\b/, "shirt"],
   [/\b(caps?|hats?)\b/, "cap"], [/\bbeanies?\b/, "beanie"], [/\b(scarf|scarves|stole|dupatta|shawl)\b/, "scarf"], [/\b(gloves?|mittens?)\b/, "gloves"],
-  [/\bsocks?\b/, "socks"], [/\bties?\b/, "tie"], [/\bbelts?\b/, "belt"], [/\btops?\b/, "tee"],
+  [/\bsocks?\b/, "socks"], [/\b(watch|watches|smartwatch)\b/, "watch"], [/\bties?\b/, "tie"], [/\bbelts?\b/, "belt"], [/\btops?\b/, "tee"],
 ];
 const BY_CATEGORY: Record<string, ArtKind> = { tops: "tee", bottoms: "trousers", outerwear: "jacket", footwear: "sneaker" };
 
