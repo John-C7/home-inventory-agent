@@ -960,6 +960,10 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     def get_plan(item: str | None = None):
         return world.plan(item)
 
+    @app.get("/api/plan/lost")
+    def lost_places(days: int | None = None):
+        return world.lost_places(days)
+
     @app.put("/api/plan")
     def put_plan(body: PlanIn):
         return world.save_plan(body.places)

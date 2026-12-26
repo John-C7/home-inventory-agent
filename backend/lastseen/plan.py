@@ -179,15 +179,16 @@ class PlanMixin:
                       "last_seen": doc.get("last_seen"),
                       # the map's "Check: 1 … → 2 …" leaves out places you ruled out lately (spec 033)
                       "checked_not_at": self.checked_not_at(doc, self.store.checks_for(doc["id"]))}
-        pins: dict[str, list[str]] = defaultdict(list)
+        pins: dict[str, list[dict]] = defaultdict(list)
         for it in self.store.items():
             if it.get("last_seen"):
-                pins[it["last_seen"]["location"]].append(it["name"])
+                pins[it["last_seen"]["location"]].append({"id": it["id"], "name": it["name"]})
 
         def node(loc: dict, geometry: dict | None, proposed: bool) -> dict:
+            here = sorted(pins.get(loc["id"], []), key=lambda t: (t["name"], t["id"]))
             return {"id": loc["id"], "name": loc["name"], "kind": loc["kind"], "phrase": self.phrase(loc["id"]),
                     "geometry": geometry, "proposed": proposed, "heat": round(heat.get(loc["id"], 0.0), 4),
-                    "items": sorted(pins.get(loc["id"], []))}
+                    "items": [t["name"] for t in here], "things": here}
 
         out_rooms = []
         for room in rooms:

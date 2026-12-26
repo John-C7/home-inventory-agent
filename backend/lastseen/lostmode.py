@@ -33,6 +33,7 @@ HINT_DAYS = 30               # trips and away places from the last month
 MAX_HINTS = 4
 MAX_SIMILAR = 4
 RULED_OUT_HOURS = 24         # a "not there" from the last day counts as ruled out (030's RULED_OUT_MS)
+ENOUGH_SEARCHES = 5          # fewer finished searches than this and the map's layer says it's early days (043)
 COST_MIN_SAMPLES = 3
 COST_CHANGE = 0.5            # suggest when the searches took 50% longer or shorter than the set time
 MAX_GAP_S = 3600             # a longer gap is a break, not a search
@@ -139,6 +140,17 @@ def cost_suggestions(observed: dict[str, list[float]], current: Callable[[str], 
         rows.append({"location": lid, "current_s": cur, "observed_s": observed_s, "samples": len(gaps)})
     return sorted(rows, key=lambda r: (-r["samples"], -abs(r["observed_s"] - r["current_s"]) / r["current_s"],
                                        r["location"]))
+
+
+def tally(searches: list[dict]) -> dict[str, dict[str, dict[str, int]]]:
+    """{place: {item: {"found": n, "missed": n}}} over finished searches: a find counts for where it ended, every "not
+    here" for where you looked (spec 043). Pure."""
+    out: dict[str, dict[str, dict[str, int]]] = {}
+    for s in searches:
+        for stop in s.get("stops") or []:
+            per = out.setdefault(stop["location"], {}).setdefault(s["item"], {"found": 0, "missed": 0})
+            per["found" if stop.get("result") == "found" else "missed"] += 1
+    return out
 
 
 class LostModeMixin:
@@ -366,6 +378,30 @@ class LostModeMixin:
                 tx.append_jsonl(f"searches/{recorded.astimezone():%Y/%m/%d}.jsonl", [search])
             self.store.add_search(search, tx.sha)
         return self.lost_view(iid, session) | {"commit": tx.sha}
+
+    # ══ the map's layer (spec 043) ══════════════════════════════════════════
+    def lost_places(self, days: int | None = None) -> dict:
+        """Where things turned up and where you looked in vain, from finished searches in the last `days`. Reads only."""
+        if days is not None and not 1 <= days <= 3650:
+            raise DomainError(422, "validation_error", "days is 1 to 3650, or left out for everything.", field="days")
+        since = now() - timedelta(days=days) if days else None
+        searches = [s for s in self.store.searches() if since is None or parse_dt(s["ended_at"]) >= since]
+        rows, unplaced = [], 0
+        for lid, items in tally(searches).items():
+            found, missed = (sum(c[k] for c in items.values()) for k in ("found", "missed"))
+            if lid not in self.locations:
+                unplaced += found + missed
+                continue
+            loc = self.locations[lid]
+            names = [{"id": iid, "name": (self.store.item(iid) or {}).get("name", iid), **c} for iid, c in items.items()]
+            rows.append({"id": lid, "name": loc["name"], "kind": loc["kind"], "phrase": self.phrase(lid),
+                         "room": next((a for a in self.ancestors(lid) if self.locations[a]["kind"] == "room"), None),
+                         "found": found, "missed": missed,
+                         "items": sorted(names, key=lambda i: (-i["found"], -i["missed"], i["name"].lower()))})
+        rows.sort(key=lambda r: (-r["found"], -r["missed"], r["phrase"].lower()))
+        ended = sum(s["result"] == "found" for s in searches)
+        return {"days": days, "searches": len(searches), "found": ended, "gave_up": len(searches) - ended,
+                "enough": len(searches) >= ENOUGH_SEARCHES, "places": rows, "unplaced": unplaced}
 
     # ══ learning ════════════════════════════════════════════════════════════
     def search_cost_suggestions(self) -> list[dict]:

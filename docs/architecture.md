@@ -315,7 +315,7 @@ On the web, `components/CommitDetail.tsx` (`CommitView`, with a `git` switch) is
 | `place: set up N places` | Get started's batch of places ("You set up N places"), kind `plan` |
 | `Via:` trailer | on any commit made by a journal import |
 
-## Iteration 6, map slice (041)
+## Iteration 6, map slice (041, 043)
 
 ### Drawing and templates
 `PlanMixin.add_places(label, rows)` (`POST /api/plan/places`) takes rooms, furniture and spots with their boxes and writes one
@@ -325,9 +325,15 @@ such a commit back (ADR-0022): the difference between `locations.yaml` at the co
 On the web, `PlanSvg` has a third mode, `draw`; the snapping, the rubber band and the search for a free wall are pure in
 `lib/planDraw.ts`, and the furniture, rooms and homes are data in `lib/planTemplates.ts`.
 
+### Moving things, and where they get lost
+`PlanSvg`'s fourth mode, `move`, fans out what's on a piece of furniture as labels and carries one with pointer events; the drop
+target (an open list, then furniture, then the room) is pure in `lib/planMove.ts`. A drop posts an ordinary sighting.
+`GET /api/plan/lost` tallies `searches/` per place: the find counts for its place and every "not here" as a miss, undone
+searches left out. The plan paints it in four steps with the number on each box, and `LostList` says it in words.
+
 ### CI and browser tests
 `.github/workflows/ci.yml` runs `make check`, then Playwright against two temporary homes: an empty one (`inventory.spec.ts`)
-and the sample (`plan.spec.ts`, desktop and phone). Screenshots in light and dark are kept as an artifact for 14 days.
+and the sample (`plan.spec.ts`, `move.spec.ts`, desktop and phone). Screenshots in light and dark are kept as an artifact for 14 days.
 
 ## Known limits
 

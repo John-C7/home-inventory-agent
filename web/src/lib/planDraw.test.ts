@@ -7,7 +7,7 @@ import { drawnRows, FURNITURE, furnitureRows, homeRows, HOMES, roomRows, ROOMS, 
 const SNAPS = "SC-041-08", WALL = "SC-041-09", VALID = "SC-041-10";
 
 const box = (x: number, y: number, w: number, d: number): Box => ({ x, y, w, d, h: 1, z: 0 });
-const node = { phrase: "", heat: 0, items: [] as string[], proposed: false };
+const node = { phrase: "", heat: 0, items: [] as string[], things: [], proposed: false };
 const makeRoom = (id: string, g: Box, zones: [string, Box][] = [], proposed = false): PlanRoom => ({
   ...node, id, name: id, kind: "room", geometry: g, proposed,
   zones: zones.map(([zid, zg]) => ({ ...node, id: zid, name: zid, kind: "zone" as const, geometry: zg, spots: [] })),
