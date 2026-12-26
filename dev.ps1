@@ -1,6 +1,6 @@
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("install", "build", "seed", "api", "web", "test", "typecheck", "check", "mcp", "compact", "rebuild")]
+    [ValidateSet("install", "build", "seed", "api", "web", "test", "typecheck", "check", "mcp", "compact", "rebuild", "models")]
     [string]$Command = "check",
     [int]$Port = 8000
 )
@@ -21,6 +21,9 @@ switch ($Command) {
     }
     "rebuild" {
         Push-Location "$Root\backend"; uv run lastseen rebuild; Pop-Location
+    }
+    "models" {
+        Push-Location "$Root\backend"; uv run lastseen models; Pop-Location
     }
     "compact" {
         Push-Location "$Root\backend"; uv run lastseen compact; Pop-Location

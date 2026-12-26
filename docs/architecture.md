@@ -360,3 +360,10 @@ and the sample (`plan`, `move`, `report` and `labels.spec.ts`, desktop and phone
 - `rebuild()` reads the working tree, which is safe because start-up sets anything uncommitted aside first
   (ADR-0011); reading from HEAD instead is 040 T13.
 - The *(manual)* scenarios of 027–035 are checked by hand until the Playwright pass (roadmap phase 5).
+
+## Iteration 6, wardrobe slice (053)
+`digitise.py` (a mixin of `World`) takes one photo: `photos.py` cleans and stores it, `closet.py` or `vision.py` cuts the garment
+out, and the cut-out is stored as a `.webp` blob. `vision.py` turns the cut-out into a vector and compares it with the words'
+vectors in `closet_labels.npy`, and with the garments already here. The answer is only a suggestion; the browser shows it in
+fields, and `add_garments` writes what you kept as one commit. In the web app `lib/closet.ts` groups and filters, and
+`lib/garmentArt.ts` holds the drawings for garments without a picture.

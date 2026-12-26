@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 MAX_BYTES = 20 * 1024 * 1024
@@ -54,29 +55,59 @@ def normalise_upload(data: bytes) -> bytes:
     return heif_to_jpeg(data) if is_heif(data) else data
 
 
-def blob_path(root: Path, sha: str) -> Path:
-    return root / sha[:2] / f"{sha}.jpg"
+# A blob is a photo (.jpg) or, since spec 053, a garment's cut-out picture (.webp, which can be transparent).
+SUFFIXES = {".jpg": "image/jpeg", ".webp": "image/webp"}
 
 
-def store_photo(root: Path, data: bytes) -> dict:
-    """Re-encode as JPEG without any metadata. Returns {sha, width, height, bytes}."""
+def blob_path(root: Path, sha: str, suffix: str = ".jpg") -> Path:
+    return root / sha[:2] / f"{sha}{suffix}"
+
+
+def find_blob(root: Path, sha: str) -> Path | None:
+    """The file of a blob, whichever kind it is, or None."""
+    if not SHA_RE.fullmatch(sha or ""):
+        return None
+    return next((p for s in SUFFIXES if (p := blob_path(root, sha, s)).is_file()), None)
+
+
+def blob_files(root: Path) -> list[Path]:
+    return sorted(p for p in root.rglob("*") if p.suffix in SUFFIXES and p.is_file()) if root.exists() else []
+
+
+def open_upload(data: bytes) -> Image.Image:
+    """An uploaded picture, the right way up and no bigger than we keep. Its metadata is left behind on saving."""
     data = normalise_upload(data)
     if len(data) > MAX_BYTES:
         raise PhotoError(413, "photo_too_large", "Photos must be 20 MB or smaller.")
     try:
         img = Image.open(io.BytesIO(data))
         img.load()
-    except (UnidentifiedImageError, OSError) as exc:
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise PhotoError(415, "unsupported_photo",
                          "Upload a JPEG, PNG, WebP or HEIC image.") from exc
     img = ImageOps.exif_transpose(img)          # keep the orientation, then drop all EXIF
-    img = img.convert("RGB")
     img.thumbnail((MAX_EDGE, MAX_EDGE))
+    return img
+
+
+def store_photo(root: Path, data: bytes) -> dict:
+    """Re-encode as JPEG without any metadata. Returns {sha, width, height, bytes}."""
+    return store_image(root, open_upload(data).convert("RGB"))
+
+
+def store_image(root: Path, img: Image.Image) -> dict:
+    """Keep a picture under the sha256 of its bytes: transparent ones as WebP, the rest as JPEG, no metadata."""
     buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=88, optimize=True)  # no exif= → no metadata written
+    if img.mode == "RGBA":
+        suffix = ".webp"
+        clean = Image.fromarray(np.asarray(img))        # pixels only: nothing in `info` comes along
+        clean.save(buf, format="WEBP", quality=84, method=6)
+    else:
+        suffix = ".jpg"
+        img.save(buf, format="JPEG", quality=88, optimize=True)  # no exif= → no metadata written
     out = buf.getvalue()
     sha = hashlib.sha256(out).hexdigest()
-    path = blob_path(root, sha)
+    path = blob_path(root, sha, suffix)
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(out)
@@ -84,4 +115,4 @@ def store_photo(root: Path, data: bytes) -> dict:
 
 
 def photo_exists(root: Path, sha: str) -> bool:
-    return bool(SHA_RE.fullmatch(sha or "")) and blob_path(root, sha).exists()
+    return find_blob(root, sha) is not None

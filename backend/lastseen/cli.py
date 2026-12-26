@@ -40,6 +40,8 @@ def main(argv: list[str] | None = None) -> None:
     arch.add_argument("--squash", action="store_true", help="squash history to a single snapshot after writing the bundle")
     prune = sub.add_parser("prune-blobs", help="report or remove orphan photo blobs not referenced by data/world")
     prune.add_argument("--apply", action="store_true", help="actually delete orphan blobs (default: dry-run)")
+    mod_p = sub.add_parser("models", help="download the two small models that label photos of clothes (spec 053)")
+    mod_p.add_argument("--status", action="store_true", help="only say which are here")
     sync_p = sub.add_parser("sync", help="configure or push opt-in private remote backup sync for data/world")
     sync_p.add_argument("sync_cmd", choices=["status", "configure", "push"], default="status", nargs="?")
     sync_p.add_argument("--url", type=str, help="private remote git URL or bare repo path (for configure)")
@@ -198,6 +200,20 @@ def main(argv: list[str] | None = None) -> None:
         verb = "Removed" if not res["dry_run"] else "Found"
         print(f"{verb} {_plural(res['orphan_count'], 'orphan photo', 'orphan photos')} "
               f"({res['reclaimed_bytes']:,} B; {res['referenced_count']} referenced).")
+        return
+    if args.cmd == "models":
+        from .vision import ModelError
+        vision = world.vision
+        if not args.status:
+            try:
+                vision.download(lambda text: print(text, flush=True))
+            except ModelError as exc:
+                raise SystemExit(str(exc)) from None
+        st = vision.status()
+        for m in st["models"]:
+            print(f"{'ready  ' if m['present'] else 'missing'}  {m['what']}: {m['name']} ({m['bytes'] / 1e6:.0f} MB, {m['licence']})")
+        print("Photos of clothes are labelled on this computer." if st["ready"] else
+              "Labels are off: " + st["why"])
         return
     if args.cmd == "sync":
         from . import sync as sync_module

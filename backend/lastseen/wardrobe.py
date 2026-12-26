@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 
+from .closet import garment_tag
 from .errors import DomainError
 from .usage import _day, names_line, streak, window
 from .util import iso, new_id, now, parse_dt, parse_when, slugify
@@ -166,7 +167,7 @@ class WardrobeMixin:
             price = (g.get("purchase") or {}).get("price")
             last = worn_days[-1] if worn_days else None
             rows.append({
-                "item": self._lite(g), "slot": eff["slot"], "wardrobe": g.get("wardrobe"),
+                "item": self._lite(g), "tag": garment_tag(g["id"]), "slot": eff["slot"], "wardrobe": g.get("wardrobe"),
                 "purchase": g.get("purchase"), "wears_period": in_period, "wears_total": len(us),
                 "last_worn": last,
                 "days_since_worn": (anchor - date.fromisoformat(last)).days if last else None,
