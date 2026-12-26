@@ -1,6 +1,6 @@
 # 039: A contents and value report, as of any day
 
-**Repo:** lastseen   **Status:** in progress   **Date:** 2026-12-26
+**Repo:** lastseen   **Status:** done   **Date:** 2026-12-26
 **Depends on:** 001 (purchase), 020 (time travel), 035 (CSV rules, backups), 051 (serial, warranty)
 **Decisions:** ADR-0023
 

@@ -26,6 +26,7 @@ import { GetStartedPage } from "./pages/GetStarted";
 import { HistoryPage } from "./pages/History";
 import { ItemPage } from "./pages/ItemPage";
 import { ItemsPage } from "./pages/Items";
+import { LabelsPage } from "./pages/Labels";
 import { ListsPage } from "./pages/Lists";
 import { LostModePage } from "./pages/LostMode";
 import { MapPage } from "./pages/Map";
@@ -225,6 +226,7 @@ function pageFor(route: Route, searchRef: React.RefObject<HTMLInputElement | nul
   const { path, params, nav } = route;
   let page;
   if (path.startsWith("#/place/")) page = <PlacePage key={nav} id={decodeURIComponent(path.slice(8))} />;
+  else if (path.startsWith("#/places/")) page = <PlacePage key={nav} id={decodeURIComponent(path.slice(9))} />;     // printed labels (037)
   else if (path.startsWith("#/item/")) page = <ItemPage key={nav} id={decodeURIComponent(path.slice(7))} />;
   else if (path.startsWith("#/lost/")) page = <LostModePage key={nav} id={decodeURIComponent(path.slice(7))} params={params} />;
   else if (path === "#/" || path === "#") page = <FindPage key={nav} searchRef={searchRef} params={params} />;
@@ -239,6 +241,7 @@ function pageFor(route: Route, searchRef: React.RefObject<HTMLInputElement | nul
   else if (path === "#/organise") page = <OrganisePage key={nav} />;
   else if (path === "#/history") page = <HistoryPage key={nav} params={params} />;
   else if (path === "#/assistant") page = <AssistantPage key={nav} />;
+  else if (path === "#/labels") page = <LabelsPage key={nav} params={params} />;
   else if (path === "#/report") page = <ReportPage key={nav} params={params} />;
   else if (path === "#/settings") page = <SettingsPage key={nav} />;
   else if (path === "#/start") page = <GetStartedPage key={nav} />;

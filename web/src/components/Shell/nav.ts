@@ -20,6 +20,7 @@ export const CATALOGUE: NavLink[] = [
   { hash: "#/history", label: "History", icon: "history" },
   { hash: "#/wardrobe", label: "Wardrobe", icon: "shirt" },
   { hash: "#/map", label: "Map", icon: "map" },
+  { hash: "#/labels", label: "Labels", icon: "tag" },
   { hash: "#/report", label: "Contents report", icon: "copy" },
   { hash: "#/settings", label: "Settings", icon: "gear" },
   { hash: "#/start", label: "Get started", icon: "flag" },
@@ -34,7 +35,7 @@ export const MORE_ON_PHONE: NavLink[] = [
 /** Which menu entry a route belongs to: an item page is under Items, a place under Places. */
 export function activeHash(path: string): string {
   if (path.startsWith("#/item/")) return "#/items";
-  if (path.startsWith("#/place/")) return "#/places";
+  if (path.startsWith("#/place/") || path.startsWith("#/places/")) return "#/places";
   if (path.startsWith("#/lost/")) return "#/";           // lost mode is part of Find (spec 033)
   return path;
 }

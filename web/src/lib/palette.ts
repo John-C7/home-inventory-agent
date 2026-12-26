@@ -46,6 +46,7 @@ export const PALETTE_TARGETS: PaletteTarget[] = [
   { id: "categories", label: "Categories", hash: "#/categories", keywords: "types" },
   { id: "organise", label: "Organise", hash: "#/organise", keywords: "tidy duplicates stale" },
   { id: "history", label: "History", hash: "#/history", keywords: "commits diary changes git" },
+  { id: "labels", label: "Print QR labels", hash: "#/labels", keywords: "sticker box container code scan sheet avery" },
   { id: "report", label: "Contents report for insurance", hash: "#/report", keywords: "value price receipt serial warranty print pdf total worth" },
   { id: "assistant", label: "Use with your AI assistant", hash: "#/assistant", keywords: "ai claude gemini chat phone export context journal patterns habits" },
   { id: "data-settings", label: "Settings: storage, backup, reminders & sync", hash: "#/settings", keywords: "storage cache compact prune archive backup sync tailscale remote actor webhook calendar timeline" },

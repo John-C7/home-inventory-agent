@@ -11,7 +11,7 @@ export const things = (n: number): string => `${n} ${n === 1 ? "thing" : "things
 /** What the totals leave out, in words; empty when they leave out nothing. */
 export function leftOut(r: Pick<ContentsReport, "unpriced" | "left_out">): string {
   const parts: string[] = [];
-  if (r.unpriced) parts.push(`${things(r.unpriced)} ${r.unpriced === 1 ? "has" : "have"} no price, so the total is higher than this.`);
+  if (r.unpriced) parts.push(`${things(r.unpriced)} ${r.unpriced === 1 ? "has" : "have"} no price, so the real total is higher.`);
   if (r.left_out.borrowed) parts.push(`${things(r.left_out.borrowed)} you borrowed ${r.left_out.borrowed === 1 ? "isn't" : "aren't"} listed.`);
   return parts.join(" ");
 }

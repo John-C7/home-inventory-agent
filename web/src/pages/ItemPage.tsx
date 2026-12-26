@@ -236,6 +236,7 @@ export function ItemPage({ id }: { id: string }) {
                 onChange={(e) => void patch({ is_container: e.target.checked }, e.target.checked ? `${it.name} is now a container` : `${it.name} is no longer a container`, "inventory")} />
               Container (holds other items; moving it moves what&apos;s inside)
             </label>
+            {it.is_container && !it.archived && <p className="small"><a href={`#/labels?item=${encodeURIComponent(it.id)}`}>Print a QR label for it →</a></p>}
             <label className="field"><span>Stored inside container</span>
               <select className="select" value={it.container ?? ""} disabled={it.archived}
                 onChange={(e) => void patch({ container: e.target.value || null }, e.target.value ? `Packed ${it.name} inside container` : `Took ${it.name} out of container`, "inventory")}>

@@ -21,7 +21,8 @@ from . import integrations as integrations_module
 from . import reminders as reminders_module
 from . import seed as seed_module
 from . import sync as sync_module
-from .guard import LocalOnly, access_status
+from . import labels as labels_module
+from .guard import LocalOnly, access_status, allowed_from_env
 from .photos import MAX_BYTES, PhotoError, blob_path, photo_exists, store_photo
 from .service import DomainError, World
 from .util import now
@@ -42,6 +43,10 @@ class CategoryIn(BaseModel):
     search_recall: float | None = Field(default=None, ge=0, le=1)
     slot: Slot | None = None
     wash_after_wears: StrictInt | None = Field(default=None, ge=0, le=100)
+
+
+class LabelBaseIn(BaseModel):
+    base: str | None = Field(default=None, max_length=300)
 
 
 class CategoryPatch(BaseModel):
@@ -663,6 +668,17 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     @app.get("/api/system/access")
     def system_access():
         return access_status(allowed_hosts=allowed_hosts)
+
+    # ── QR labels (spec 037) ─────────────────────────────────────────────────
+    label_hosts = allowed_from_env(None if allowed_hosts is None else ",".join(allowed_hosts))
+
+    @app.get("/api/labels/base")
+    def label_base():
+        return labels_module.load(world.data_dir, label_hosts)
+
+    @app.put("/api/labels/base")
+    def set_label_base(body: LabelBaseIn):
+        return labels_module.save(world.data_dir, body.base, label_hosts)
 
     # ── categories ──────────────────────────────────────────────────────────
     @app.get("/api/categories")

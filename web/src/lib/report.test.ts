@@ -9,7 +9,7 @@ describe("the contents report's words (spec 039)", () => {
   it("says what the total leaves out", () => {
     expect(leftOut({ unpriced: 0, left_out: { borrowed: 0 } })).toBe("");
     expect(leftOut({ unpriced: 1, left_out: { borrowed: 2 } }))
-      .toBe("1 thing has no price, so the total is higher than this. 2 things you borrowed aren't listed.");
+      .toBe("1 thing has no price, so the real total is higher. 2 things you borrowed aren't listed.");
   });
   it("says where and when it was bought, as far as known", () => {
     expect(bought({ date: "2025-05-03", retailer: "Corner shop" })).toBe("3 May 2025, Corner shop");

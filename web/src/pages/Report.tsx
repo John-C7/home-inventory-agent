@@ -21,6 +21,10 @@ export function ReportPage({ params }: { params: URLSearchParams }) {
   const rep = q.error ? undefined : q.data;
   const withReceipt = rep?.groups.flatMap((g) => g.rows).filter((r) => r.receipt_ref) ?? [];
 
+  const rows = rep?.groups.flatMap((g) => g.rows) ?? [];
+  // a column nobody filled in yet is only white space
+  const cols: Cols = { serial: rows.some((r) => r.serial), bought: rows.some((r) => r.date || r.retailer || r.receipt_ref), warranty: rows.some((r) => r.warranty_until) };
+
   return (
     <div className="page report-page">
       <header className="page-head no-print">
@@ -53,9 +57,10 @@ export function ReportPage({ params }: { params: URLSearchParams }) {
               <p className="report-total tabular">{totalsLine(rep.currency_totals)}</p>
               <p className="muted">{things(rep.count)}, {rep.priced} with a price. This is what you paid, not what they'd sell for or cost to replace today.{" "}
                 {leftOut(rep)}</p>
+              {!rep.today && <p className="muted">As lastseen had it recorded by the end of that day.</p>}
             </header>
             {rep.gaps.length > 0 && (
-              <details className="panel report-gaps no-print">
+              <details className="report-gaps no-print">
                 <summary>{things(rep.gaps.length)} an insurer may ask more about</summary>
                 <ul>
                   {rep.gaps.map((g) => (
@@ -64,7 +69,7 @@ export function ReportPage({ params }: { params: URLSearchParams }) {
                 </ul>
               </details>
             )}
-            {rep.groups.map((g) => <Group key={g.key} group={g} by={by} />)}
+            {rep.groups.map((g) => <Group key={g.key} group={g} by={by} cols={cols} />)}
             {receipts && withReceipt.length > 0 && (
               <section className="report-receipts" aria-label="Receipts">
                 <h2>Receipts</h2>
@@ -84,7 +89,9 @@ export function ReportPage({ params }: { params: URLSearchParams }) {
   );
 }
 
-function Group({ group, by }: { group: ReportGroup; by: "room" | "category" }) {
+interface Cols { serial: boolean; bought: boolean; warranty: boolean }
+
+function Group({ group, by, cols }: { group: ReportGroup; by: "room" | "category"; cols: Cols }) {
   return (
     <section className="report-group" aria-label={group.name}>
       <div className="report-group-head">
@@ -92,7 +99,8 @@ function Group({ group, by }: { group: ReportGroup; by: "room" | "category" }) {
         <p className="tabular"><span className="muted">{things(group.count)}</span> <strong>{group.priced ? totalsLine(group.totals) : "no prices"}</strong></p>
       </div>
       <table className="table report-table">
-        <thead><tr><th>Thing</th><th>{by === "room" ? "Kept" : "Room"}</th><th>Serial</th><th>Bought</th><th>Warranty</th><th className="num">Paid</th></tr></thead>
+        <thead><tr><th>Thing</th><th>{by === "room" ? "Kept" : "Room"}</th>{cols.serial && <th className="serial">Serial</th>}
+          {cols.bought && <th>Bought</th>}{cols.warranty && <th>Warranty</th>}<th className="num">Paid</th></tr></thead>
         <tbody>
           {group.rows.map((r) => {
             const make = [r.brand, r.model].filter(Boolean).join(" ");
@@ -102,9 +110,9 @@ function Group({ group, by }: { group: ReportGroup; by: "room" | "category" }) {
               <tr key={r.id}>
                 <td><a href={`#/item/${r.id}`}>{r.name}</a>{r.quantity !== null && r.quantity !== 1 && ` × ${r.quantity}`}{make && <span className="muted report-sub">{make}</span>}</td>
                 <td data-label={by === "room" ? "Kept" : "Room"}>{where}</td>
-                <td data-label="Serial">{r.serial && <code>{r.serial}</code>}</td>
-                <td data-label="Bought">{how}{r.receipt_ref && <span className="report-sub"><a href={`/api/photos/${r.receipt_ref}`} target="_blank" rel="noreferrer">Receipt kept</a></span>}</td>
-                <td data-label="Warranty">{r.warranty_until && `${r.warranty_active ? "to" : "ended"} ${bought({ date: r.warranty_until, retailer: null })}`}</td>
+                {cols.serial && <td data-label="Serial">{r.serial && <code>{r.serial}</code>}</td>}
+                {cols.bought && <td data-label="Bought">{how}{r.receipt_ref && <span className="report-sub"><a href={`/api/photos/${r.receipt_ref}`} target="_blank" rel="noreferrer">Receipt kept</a></span>}</td>}
+                {cols.warranty && <td data-label="Warranty">{r.warranty_until && `${r.warranty_active ? "to" : "ended"} ${bought({ date: r.warranty_until, retailer: null })}`}</td>}
                 <td className="num tabular">{r.price === null ? <span className="muted">no price</span> : money(r.price, r.currency)}</td>
               </tr>
             );
