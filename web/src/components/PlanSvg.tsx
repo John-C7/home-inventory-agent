@@ -753,6 +753,7 @@ function Labels({ things, box, view, m, page, onPage, onGrab, onPick }: {
       {more && (
         <g className="plan-pill more" role="button" tabIndex={0} aria-label={`Show more of the ${things.length} things here`}
           onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onPage(page + 1); }} onKeyDown={press(() => onPage(page + 1))}>
+          <rect x={at[rows.length - 1].x} y={at[rows.length - 1].y} width={w} height={at[rows.length - 1].d} className="plan-hit" />
           <rect {...pill(rows.length - 1)} />{label(rows.length - 1)}
         </g>
       )}

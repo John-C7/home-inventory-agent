@@ -44,8 +44,8 @@ export function LostBar({ metric, onMetric, days, onDays }: {
 }) {
   const field = useId();
   return (
-    <div className="plan-bar" role="group" aria-label="Lost and found">
-      <Segmented options={[{ id: "found", label: "Turned up here" }, { id: "missed", label: "Looked, not there" }]} value={metric} onChange={onMetric} label="What to count" />
+    <div className="plan-bar lost-bar" role="group" aria-label="Lost and found">
+      <Segmented options={[{ id: "found", label: "Found here" }, { id: "missed", label: "Not there" }]} value={metric} onChange={onMetric} label="What to count" />
       <label className="sr-only" htmlFor={field}>Searches from</label>
       <select id={field} className="select small-select" value={days} onChange={(e) => onDays(e.target.value)}>
         {LOST_DAYS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}

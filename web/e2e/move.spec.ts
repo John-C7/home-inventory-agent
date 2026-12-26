@@ -80,7 +80,7 @@ test("Lost and found colours the plan by finished searches", async ({ page }, in
   await expect(page.getByText(/From 8 finished searches, 7 of them a find/)).toBeVisible();
   await noSideways(page);
   await shot(page, info, "lost-found");
-  await page.getByRole("radio", { name: "Looked, not there" }).check();
+  await page.getByRole("radio", { name: "Not there" }).check();
   await expect(plan(page).getByRole("button", { name: "Entry table, Hall, 3 times" })).toBeVisible();
   await shot(page, info, "lost-missed");
   await page.getByLabel("Searches from").selectOption("30");

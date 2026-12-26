@@ -16,7 +16,8 @@ and iteration 6 (specs 036–039, 041+) can run alongside phases 6–7, because 
 | **Iteration 6, first slice** | **046–049** | **The assistant pack (habits + one file for your phone's AI + its journal back), Get started with a sample home, retiring the 3D view and photo map, and git-first history with a log you can mine** (details below) | ✅ **built** (2026-10-03) |
 | **Iteration 6, inventory & agent slice** | **050–052** | **Git packfile compaction + HEAD-keyed hot cache & hot items (050), containers/stock/warranties/reminders (051), and live stdio MCP server + HTTP Agent Bridge (052)** | ✅ **built** (2026-12-05) |
 | **Iteration 6, map slice** | **041** | **Draw rooms and furniture on the plan, templates, and undo for both; the first CI, with browser tests on desktop and phone** | ✅ **built** (2026-12-26) |
-| **Iteration 6** | **036–039, 042–045** | **Containers, QR labels, maintenance and consumables, a contents report, trips, drag on the plan, moving house, a seasonal swap** (see [below](#iteration-6-planned)) | **planned** (PROMPTS.md §11–19) |
+| **Iteration 6, map slice** | **043** | **Drag things between places on the plan, and a layer that shows where things get lost** | ✅ **built** (2026-12-26) |
+| **Iteration 6** | **036–039, 042, 044, 045** | **Containers, QR labels, maintenance and consumables, a contents report, trips, moving house, a seasonal swap** (see [below](#iteration-6-planned)) | **planned** (PROMPTS.md §11–19) |
 | 8 | 007–012 | Photo ingest, re-ID, detection, negative evidence, place recognition, splats | specified (PROMPTS-perception.md) |
 | 9 | 013 | gatehouse login: households, then OAuth for devices and a possible remote MCP | specified |
 

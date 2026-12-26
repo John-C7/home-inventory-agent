@@ -334,7 +334,7 @@ function PlanTab({ plan, place, onPlace, startLost }: {
     <div className={place && !editing ? "map-with-place has-place" : "map-with-place"}>
     <section className="panel plan-panel">
       <div className="row between">
-        <p className={slip && adding ? "small" : "muted small"} role={adding ? "status" : undefined}>{hint}</p>
+        <p className={`plan-hint small ${slip && adding ? "" : "muted"} ${lost && !moving && !adding && !editing ? "spare" : ""}`} role={adding ? "status" : undefined}>{hint}</p>
         <div className={editing || adding || moving ? "row" : "plan-actions"}>
           {!editing && !adding && !moving && !plan.item && plan.rooms.length > 0 && (
             <Chip pressed={lost} onClick={() => showLost(!lost)}>Lost and found</Chip>
