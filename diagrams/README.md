@@ -18,7 +18,7 @@ How lastseen's backend works today, and how it should work before a phone app is
 
 - 🟦 blue: lastseen's own code · 🟨 yellow: your data · ⬜ grey: outside lastseen
 - 🟩 green, only in `improved/`: new or changed
-- Dashed grey border, in `as-built/`: the digital closet (spec 053), which is in pull request 9 and **not merged**
+- Dotted lines: optional, or off until you set them up
 
 They're [Mermaid](https://mermaid.js.org) text inside Markdown, so GitHub draws them and a change shows up as a normal diff.
 When a change to the backend makes a picture in `as-built/` wrong, fix the picture in the same pull request.

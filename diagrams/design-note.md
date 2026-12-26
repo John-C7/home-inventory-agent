@@ -2,7 +2,7 @@
 
 **In one line:** the shape is right, so keep it. Make saving safe when several programs write, move slow work out of the way, and give each device its own key. Then a phone can be added.
 
-Written 2026-12-27 against `main` at `f90424b`. The digital closet (pull request 9, not merged then) was read too.
+Written 2026-12-27, with the digital closet (spec 053) included.
 Pictures: [today](as-built/1-high-level.md) · [improved](improved/1-high-level.md)
 
 ## What to keep
@@ -25,9 +25,9 @@ Pictures: [today](as-built/1-high-level.md) · [improved](improved/1-high-level.
 | 5 | **Photos have no automatic backup,** the history is only pushed when you press Compact, and after "Bundle & squash history" the git remote refuses every later push | `sync.py`, `archive_history` | Tested (the refusal) |
 | 6 | **Every device is the owner.** Any host name you allow can change backup settings and clean up storage. The one shared token locks the dashboard out on the phone, and the "By" name is whatever the caller says | `guard.py`, `api.py` | Read |
 | 7 | **No safe retry.** If the answer gets lost and the phone sends again, the change is logged twice. Nothing can ask "what changed since?" either | `api.py` | Read |
-| 8 | **One upload can stall the rest.** `POST /api/photos` and an event's photo shrink the picture on the thread that serves everyone. The closet's new upload in pull request 9 avoids this | `api.py` | Read |
+| 8 | **One upload can stall the rest.** `POST /api/photos` and an event's photo shrink the picture on the thread that serves everyone. The closet's upload avoids this | `api.py` | Read |
 | 9 | **A snooze can vanish** if you press it while a reminder is being sent | `reminders.py` | Tested |
-| 10 | **`World` is one very large class:** about 2,000 lines plus 15 mixins that can all call each other | `service.py` | Read |
+| 10 | **`World` is one very large class:** about 2,000 lines plus 16 mixins that can all call each other | `service.py` | Read |
 
 None of these matter much with one browser and no assistant. 1, 2, 6 and 7 matter as soon as a phone writes too.
 

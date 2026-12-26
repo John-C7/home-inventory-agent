@@ -12,7 +12,7 @@ flowchart LR
     timer["Reminder timer<br/>inside the API"]
     browser["Browser"]
     data[("data/ folder<br/>world, photos, settings, SQLite")]
-    models["data/models<br/>PR 9, not merged"]
+    models["Closet models<br/>optional download"]
   end
 
   subgraph manual["Backups you start yourself"]
@@ -35,11 +35,9 @@ flowchart LR
   classDef app fill:#dbeafe,stroke:#2563eb,color:#0f172a
   classDef data fill:#fef3c7,stroke:#b45309,color:#0f172a
   classDef outside fill:#e5e7eb,stroke:#6b7280,color:#0f172a
-  classDef unmerged fill:#f3f4f6,stroke:#6b7280,color:#0f172a,stroke-dasharray:5 4
-  class api,timer,serve,export,bundle,push app
+  class models,api,timer,serve,export,bundle,push app
   class data data
   class phone,browser,hook outside
-  class models unmerged
 ```
 
 | Who's calling | What the guard asks for | What they can do |

@@ -1,22 +1,22 @@
 # Modules: built today
 
-Three layers: ways in, the World service, and storage. `World` is one class made of 15 mixins, so all of it shares one `self`.
+Three layers: ways in, the World service, and storage. `World` is one class made of 16 mixins, so all of it shares one `self`.
 
 ```mermaid
 flowchart TB
   subgraph in["Ways in"]
     direction LR
     guard["guard.py<br/>who may call"]
-    api["api.py<br/>122 routes"]
+    api["api.py<br/>126 routes"]
     mcp["mcp_server.py<br/>agent_tools.py"]
     cli["cli.py"]
   end
 
-  subgraph svc["World (service.py + 15 mixins)"]
+  subgraph svc["World (service.py + 16 mixins)"]
     direction LR
     write["Changes<br/>sightings, events, loans,<br/>lists, lost mode, plan,<br/>bulk add, undo"]
     read["Views<br/>find, today, place, wardrobe,<br/>history, report, reminders,<br/>assistant pack"]
-    closet["digitise.py<br/>PR 9, not merged"]
+    closet["digitise.py<br/>photos to garments"]
   end
 
   subgraph pure["Pure logic, no files"]
@@ -24,11 +24,12 @@ flowchart TB
     search["search.py"]
     locator["locator.py"]
     patterns["patterns.py"]
-    cl["closet.py<br/>PR 9, not merged"]
+    cl["closet.py<br/>cut-outs, colours"]
   end
 
   subgraph side["Around it"]
     direction LR
+    vision["vision.py<br/>closet models,<br/>optional"]
     rem["reminders.py<br/>background timer"]
     sync["sync.py<br/>git remote,<br/>encrypted bundle"]
     backup["backup.py<br/>export, restore"]
@@ -45,15 +46,14 @@ flowchart TB
   in --> svc
   svc --> pure
   svc --> store
+  svc --> vision
   side --> svc
   side --> store
 
   classDef app fill:#dbeafe,stroke:#2563eb,color:#0f172a
   classDef data fill:#fef3c7,stroke:#b45309,color:#0f172a
-  classDef unmerged fill:#f3f4f6,stroke:#6b7280,color:#0f172a,stroke-dasharray:5 4
-  class guard,api,mcp,cli,write,read,search,locator,patterns,rem,sync,backup app
+  class guard,api,mcp,cli,write,read,closet,cl,vision,search,locator,patterns,rem,sync,backup app
   class repo,st,cache,photos data
-  class closet,cl unmerged
 ```
 
 - **What's good:** the thinking parts (search, "where is it probably", habits) touch no files, so they're easy to test and to reuse.

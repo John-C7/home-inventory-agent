@@ -31,7 +31,7 @@ erDiagram
     string home "where it lives"
     json last_seen "copy of the newest sighting"
     json purchase "price, serial, warranty, receipt"
-    json wardrobe "size, seasons; cut-out picture in PR 9, not merged"
+    json wardrobe "size, seasons; cut-out picture"
     bool archived
   }
   PLACE {

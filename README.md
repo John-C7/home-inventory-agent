@@ -196,6 +196,7 @@ flowchart TB
     mcp["MCP server<br/>(own process)"]
     cli["Command line<br/>(own process)"]
     world["World service<br/>every rule, every read and write"]
+    closet["Closet models<br/>name clothes in photos<br/>(optional)"]
 
     git[("World repo<br/>git, the source of truth")]
     db[("SQLite<br/>fast copy, disposable")]
@@ -211,6 +212,7 @@ flowchart TB
   guard --> api --> world
   ai --> mcp --> world
   cli --> world
+  world -.-> closet
   world -- "first: commit" --> git
   world -- "then: copy" --> db
   world --> blobs
@@ -221,7 +223,7 @@ flowchart TB
   classDef app fill:#dbeafe,stroke:#2563eb,color:#0f172a
   classDef data fill:#fef3c7,stroke:#b45309,color:#0f172a
   classDef outside fill:#e5e7eb,stroke:#6b7280,color:#0f172a
-  class guard,api,mcp,cli,world app
+  class guard,api,mcp,cli,world,closet app
   class git,db,blobs,config data
   class browser,phone,ai,hook,remote outside
 ```

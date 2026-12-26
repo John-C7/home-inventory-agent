@@ -14,7 +14,7 @@ flowchart TB
     mcp["MCP server<br/>(own process)"]
     cli["Command line<br/>(own process)"]
     world["World service<br/>every rule, every read and write"]
-    closet["Closet models<br/>PR 9, not merged"]
+    closet["Closet models<br/>name clothes in photos<br/>(optional)"]
 
     git[("World repo<br/>git, the source of truth")]
     db[("SQLite<br/>fast copy, disposable")]
@@ -41,16 +41,14 @@ flowchart TB
   classDef app fill:#dbeafe,stroke:#2563eb,color:#0f172a
   classDef data fill:#fef3c7,stroke:#b45309,color:#0f172a
   classDef outside fill:#e5e7eb,stroke:#6b7280,color:#0f172a
-  classDef unmerged fill:#f3f4f6,stroke:#6b7280,color:#0f172a,stroke-dasharray:5 4
-  class guard,api,mcp,cli,world app
+  class guard,api,mcp,cli,world,closet app
   class git,db,blobs,config data
   class browser,phone,ai,hook,remote outside
-  class closet unmerged
 ```
 
 - **Every change is a git commit.** SQLite can be deleted at any time and rebuilt from git.
 - **Three programs can write:** the API server, the MCP server and the command line. Each runs its own copy of the World service on the same folder.
 - **The phone is only a browser.** It needs the computer to be awake, and there's no offline mode.
-- **The two dashed lines out** (reminders to a webhook, a git remote for backup) are off until you set them up.
+- **The two dotted lines out** (reminders to a webhook, a git remote for backup) are off until you set them up.
 
 Next: [inside the backend](2-modules.md) · [the improved version](../improved/1-high-level.md)
