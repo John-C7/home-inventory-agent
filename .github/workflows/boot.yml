@@ -13,7 +13,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with: { python-version: "3.13" }
       - run: |
-          mkdir -p out; uv run --no-project --with onnxruntime --with numpy --with pillow python boot.py 2>&1 | tee out/log.txt
+          mkdir -p out; uv run --no-project --with onnxruntime --with numpy --with pillow python round2.py 2>&1 | tee out/log.txt
       - if: always()
         env: { TOKEN: "${{ github.token }}" }
         run: |

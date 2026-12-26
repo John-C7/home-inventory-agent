@@ -16,6 +16,8 @@ from PIL import Image, ImageFilter
 WORK = 256                     # masks are worked out at this size: fast, and finer than a fold of cloth needs
 PICTURE = 480                  # the picture's side: sharp at the size a closet shows, on a 2x screen too
 MARGIN = 0.05
+SAME_PICTURE = 3.0             # mean Lab distance under which two cut-outs are one picture saved twice
+PIXEL_FLOOR = 0.05
 PLAIN_LIMIT = 9.0              # how much the edge of the photo may vary (Lab units) and still count as plain
 
 # The words lastseen uses for colours, and the sRGB each stands for. `web/src/lib/closet.ts` draws with the same table.
@@ -169,25 +171,50 @@ def cut(img: Image.Image, mask: np.ndarray, side: int = PICTURE) -> Image.Image:
     return out
 
 
-def colour_of(picture: Image.Image) -> str:
-    """The name of the main colour of a cut-out (its opaque pixels, grouped into three)."""
+def colour_shares(picture: Image.Image) -> np.ndarray:
+    """How well each named colour fits the cut-out's own pixels (its opaque ones, grouped into three), summing to 1.
+    All zeros when there's next to nothing to look at."""
     px = np.asarray(picture.convert("RGBA").resize((96, 96), Image.BOX), dtype=np.float32)
     lab = to_lab(px[px[..., 3] > 200][:, :3])
     if len(lab) < 12:
-        return ""
+        return np.zeros(len(_NAMES), dtype=np.float32)
     centres = lab[np.argsort(lab[:, 0])[[len(lab) // 8, len(lab) // 2, -len(lab) // 8 - 1]]]
     for _ in range(12):
         nearest = np.linalg.norm(lab[:, None] - centres[None], axis=2).argmin(axis=1)
         centres = np.stack([lab[nearest == k].mean(axis=0) if (nearest == k).any() else centres[k] for k in range(3)])
-    # Folds and shadow split one cloth into lighter and darker groups: those with the same hue vote together.
-    sizes = np.bincount(nearest, minlength=3)
-    names: dict[str, int] = {}
-    for c, n in zip(centres, sizes):
-        name = nearest_colour(c)
-        names[name] = names.get(name, 0) + int(n)
-    return max(names, key=lambda k: names[k])
+    sizes = np.bincount(nearest, minlength=3) / len(lab)
+    # Folds and shadow split one cloth into lighter and darker groups, so lightness counts for less than hue.
+    d = np.linalg.norm((_NAMED[None] - centres[:, None]) * np.array([0.7, 1.0, 1.0], dtype=np.float32), axis=2)
+    fit = np.exp(-((d - d.min(axis=1, keepdims=True)) / 8.0) ** 2)
+    fit /= fit.sum(axis=1, keepdims=True)
+    return (sizes[:, None] * fit).sum(axis=0).astype(np.float32)
 
 
-def nearest_colour(lab: np.ndarray) -> str:
-    d = (_NAMED - np.asarray(lab)) * np.array([0.7, 1.0, 1.0], dtype=np.float32)
-    return _NAMES[int(np.linalg.norm(d, axis=1).argmin())]
+def colour_of(picture: Image.Image, seen: np.ndarray | None = None) -> str:
+    """The name of a cut-out's main colour. `seen` is how likely the model finds each colour, when it's here: it knows
+    a white shoe with black stripes is a white shoe, and the pixels keep it honest."""
+    shares = colour_shares(picture)
+    if not shares.any():
+        return ""
+    return _NAMES[int((shares if seen is None else (shares + PIXEL_FLOOR) * seen).argmax())]
+
+
+def own_alpha(img: Image.Image) -> np.ndarray | None:
+    """The mask of a picture that arrives already cut out (a transparent PNG or WebP), else None."""
+    if img.mode not in ("RGBA", "LA") and "transparency" not in img.info:
+        return None
+    a = np.asarray(img.convert("RGBA").getchannel("A"), dtype=np.float32) / 255
+    clear = float((a < 0.05).mean())
+    return a if 0.05 <= clear <= 0.97 else None
+
+
+def fingerprint(picture: Image.Image) -> np.ndarray:
+    """A rough 16 × 16 look at a cut-out, to recognise the same picture saved twice without any model."""
+    flat = Image.new("RGB", picture.size, (255, 255, 255))
+    flat.paste(picture, (0, 0), picture)
+    lab = to_lab(np.asarray(flat.resize((16, 16), Image.BOX), dtype=np.float32))
+    return lab.reshape(-1, 3)
+
+
+def looks_same(a: np.ndarray, b: np.ndarray) -> bool:
+    return float(np.linalg.norm(a - b, axis=1).mean()) < SAME_PICTURE
