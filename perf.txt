@@ -1,0 +1,23 @@
+{
+ "main": {
+  "load_ms": 534,
+  "code_kB": 814.1,
+  "wardrobe_ms": 450,
+  "wardrobe_cpu": 990,
+  "scroll_cpu": 4150,
+  "scroll_p95": 16.7,
+  "scroll_late": 0,
+  "map_cpu": 3830
+ },
+ "branch": {
+  "load_ms": 478,
+  "code_kB": 475.6,
+  "wardrobe_ms": 243,
+  "wardrobe_cpu": 640,
+  "scroll_cpu": 4440,
+  "scroll_p95": 16.8,
+  "scroll_late": 5,
+  "map_cpu": 2220
+ }
+}
+{"main":[{"load_ms":558,"code_kB":814.072,"wardrobe_ms":468,"wardrobe_cpu":1000,"scroll_cpu":4420,"scroll_p95":16.700000000000728,"scroll_late":0,"map_cpu":3890},{"load_ms":508,"code_kB":814.072,"wardrobe_ms":383,"wardrobe_cpu":960,"scroll_cpu":4220,"scroll_p95":16.700000000000728,"scroll_late":0,"map_cpu":3820},{"load_ms":534,"code_kB":814.072,"wardrobe_ms":450,"wardrobe_cpu":990,"scroll_cpu":4150,"scroll_p95":16.700000000000728,"scroll_late":0,"map_cpu":3830},{"load_ms":543,"code_kB":814.072,"wardrobe_ms":455,"wardrobe_cpu":1020,"scroll_cpu":4100,"scroll_p95":16.700000000000728,"scroll_late":0,"map_cpu":3860},{"load_ms":501,"code_kB":814.072,"wardrobe_ms":442,"wardrobe_cpu":990,"scroll_cpu":4140,"scroll_p95":16.700000000000728,"scroll_late":0,"map_cpu":3780}],"branch":[{"load_ms":478,"code_kB":475.643,"wardrobe_ms":253,"wardrobe_cpu":640,"scroll_cpu":4470,"scroll_p95":16.80000000000109,"scroll_late":5,"map_cpu":2220},{"load_ms":464,"code_kB":475.643,"wardrobe_ms":243,"wardrobe_cpu":640,"scroll_cpu":4560,"scroll_p95":16.799999999999272,"scroll_late":5,"map_cpu":2280},{"load_ms":506,"code_kB":475.643,"wardrobe_ms":235,"wardrobe_cpu":640,"scroll_cpu":4390,"scroll_p95":16.799999999999272,"scroll_late":5,"map_cpu":2190},{"load_ms":486,"code_kB":475.643,"wardrobe_ms":252,"wardrobe_cpu":640,"scroll_cpu":4440,"scroll_p95":16.800000000000182,"scroll_late":5,"map_cpu":2230},{"load_ms":431,"code_kB":475.643,"wardrobe_ms":230,"wardrobe_cpu":620,"scroll_cpu":4440,"scroll_p95":16.80000000000109,"scroll_late":5,"map_cpu":2220}]}
