@@ -1,11 +1,12 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ApiError, errorText, useApi } from "./api";
+import { ApiError, errorText, NOT_PAIRED_EVENT, onAPhone, useApi } from "./api";
 import { AppCtx, type AddItemInit, type ChangeOptions, type Ctx, type LogOptions } from "./app-context";
 import { CommandPalette, ShortcutsDialog } from "./components/CommandPalette";
 import { AddManySheet } from "./components/AddManySheet";
 import { BackupDialog } from "./components/BackupDialog";
 import { AddItemDialog, CheckDialog, LogSightingDialog } from "./components/Dialogs";
 import { HealthBanner } from "./components/Shell/HealthBanner";
+import { PairScreen } from "./components/PairScreen";
 import { MoreSheet } from "./components/Shell/MoreSheet";
 import { activeHash } from "./components/Shell/nav";
 import { TabBar } from "./components/Shell/TabBar";
@@ -13,6 +14,7 @@ import { TopBar } from "./components/Shell/TopBar";
 import { Toasts, useToasts } from "./components/Toasts";
 import { EmptyState, ErrorState, Skeleton } from "./components/ui";
 import type { PaletteTarget } from "./lib/palette";
+import { codeFrom } from "./lib/pwa";
 import { bump, RefreshCtx, ZERO, type Counters, type Scope } from "./lib/refresh";
 import { useNavigationEffects, useRoute, useTitle, type Route } from "./lib/route";
 import { matchShortcut, noShortcut, type ShortcutAction, type ShortcutState } from "./lib/shortcuts";
@@ -60,6 +62,7 @@ const ListsPage = page(() => import("./pages/Lists").then((m) => m.ListsPage));
 const LostModePage = page(() => import("./pages/LostMode").then((m) => m.LostModePage));
 const MapPage = page(() => import("./pages/Map").then((m) => m.MapPage));
 const OrganisePage = page(() => import("./pages/Organise").then((m) => m.OrganisePage));
+const PhonePage = page(() => import("./pages/Phone").then((m) => m.PhonePage));
 const PlacePage = page(() => import("./pages/PlacePage").then((m) => m.PlacePage));
 const PlacesPage = page(() => import("./pages/Places").then((m) => m.PlacesPage));
 const ReportPage = page(() => import("./pages/Report").then((m) => m.ReportPage));
@@ -112,6 +115,16 @@ class PageBoundary extends Component<{ children: ReactNode }, { error: Error | n
 export function App() {
   const [counters, setCounters] = useState<Counters>(ZERO);
   const bumpScopes = useCallback((scopes?: Scope[]) => setCounters((c) => bump(c, scopes)), []);
+  // A device the computer doesn't know gets the pairing screen and nothing behind it (spec 054).
+  const [locked, setLocked] = useState(() => onAPhone() && !!codeFrom(location.hash));
+  useEffect(() => {
+    const lock = () => setLocked(true);
+    const link = () => { if (onAPhone() && codeFrom(location.hash)) setLocked(true); };       // a new code, scanned into an open tab
+    window.addEventListener(NOT_PAIRED_EVENT, lock);
+    window.addEventListener("hashchange", link);
+    return () => { window.removeEventListener(NOT_PAIRED_EVENT, lock); window.removeEventListener("hashchange", link); };
+  }, []);
+  if (locked) return <PairScreen onPaired={() => { if (codeFrom(location.hash)) history.replaceState(null, "", "#/"); setLocked(false); }} />;
   return (
     <RefreshCtx.Provider value={counters}>
       <Shell bumpScopes={bumpScopes} />
@@ -281,6 +294,7 @@ function pageFor(route: Route, searchRef: React.RefObject<HTMLInputElement | nul
   else if (path === "#/assistant") page = <AssistantPage key={nav} />;
   else if (path === "#/labels") page = <LabelsPage key={nav} params={params} />;
   else if (path === "#/report") page = <ReportPage key={nav} params={params} />;
+  else if (path === "#/phone") page = <PhonePage key={nav} />;
   else if (path === "#/settings") page = <SettingsPage key={nav} />;
   else if (path === "#/start") page = <GetStartedPage key={nav} />;
   else page = <NotFound key={nav} />;

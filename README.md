@@ -53,6 +53,7 @@ Location: Top shelf of the desk, Room 1 · Last seen: Tue 29 Sep 2026, 21:40 · 
 | ✅ | [039 Contents report](specs/039-contents-report/spec.md) | **Contents report** adds up what you own and what you paid, by room or category, with serials, warranties and receipt photos, today or as it was on any past day (read from that day's commit). Print it, save it as PDF or CSV, or run `lastseen report` ([ADR-0023](docs/adr/0023-a-report-as-of-a-day-reads-git.md)) |
 | ✅ | [037 QR labels](specs/037-qr-labels/spec.md) | **Labels** prints QR stickers for boxes and places on common A4 sheets; your phone's camera opens the page of the box or shelf. The codes are drawn in the browser with no library, and hold only an address and an id ([ADR-0024](docs/adr/0024-qr-labels-hold-an-address-and-an-id.md)) |
 | ✅ | [053 Digital closet](specs/053-digital-closet/spec.md) | **Add from photos**: small models on your own computer cut each garment out, name it and spot the ones you already have. The wardrobe is a drawer of clean pictures by shelf, each with a short tag. The app lost its blur, fades and glides, and loads pages as you open them ([ADR-0025](docs/adr/0025-the-closets-ai-runs-on-this-computer.md)) |
+| ✅ | [054 On your phone](specs/054-phone-app/spec.md) | **Your phone** walks you from nothing to an icon on the home screen, over your own Tailscale network. Pair a phone with a one-time code, remove it at once. **Take a photo** wherever a photo goes. Every other device gets nothing until it's paired ([ADR-0026](docs/adr/0026-a-phone-is-let-in-by-pairing.md)) |
 | 🗺️ | [024 Google Timeline](specs/024-google-timeline/spec.md) · [025 Google Calendar](specs/025-google-calendar/spec.md) · [026 Phone & assistants](specs/026-phone-and-assistants/spec.md) | Planned: see the [roadmap](docs/roadmap.md). Timeline exports become suggested events; your events go to a "lastseen" calendar; a local MCP server (which could serve the 046 pack live), and a phone PWA over your tailnet |
 | 🗺️ | Iteration 6: [038, 042, 044+](docs/roadmap.md#iteration-6-planned) | Planned: maintenance and consumables, trips, and more. Each has a ready prompt in [PROMPTS.md](PROMPTS.md#iteration-6) |
 | 📝 | 007–013 | Photo ingest, item enrolment and re-ID, detection, coverage-based negative evidence, place recognition, splats, gatehouse login. See [PROMPTS-perception.md](PROMPTS-perception.md) |
@@ -248,6 +249,8 @@ The workflow is spec-first: write or extend `specs/NNN-*/spec.md` with `SC-NNN-N
 
 ## Privacy
 
+- lastseen listens on this computer only. Another device gets in through your own Tailscale network, and only once you've
+  paired it with a code (More, then Your phone). The phone keeps the app's empty shell, never your things.
 - `data/` never leaves your machine, and the `.gitignore` keeps it out of this repo.
 - **LASTSEEN.md does leave it, on purpose**: you give it to an AI chat. It holds names of things and places, times, and
   habits, never photos, prices, coordinates or the plan's geometry; people can be initials or left out, notes left out.

@@ -5,8 +5,9 @@ import { COLOURS, pooled } from "../lib/closet";
 import { undoCommit } from "../lib/undo";
 import type { Category, ClosetStatus, Digitised } from "../types";
 import { GarmentPicture } from "./GarmentPicture";
+import { PhotoPick } from "./PhotoPick";
 import { PlacePicker } from "./PlacePicker";
-import { Button, CategorySelect, Dialog, Icon, Segmented } from "./ui";
+import { Button, CategorySelect, Dialog, Segmented } from "./ui";
 
 const MAX = 60;
 type What = "new" | "picture" | "skip";
@@ -87,9 +88,7 @@ export default function ClosetAdd({ onClose }: { onClose: () => void }) {
     <Dialog open wide title="Add clothes from photos" onClose={close} className="closet-add"
       lead="One garment per photo, laid flat or hung up. Pictures you saved from Google Photos' Wardrobe work too, and anything already here is spotted.">
       <div className="row">
-        <label className="btn file-btn"><Icon name="upload" size="sm" />{rows.length ? "More photos…" : "Choose photos…"}
-          <input type="file" className="sr-only" multiple accept="image/*,.heic,.heif" data-autofocus onChange={(e) => { void read(e.target.files); e.target.value = ""; }} />
-        </label>
+        <PhotoPick multiple autoFocus label={rows.length ? "More photos…" : "Choose photos…"} onPick={(f) => void read(f)} />
         <span className="small muted" role="status">{waiting ? `Looking at ${waiting} ${waiting === 1 ? "photo" : "photos"}…`
           : status.data && !status.data.ready ? <>Labels are off: {status.data.why} A plain background still gets cut out.</>
             : status.data ? "Labelled on this computer. Your photos stay here." : ""}</span>

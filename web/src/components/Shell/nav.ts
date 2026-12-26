@@ -22,6 +22,7 @@ export const CATALOGUE: NavLink[] = [
   { hash: "#/map", label: "Map", icon: "map" },
   { hash: "#/labels", label: "Labels", icon: "tag" },
   { hash: "#/report", label: "Contents report", icon: "copy" },
+  { hash: "#/phone", label: "Your phone", icon: "phone" },
   { hash: "#/settings", label: "Settings", icon: "gear" },
   { hash: "#/start", label: "Get started", icon: "flag" },
 ];

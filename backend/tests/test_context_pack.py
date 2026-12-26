@@ -278,7 +278,7 @@ def test_journal_api_needs_the_app_header_and_imports(client):
     body = {"text": _lines((t, "put water bottle in the car"))}
     raw = client.app.state.world
     from fastapi.testclient import TestClient
-    bare = TestClient(client.app)
+    bare = TestClient(client.app, base_url="http://127.0.0.1")
     assert bare.post("/api/context/journal/apply", json=body).status_code == 403
     pre = client.post("/api/context/journal/preview", json=body).json()
     ref = pre["entries"][0]["ref"]

@@ -347,7 +347,7 @@ def test_reminders_ssrf_guard_and_redaction_and_lifespan(tmp_path, monkeypatch):
         "last_sent_at": iso(now() - timedelta(minutes=5)),
     })
 
-    with TestClient(app, headers={"X-Lastseen": "1"}) as client:
+    with TestClient(app, base_url="http://127.0.0.1", headers={"X-Lastseen": "1"}) as client:
         assert app.state.reminder_scheduler._thread is not None
         assert app.state.reminder_scheduler._thread.is_alive()
 

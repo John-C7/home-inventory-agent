@@ -18,12 +18,14 @@ const serve = (port: number, seeded: boolean) => {
   return {
     command: `${seeded ? `${run} seed && ` : ""}${run} serve --port ${port}`,
     url: `http://127.0.0.1:${port}/api/health`,
+    // phone.spec.ts comes in by this name: the browser finds it by itself, and to lastseen it's another device
+    env: { LASTSEEN_ALLOWED_HOSTS: "phone.localhost" },
     reuseExistingServer: false,
     timeout: 120_000,                                    // the sample is ~200 real commits
   };
 };
 const onSample = { baseURL: `http://127.0.0.1:${SAMPLE}` };
-const screens = /(plan|move|report|labels|closet)\.spec\.ts/;
+const screens = /(plan|move|report|labels|closet|phone)\.spec\.ts/;
 
 export default defineConfig({
   testDir: "./e2e",

@@ -1,4 +1,5 @@
 import { qr, qrPath } from "./qr";
+export { ownBase } from "./host";
 import type { Place } from "../types";
 
 /** Printable QR labels (spec 037, ADR-0024). Pure: which sheet, where each label goes, and what its code opens. */
@@ -37,12 +38,6 @@ export function labelCode(link: string): { d: string; box: number } {
   const code = qr(link, "M");
   return { d: qrPath(code), box: code.size + 8 };
 }
-
-const LOOPBACK = /^(localhost|127(\.\d+){3}|\[::1\])$/;
-/** The address this page was opened at, when another device could open it too. */
-export const ownBase = (origin: string): string | null => {
-  try { return LOOPBACK.test(new URL(origin).hostname) ? null : origin; } catch { return null; }
-};
 
 /** Every room, piece of furniture and spot you can stick a label on, in the order of the Places page. */
 export function labelPlaces(tree: Place[]): LabelThing[] {

@@ -8,6 +8,7 @@ import { ItemPicker } from "../components/ItemPicker";
 import { LendSheet } from "../components/LendSheet";
 import { LoanBlock } from "../components/LoanLine";
 import { PinToggle } from "../components/PinToggle";
+import { PhotoPick } from "../components/PhotoPick";
 import { PlacePicker } from "../components/PlacePicker";
 import { Button, CategorySelect, Count, ErrorState, Icon, InlineText, LikelyBars, Mono, Pill, Saved, Skeleton, heatStep, type Tone } from "../components/ui";
 import { ago, CHANGE_LABEL, day, daysAgo, findPlace, money, SOURCE_LABEL, when } from "../format";
@@ -489,13 +490,7 @@ export function ItemPage({ id }: { id: string }) {
             <div className="field">
               <span>Photo <Saved show={saved === "photo"} /></span>
               <div className="photo-field">
-                <label className="btn btn-small file-btn" aria-busy={busy === "photo" || undefined}>
-                  {busy === "photo" ? <span className="spin" aria-hidden="true" /> : <Icon name="plus" size="sm" />}
-                  {it.photo ? "Change photo" : "Add photo"}
-                  <input type="file" className="sr-only" disabled={busy === "photo"}
-                    accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
-                    onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
-                </label>
+                <PhotoPick size="sm" busy={busy === "photo"} label={it.photo ? "Change photo" : "Add photo"} onPick={(f) => void upload(f)} />
                 {(it.photo || it.wardrobe?.picture) && <Button size="sm" variant="ghost" onClick={() => void patch({ photo: null, ...(it.wardrobe?.picture ? { wardrobe: { ...it.wardrobe, picture: null } } : {}) }, `Removed the photo of ${it.name}`, "photo")}>Remove</Button>}
                 <span className="small muted">Location data is removed from photos.</span>
               </div>
@@ -563,13 +558,7 @@ export function ItemPage({ id }: { id: string }) {
             <div className="field">
               <span>Receipt <Saved show={saved === "receipt"} /></span>
               <div className="photo-field">
-                <label className="btn btn-small file-btn" aria-busy={busy === "receipt" || undefined}>
-                  {busy === "receipt" ? <span className="spin" aria-hidden="true" /> : <Icon name="plus" size="sm" />}
-                  {it.purchase?.receipt_ref ? "Change receipt" : "Add a photo of the receipt"}
-                  <input type="file" className="sr-only" disabled={busy === "receipt"}
-                    accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
-                    onChange={(e) => { void uploadReceipt(e.target.files); e.target.value = ""; }} />
-                </label>
+                <PhotoPick size="sm" busy={busy === "receipt"} label={it.purchase?.receipt_ref ? "Change receipt" : "Add a photo of the receipt"} onPick={(f) => void uploadReceipt(f)} />
                 {it.purchase?.receipt_ref && (
                   <>
                     <a className="btn btn-small btn-ghost" href={`/api/photos/${it.purchase.receipt_ref}`} target="_blank" rel="noreferrer">Open</a>

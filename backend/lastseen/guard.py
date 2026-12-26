@@ -11,6 +11,9 @@ lastseen listens on 127.0.0.1 and has no login yet (013), so two things must not
   second check, a write whose `Origin` is another host, or whose `Sec-Fetch-Site` is `cross-site`, is
   refused even with the header.
 
+Any device but this computer also needs to be paired (spec 054, ADR-0026) or to send the API token. "This computer" is a loopback
+name with no sign of a proxy: `tailscale serve` passes requests on from other devices, whatever name they claim.
+
 A pure ASGI middleware, so uploads stream through untouched and nothing is read before the checks.
 """
 from __future__ import annotations
@@ -18,8 +21,11 @@ from __future__ import annotations
 import hmac
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlsplit
+
+from .devices import COOKIE
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 ENV = "LASTSEEN_ALLOWED_HOSTS"
@@ -33,8 +39,28 @@ BAD_HOST = {"error": "bad_host",
 # "reload the page": a tab opened before an upgrade runs a dashboard that doesn't send the header yet.
 FORBIDDEN = {"error": "forbidden_origin",
              "detail": "Changes have to come from the lastseen app. If you are in it, reload the page."}
-UNAUTHORIZED = {"error": "unauthorized",
-                "detail": f"Valid Authorization: Bearer <token> header required ({TOKEN_ENV} is enabled)."}
+NOT_PAIRED = {"error": "not_paired",
+              "detail": "This device isn't paired with lastseen. On your computer, open More, then Your phone, and show a code."}
+COMPUTER_ONLY = {"error": "computer_only", "detail": "That's done on the computer lastseen runs on, not from a phone."}
+
+FORWARDED = (b"forwarded", b"x-forwarded-for", b"x-forwarded-host", b"x-forwarded-proto", b"x-real-ip")
+PAIR = "/api/devices/pair"
+DEVICES = "/api/devices"
+# What can't be undone or changes where data goes. Reads under these stay open to a paired phone, but not the list of phones.
+COMPUTER_WRITES = ("/api/admin/", "/api/storage/", "/api/setup/leave-sample", "/api/reminders/config", "/api/reminders/dispatch",
+                   "/api/labels/base")
+
+
+def is_remote(host_name: str, headers: dict[bytes, bytes]) -> bool:
+    return host_name not in LOOPBACK or any(k in FORWARDED or k.startswith(b"tailscale-") for k in headers)
+
+
+def device_key(headers: dict[bytes, bytes]) -> str | None:
+    try:
+        morsel = SimpleCookie(headers.get(b"cookie", b"").decode("latin-1")).get(COOKIE)
+    except CookieError:
+        return None
+    return morsel.value if morsel else None
 
 
 def api_token_from_env(value: str | None = None) -> str | None:
@@ -118,8 +144,10 @@ def origin_allowed(origin: str, host: str) -> bool:
 
 
 class LocalOnly:
-    def __init__(self, app, allowed_hosts: Iterable[str] | None = None, api_token: str | None = None):
+    def __init__(self, app, allowed_hosts: Iterable[str] | None = None, api_token: str | None = None,
+                 paired: Callable[[str | None], bool] = lambda _key: False):
         self.app = app
+        self.paired = paired
         self.extra = allowed_from_env(None if allowed_hosts is None else ",".join(allowed_hosts))
         self.api_token = api_token_from_env(api_token)
 
@@ -138,12 +166,16 @@ class LocalOnly:
         if self.api_token and auth.lower().startswith("bearer "):
             presented = auth[7:].strip()
             bearer_ok = hmac.compare_digest(presented, self.api_token)
-        # If LASTSEEN_API_TOKEN is set and the request comes over a non-loopback host to any /api/* route
-        # other than /api/health, require a valid bearer token (spec 026).
         path = scope.get("path", "")
-        if (self.api_token and host_name not in LOOPBACK
-                and path.startswith("/api/") and path != "/api/health" and not bearer_ok):
-            return await _refuse(send, 401, UNAUTHORIZED)
+        remote = scope["lastseen_remote"] = is_remote(host_name, headers)
+        reads = scope.get("method", "GET").upper() in SAFE_METHODS
+        if remote and path.startswith("/api/") and path not in ("/api/health", PAIR):
+            if not bearer_ok and not self.paired(device_key(headers)):
+                return await _refuse(send, 401, NOT_PAIRED)
+            if path == DEVICES or path.startswith(DEVICES + "/"):
+                return await _refuse(send, 403, COMPUTER_ONLY)
+            if not bearer_ok and not reads and path.startswith(COMPUTER_WRITES):
+                return await _refuse(send, 403, COMPUTER_ONLY)
         if scope["type"] == "http" and scope.get("method", "GET").upper() not in SAFE_METHODS:
             origin = headers.get(b"origin")
             if bearer_ok:

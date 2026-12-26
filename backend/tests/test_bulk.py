@@ -397,6 +397,6 @@ def test_writes_need_the_header(tmp_path):
 
     from lastseen.api import create_app
     app = create_app(tmp_path / "d", web_dist=tmp_path / "no-dist")
-    bare = TestClient(app)
+    bare = TestClient(app, base_url="http://127.0.0.1")
     assert bare.post("/api/items/bulk/apply", json={"rows": [{"line": 1, "name": "x", "action": "new"}]}).status_code == 403
     assert app_client(app).get("/api/export/items.csv").status_code == 200

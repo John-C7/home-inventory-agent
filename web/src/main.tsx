@@ -16,6 +16,9 @@ import "./styles/components.css";
 import "./styles/pages.css";
 import "./styles/utilities.css";
 import { App } from "./App";
+import { startPhoneApp } from "./lib/pwa";
+
+startPhoneApp();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

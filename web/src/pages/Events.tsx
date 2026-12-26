@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { api, useApi } from "../api";
 import { useApp } from "../app-context";
 import { CommitView } from "../components/CommitDetail";
+import { PhotoPick } from "../components/PhotoPick";
 import { PlacePicker } from "../components/PlacePicker";
 import { EVENT_KINDS as KINDS, RoutineEditor } from "../components/RoutineEditor";
 import { RunSheet, type RunTarget } from "../components/RunSheet";
@@ -274,8 +275,7 @@ function Composer({ onDone, run, busy, routines }: { onDone: () => void; run: Ru
         <div className="field"><span>Start from</span>
           <div className="chips">
             {routines.map((r) => <Chip key={r.id} onClick={() => applyRoutine(r)}>{r.name}</Chip>)}
-            <label className="chip file-btn">{uploading ? "Reading…" : photo ? "Another photo" : "A photo"}
-              <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" className="sr-only" onChange={(e) => upload(e.target.files)} /></label>
+            <PhotoPick size="sm" busy={uploading} label={uploading ? "Reading…" : photo ? "Another photo" : "A photo"} onPick={(f) => void upload(f)} />
           </div>
         </div>
       </div>

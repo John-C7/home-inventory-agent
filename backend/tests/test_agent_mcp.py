@@ -145,7 +145,7 @@ def test_http_agent_briefing_and_write_header_guard(empty_client, tmp_path):
 
     # Write header X-Lastseen: 1 is required by LocalOnly middleware
     from fastapi.testclient import TestClient
-    raw_client = TestClient(create_app(empty_client.app.state.world.data_dir, web_dist=tmp_path / "no-dist"))
+    raw_client = TestClient(create_app(empty_client.app.state.world.data_dir, web_dist=tmp_path / "no-dist"), base_url="http://127.0.0.1")
     no_hdr = raw_client.post("/api/agent/call", json={"tool": "get_reminders_and_checkups", "arguments": {}})
     assert no_hdr.status_code == 403
 

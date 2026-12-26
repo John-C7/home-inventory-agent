@@ -6,8 +6,9 @@ import { addedDone, archivedDone, checkDone, sightingDone } from "../lib/copy";
 import { isStale, normalise } from "../lib/quicklog";
 import type { Near } from "../lib/suggest";
 import { undoCommit, undoContainerPut, useGate } from "../lib/undo";
-import type { Category, Item, QuickResult, Suggestion } from "../types";
+import type { Category, Digitised, Item, QuickResult, Suggestion } from "../types";
 import { ItemPicker } from "./ItemPicker";
+import { PhotoPick } from "./PhotoPick";
 import { PlacePicker } from "./PlacePicker";
 import { Button, CategorySelect, Chip, Dialog, flatCategories } from "./ui";
 
@@ -17,12 +18,32 @@ function localNow(): string {
   return d.toISOString().slice(0, 16);
 }
 
+/** One photo to send with a form: take it or choose it, see it, take it off again (spec 054). */
+function PhotoField({ file, onFile }: { file: File | null; onFile: (f: File | null) => void }) {
+  const [url, setUrl] = useState("");
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    setShown(true);
+    if (!file) { setUrl(""); return; }
+    const u = URL.createObjectURL(file);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
+  return (
+    <div className="photo-field">
+      {file && url && (shown ? <img className="photo-peek" src={url} alt="The photo you picked" onError={() => setShown(false)} /> : <span className="small">{file.name}</span>)}
+      <PhotoPick size="sm" label={file ? "Another…" : "Choose…"} onPick={(f) => onFile(f[0])} />
+      {file && <Button size="sm" variant="ghost" onClick={() => onFile(null)}>Remove</Button>}
+    </div>
+  );
+}
+
 export function LogSightingDialog({ open, onClose, itemId, itemName, mode, near, text }: {
   open: boolean; onClose: () => void; itemId?: string; itemName?: string; mode?: "seen" | "moved"; near?: Near[];
   /** what to put in the "Or type it" line (Find's "Log where it is now", spec 030) */
   text?: string;
 }) {
-  const { places, changed, fail } = useApp();
+  const { places, changed, fail, openAddItem } = useApp();
   const [item, setItem] = useState(itemId ?? "");
   const [name, setName] = useState(itemName ?? "");
   const [location, setLocation] = useState("");
@@ -123,6 +144,7 @@ export function LogSightingDialog({ open, onClose, itemId, itemName, mode, near,
   return (
     <Dialog open={open} title={title} onClose={onClose}>
       <form className="form" onSubmit={save}>
+        {!itemId && <div className="snap-new"><PhotoPick cameraOnly="Photograph something new" label="" onPick={(f) => { onClose(); openAddItem({ photo: f[0] }); }} /></div>}
         {!itemId && (
           <div className="field typed-line">
             <label htmlFor="log-typed">Or type it <em>Enter saves it</em></label>
@@ -167,11 +189,10 @@ export function LogSightingDialog({ open, onClose, itemId, itemName, mode, near,
             <span>When</span>
             <input className="input" type="datetime-local" value={at} max={localNow()} onChange={(e) => setAt(e.target.value)} />
           </label>
-          <label className="field">
+          <div className="field">
             <span>Photo <em className="muted">(optional, location data removed)</em></span>
-            <input className="input" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          </label>
+            <PhotoField file={file} onFile={setFile} />
+          </div>
         </div>
         <label className="field">
           <span>Note <em className="muted">(optional)</em></span>
@@ -270,10 +291,11 @@ export function AddItemDialog({ open, onClose, init }: { open: boolean; onClose:
   const [size, setSize] = useState("");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [busy, setBusy] = useState<"" | "save" | "another">("");
+  const [photo, setPhoto] = useState<File | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
   function clearThing() {
-    setBrand(""); setModel(""); setCategory(""); setChoosing(false); setAliases(""); setCritical(false); setIsContainer(false); setPrice(""); setSize("");
+    setBrand(""); setModel(""); setCategory(""); setChoosing(false); setAliases(""); setCritical(false); setIsContainer(false); setPrice(""); setSize(""); setPhoto(null);
     setSuggestions([]);
   }
 
@@ -282,6 +304,7 @@ export function AddItemDialog({ open, onClose, init }: { open: boolean; onClose:
       clearThing();
       setName(init.name ?? "");
       setLocation(init.location ?? "");
+      setPhoto(init.photo ?? null);
       setCurrency(lastCurrency());
     }
   }, [open, init]);
@@ -300,18 +323,31 @@ export function AddItemDialog({ open, onClose, init }: { open: boolean; onClose:
   const guess = top && top.category !== "other" && top.score >= 0.5 ? top : undefined;
   const chosen = category ? cats.find((c) => c.id === category) : undefined;
 
+  const isGarment = category ? isClothing(categories, category) : guess?.path[0] === "Clothing";
+
   async function save(another: boolean) {
     if (busy || !name.trim()) return;
     setBusy(another ? "another" : "save");
     try {
       if (price) rememberCurrency(currency);
+      // a garment's photo is cut out for the closet, anything else is kept as it is (spec 053)
+      let shot: { photo?: string; picture?: string } = {};
+      if (photo) {
+        const form = new FormData();
+        form.append("file", photo);
+        if (isGarment) {
+          const d = await api.post<Digitised>("/api/closet/digitise", form);
+          shot = { photo: d.photo ?? undefined, picture: d.picture ?? undefined };
+        } else shot = { photo: (await api.post<{ sha: string }>("/api/photos", form)).sha };
+      }
       const created = await api.post<Item & { commit: string | null }>("/api/items", {
         name, brand: brand || undefined, model: model || undefined, category: category || undefined,
         aliases: aliases.split(",").map((a) => a.trim()).filter(Boolean),
         importance: critical ? "critical" : "normal",
         is_container: isContainer || undefined,
         purchase: price ? { price: Number(price), currency } : undefined,
-        wardrobe: size ? { size } : undefined,
+        photo: shot.photo,
+        wardrobe: size || shot.picture ? { size: size || undefined, picture: shot.picture } : undefined,
         location: location || undefined,
       });
       const phrase = created.location?.phrase ?? (location ? findPlace(places, location)?.phrase : undefined);
@@ -334,10 +370,13 @@ export function AddItemDialog({ open, onClose, init }: { open: boolean; onClose:
     }
   }
 
-  const isGarment = category ? isClothing(categories, category) : guess?.path[0] === "Clothing";
   return (
     <Dialog open={open} title="Add an item to track" onClose={onClose}>
       <form className="form" onSubmit={(e) => { e.preventDefault(); void save(false); }}>
+        <div className="field">
+          <span>Photo <em className="muted">(optional, location data removed)</em></span>
+          <PhotoField file={photo} onFile={setPhoto} />
+        </div>
         <div className="field">
           <label htmlFor="add-name">Name</label>
           <input id="add-name" ref={nameRef} className="input" data-autofocus required maxLength={80} value={name}
