@@ -23,7 +23,7 @@ const serve = (port: number, seeded: boolean) => {
   };
 };
 const onSample = { baseURL: `http://127.0.0.1:${SAMPLE}` };
-const screens = /(plan)\.spec\.ts/;
+const screens = /(plan|move)\.spec\.ts/;
 
 export default defineConfig({
   testDir: "./e2e",

@@ -14,6 +14,7 @@ import json
 import random
 from datetime import datetime, timedelta
 
+from .lostmode import new_session
 from .service import DomainError, World
 from .util import now
 
@@ -188,6 +189,18 @@ HISTORY = [
 ]
 # (item, days ago, hh:mm, place): looked there, not found
 CHECKS = [("AirPods Pro", 0, "09:30", "Bag")]
+# Finished lost-mode searches (spec 043), for the map's lost-and-found layer: (item, days ago, hh:mm, looked in vain, found at).
+# Only the steady-week sample has them. No find at the end means the search was given up.
+SEARCHES = [
+    ("House keys", 19, "07:50", ["Hall/Entry table/Key bowl", "Hall/Coat hooks"], "Living room/Sofa/Cushions"),
+    ("AirPods Pro", 18, "21:10", ["Room 1/Desk/Drawer 1", "Bag"], "Living room/Sofa/Cushions"),
+    ("USB-C charger", 16, "20:15", ["Room 1/Desk/Drawer 1", "Living room/TV unit/Left drawer"], "Room 1/Nightstand/Drawer"),
+    ("House keys", 13, "18:55", ["Hall/Entry table/Key bowl"], "Kitchen/Counter"),
+    ("Umbrella", 12, "08:05", ["Hall/Coat hooks", "Hall/Shoe rack"], None),
+    ("AirPods Pro", 9, "22:05", ["Room 1/Nightstand/Top"], "Living room/Sofa/Cushions"),
+    ("Power bank", 8, "07:35", ["Room 1/Desk/Drawer 1", "Bag"], "Living room/TV unit/Left drawer"),
+    ("House keys", 5, "07:55", ["Hall/Entry table/Key bowl", "Kitchen/Counter"], "Living room/Sofa/Cushions"),
+]
 
 
 def _at(base: datetime, days: int, hhmm: str) -> datetime:
@@ -265,6 +278,8 @@ def seed(world: World, rhythm: bool = False) -> dict:
     events += [(_at(today, d, t), "check", item, place) for item, d, t, place in CHECKS]
     events += [(_at(today, 21, "09:00"), "seen", g, place) for g, place in GARMENT_PLACES.items()]
     events += _usage_events(today)
+    if rhythm:
+        events += [(_at(today, d, t), "search", item, (looked, found)) for item, d, t, looked, found in SEARCHES]
     for name, d, out, back in (rhythm_runs(today) if rhythm else ROUTINE_RUNS):
         events += [(_at(today, d, out), "routine", name, None), (_at(today, d, back), "return", name, None)]
     events = [e for e in events if e[0] <= today]  # "today" entries later than now are skipped
@@ -283,6 +298,17 @@ def seed(world: World, rhythm: bool = False) -> dict:
             world.wear_outfit(outfit_ids[what], {"worn_at": when.isoformat()}, recorded)
         elif kind == "wear":
             world.wear_items({"items": [item_ids[i] for i in what], "worn_at": when.isoformat()}, recorded)
+        elif kind == "search":
+            looked, found = place
+            session = new_session(recorded)
+            for lid in looked:
+                recorded += timedelta(minutes=4)
+                world.lost_stop(item_ids[what], {"session": session, "location": ids[lid], "result": "not_here"}, recorded)
+            recorded += timedelta(minutes=2)
+            if found:
+                world.lost_stop(item_ids[what], {"session": session, "location": ids[found], "result": "found"}, recorded)
+            else:
+                world.lost_end(item_ids[what], {"session": session}, recorded)
         elif kind == "wash":
             world.record_washes({"items": [item_ids[i] for i in what], "washed_at": when.isoformat()}, recorded)
         elif kind == "routine":

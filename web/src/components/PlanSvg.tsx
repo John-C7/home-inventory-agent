@@ -194,6 +194,8 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
   const [held, setHeld] = useState<{ thing: CarriedThing; x: number; y: number; over: string | null } | null>(null);
   const listBoxes = useRef<{ id: string; rect: Rect }[]>([]);
   const lastOver = useRef<string | null | undefined>(undefined);
+  /** the place under what's held (undefined: nothing's held), ahead of the state so a quick drop can't read an old one */
+  const heldOver = useRef<string | null | undefined>(undefined);
   const onCarryRef = useRef(onCarry);
   onCarryRef.current = onCarry;
   const [list, setList] = useState<string | null>(null);
@@ -207,6 +209,7 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
     cancelAnimationFrame(edge.current);
     rest.current = 0;
     edge.current = 0;
+    heldOver.current = undefined;
     if (gesture.current?.kind === "carry") gesture.current = null;
     setHeld(null);
     setList(null);
@@ -307,10 +310,9 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
     const onIt = x >= 0 && y >= 0 && x <= sz.w && y <= sz.h;
     const over = onIt ? dropAt(p, listBoxes.current, zoneBoxes, roomBoxes, HIT_PX / live.current.k)
       : document.elementFromPoint(cx, cy)?.closest<HTMLElement>("[data-drop]")?.dataset.drop ?? null;
-    setHeld((h) => {
-      if (h?.over !== over) onCarryRef.current?.({ thing, over });
-      return { thing, x: p.x, y: p.y, over };
-    });
+    if (heldOver.current !== over) onCarryRef.current?.({ thing, over });
+    heldOver.current = over;
+    setHeld({ thing, x: p.x, y: p.y, over });
     // resting on furniture with spots opens them; leaving for other furniture closes them again
     const inList = listBoxes.current.some((b) => b.id === over);
     if (inList || over === lastOver.current) return;
@@ -408,7 +410,7 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
     if (g?.kind === "pinch" && pointers.current.size < 2) gesture.current = null;
     if (g?.kind === "pan" && g.pointer === e.pointerId) gesture.current = null;
     if (g?.kind === "carry" && g.pointer === e.pointerId) {
-      const over = held?.over;
+      const over = heldOver.current;
       const { moved, thing } = g;
       letGo();
       if (e.type !== "pointerup") return;

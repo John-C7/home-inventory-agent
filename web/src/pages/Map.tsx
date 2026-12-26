@@ -3,18 +3,21 @@ import { api, ApiError, useApi } from "../api";
 import { useApp } from "../app-context";
 import { ItemPicker } from "../components/ItemPicker";
 import { NameDrawing, TemplatePicker, type Drawing } from "../components/PlanAdd";
+import { LostBar, LostList, MoveThingDialog } from "../components/PlanMove";
 import { PlaceSheet } from "../components/PlaceSheet";
 import { findSelection, groupOf, PlanInspector } from "../components/PlanInspector";
 import { PlanSvg, type Drafts } from "../components/PlanSvg";
 import { Async, Button, Chip, IconButton, Segmented, Skeleton } from "../components/ui";
 import { pct } from "../format";
 import { mapOrder } from "../lib/lost";
+import { sightingDone } from "../lib/copy";
+import { lostCounts, placeLabel, thingsAt, type CarriedThing, type LostMetric } from "../lib/planMove";
 import { bigEnough, roomFor, type DrawKind, type Rect } from "../lib/planDraw";
 import { emptyStack, moveBoxes, planProblems, record, redoStep, undoStep, type EditStack } from "../lib/planEdit";
 import { parseHash, pushedHere, pushParam, replaceParam, setParam, useTitle } from "../lib/route";
 import { isTypingTarget } from "../lib/shortcuts";
 import { undoCommit } from "../lib/undo";
-import type { Box, Item, Plan, PlanPlacesAdded, PlanSaved, PlanWarning } from "../types";
+import type { Box, Item, LostPlaces, Plan, PlanPlacesAdded, PlanSaved, PlanWarning } from "../types";
 
 /** The map is the 2D floor plan (spec 048 retired the 3D view and the photo map). Old links with
  * `?tab=3d` or `?tab=photos` open the plan. */
@@ -52,7 +55,7 @@ export function MapPage({ params }: { params: URLSearchParams }) {
         </div>
       </div>
       <Async q={plan} skeleton={<Skeleton variant="answer" count={1} label="Loading the plan" />}>{(p) => (
-        <PlanTab plan={p} place={place} onPlace={openPlace} />
+        <PlanTab plan={p} place={place} onPlace={openPlace} startLost={params.get("layer") === "lost"} />
       )}</Async>
     </div>
   );
@@ -105,7 +108,9 @@ function refusedPlace(e: unknown): string | null {
 }
 
 
-function PlanTab({ plan, place, onPlace }: { plan: Plan; place: string | null; onPlace: (id: string | null) => void }) {
+function PlanTab({ plan, place, onPlace, startLost }: {
+  plan: Plan; place: string | null; onPlace: (id: string | null) => void; startLost: boolean;
+}) {
   const { changed, fail } = useApp();
   const [editing, setEditing] = useState(false);
   const [drafts, setDrafts] = useState<Drafts>({});
@@ -120,6 +125,18 @@ function PlanTab({ plan, place, onPlace }: { plan: Plan; place: string | null; o
   const [picking, setPicking] = useState(false);
   const [slip, setSlip] = useState<string | null>(null);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  // Move things (spec 043): the open furniture, what's being carried over what, and the thing whose place you're picking
+  const [moving, setMoving] = useState(false);
+  const [openAt, setOpenAt] = useState<string | null>(null);
+  const [carry, setCarry] = useState<{ thing: CarriedThing; over: string | null } | null>(null);
+  const [picked, setPicked] = useState<CarriedThing | null>(null);
+  // Lost and found (spec 043): off, or what it counts and over how many days
+  const [lost, setLost] = useState(startLost);
+  const [metric, setMetric] = useState<LostMetric>("found");
+  const [days, setDays] = useState("90");
+  const layered = lost && !plan.item && !adding && !editing && !moving;
+  const found = useApi<LostPlaces>(layered ? `/api/plan/lost${days ? `?days=${days}` : ""}` : null, ["items", "places"]);
+  const layer = useMemo(() => (layered && found.data ? lostCounts(plan, found.data, metric) : null), [layered, found.data, plan, metric]);
   const editor = useRef<HTMLDivElement>(null);
   const nameOf = (id: string) => plan.rooms.find((r) => r.id === id)?.name ?? id;
   const summary = place ? placeSummary(plan, place) : null;
@@ -174,18 +191,41 @@ function PlanTab({ plan, place, onPlace }: { plan: Plan; place: string | null; o
   }, [fresh]);
 
   useEffect(() => {
-    if (!adding) return;
+    if (!adding && !moving) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector("dialog[open]") && !isTypingTarget(e.target as HTMLElement | null)) setAdding(null);
+      if (e.key === "Escape" && !document.querySelector("dialog[open]") && !isTypingTarget(e.target as HTMLElement | null)) { setAdding(null); setMoving(false); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [adding]);
+  }, [adding, moving]);
 
   function startAdding() {
     onPlace(null);
     setSlip(null);
     setAdding(plan.rooms.length ? adding ?? "zone" : "room");
+  }
+
+  function startMoving() {
+    setOpenAt(place ?? null);
+    onPlace(null);
+    setMoving(true);
+  }
+
+  function showLost(on: boolean) {
+    setLost(on);
+    setParam("layer", on ? "lost" : null);
+  }
+
+  /** A drop, or a place picked from the list: one ordinary sighting, like Log's "Where is it now?". */
+  async function move(thing: CarriedThing, to: string): Promise<boolean> {
+    try {
+      const r = await api.post<{ commit: string | null }>("/api/sightings", { item: thing.id, location: to, source: "placed" });
+      changed(sightingDone(thing.name, placeLabel(plan, to)), { scopes: ["items", "places"], undo: undoCommit(r.commit, ["items", "places"]) });
+      return true;
+    } catch (e) {
+      fail(e, () => move(thing, to));
+      return false;
+    }
   }
 
   function onDrawn(rect: Rect) {
@@ -280,7 +320,9 @@ function PlanTab({ plan, place, onPlace }: { plan: Plan; place: string | null; o
     }
   }
 
-  const hint = adding ? slip ?? (adding === "room"
+  const hint = moving ? (carry ? `${carry.thing.name} → ${carry.over ? placeLabel(plan, carry.over) : "let go to leave it where it is"}`
+    : "Tap furniture to see what's on it, then drag a thing to its new place. Or tap the thing and pick from a list.")
+    : adding ? slip ?? (adding === "room"
     ? "Drag from one corner of the room to the other. It snaps to the walls you've drawn."
     : "Drag inside a room, from one corner of the furniture to the other. It snaps to walls and other furniture.")
     : plan.rooms.length === 0 ? "Nothing's on the plan yet. Draw your first room, or start from a template."
@@ -293,9 +335,9 @@ function PlanTab({ plan, place, onPlace }: { plan: Plan; place: string | null; o
     <div className={place && !editing ? "map-with-place has-place" : "map-with-place"}>
     <section className="panel plan-panel">
       <div className="row between">
-        <p className={slip && adding ? "small" : "muted small"} role={adding ? "status" : undefined}>{hint}</p>
+        <p className={slip && adding ? "small" : "muted small"} role={adding || moving ? "status" : undefined}>{hint}</p>
         <div className="row">
-          {!editing && !adding && plan.unsaved > 0 && <Button size="sm" onClick={() => save(true)}>Keep suggested layout</Button>}
+          {!editing && !adding && !moving && plan.unsaved > 0 && <Button size="sm" onClick={() => save(true)}>Keep suggested layout</Button>}
           {editing ? (
             <>
               <Button size="sm" variant="ghost" onClick={stopEditing}>Discard</Button>
@@ -303,14 +345,19 @@ function PlanTab({ plan, place, onPlace }: { plan: Plan; place: string | null; o
                 hint={blocking.length ? "Move it back inside its room first" : undefined}
                 onClick={() => save(false)}>{dirty ? `Save ${dirty} ${dirty === 1 ? "change" : "changes"}` : "Save"}</Button>
             </>
-          ) : !adding && (
+          ) : moving ? <Button size="sm" variant="primary" onClick={() => setMoving(false)}>Done</Button> : !adding && (
             <>
+              {plan.rooms.length > 0 && <Button size="sm" icon="arrow" onClick={startMoving}>Move things</Button>}
               <Button size="sm" icon="plus" onClick={startAdding}>Add to plan</Button>
               {plan.rooms.length > 0 && <Button size="sm" icon="edit" onClick={() => { setEditing(true); onPlace(null); }}>Edit layout</Button>}
             </>
           )}
         </div>
       </div>
+      {!editing && !adding && !moving && !plan.item && plan.rooms.length > 0 && (
+        <div className="row"><Chip pressed={lost} onClick={() => showLost(!lost)}>Lost and found</Chip></div>
+      )}
+      {layered && <LostBar metric={metric} onMetric={setMetric} days={days} onDays={setDays} />}
       {adding && (
         <div className="plan-bar" role="group" aria-label="Add to the plan">
           <Segmented options={[{ id: "room", label: "Room" }, { id: "zone", label: "Furniture" }]} value={adding} label="What to draw"
@@ -321,10 +368,11 @@ function PlanTab({ plan, place, onPlace }: { plan: Plan; place: string | null; o
       )}
       <div className={editing ? "plan-editor editing" : "plan-editor"} ref={editor}>
         <div className="plan-wrap">
-          <PlanSvg plan={plan} mode={editing ? "edit" : adding ? "draw" : "view"} drafts={live}
+          <PlanSvg plan={plan} mode={editing ? "edit" : adding ? "draw" : moving ? "move" : "view"} drafts={live}
+            layer={layer} onDrop={(t, to) => void move(t, to)} onPickPlace={setPicked} onCarry={setCarry}
             drawKind={adding ?? undefined} onDrawn={onDrawn} drawn={drawing?.rect ?? null} fresh={fresh}
-            selected={editing ? editSel : place} flash={flash} searchOrder={adding ? undefined : pins} current={pins?.[0]?.location ?? null}
-            onSelect={editing ? setEditSel : (id) => onPlace(id === place ? null : id)}
+            selected={editing ? editSel : moving ? openAt : place} flash={flash} searchOrder={adding || moving ? undefined : pins} current={pins?.[0]?.location ?? null}
+            onSelect={editing ? setEditSel : moving ? (id) => setOpenAt((o) => (o === id ? null : id)) : (id) => onPlace(id === place ? null : id)}
             onDragStart={() => { state.current.dragBefore = state.current.drafts; state.current.dragRecorded = false; }}
             onDragEnd={() => { state.current.dragBefore = null; }}
             onDraft={(d) => {
@@ -358,17 +406,28 @@ function PlanTab({ plan, place, onPlace }: { plan: Plan; place: string | null; o
           </div>
         </div>
       )}
+      {layered && found.data && <LostList lost={found.data} metric={metric} onPlace={onPlace} />}
+      {layered && found.error && <p className="callout warn" role="alert">The searches didn't load. {found.error.detail}</p>}
+      <MoveThingDialog thing={picked} onClose={() => setPicked(null)} onMove={move} />
       <NameDrawing drawing={drawing} onClose={() => setDrawing(null)} onSaved={added} />
       <TemplatePicker open={picking} plan={plan} near={place} onClose={() => setPicking(false)} onSaved={added} />
       {plan.away.length > 0 && (
         <div className="away-strip">
           <span className="eyebrow">Away from home</span>
           {plan.away.map((a) => (
-            <Chip key={a.id} dashed tone={plan.item && a.heat >= 0.15 ? "pin" : undefined} pressed={place === a.id}
-              onClick={editing ? undefined : () => onPlace(a.id === place ? null : a.id)}>
-              {a.name}{plan.item ? ` ${Math.round(a.heat * 100)}%` : a.items.length ? ` · ${a.items.length}` : ""}
-            </Chip>
+            <span key={a.id} data-drop={moving && a.id !== "elsewhere" ? a.id : undefined} className={carry?.over === a.id ? "over" : undefined}>
+              <Chip dashed tone={plan.item && a.heat >= 0.15 ? "pin" : undefined} pressed={(moving ? openAt : place) === a.id}
+                onClick={editing ? undefined : moving ? () => setOpenAt((o) => (o === a.id ? null : a.id)) : () => onPlace(a.id === place ? null : a.id)}>
+                {a.name}{plan.item ? ` ${Math.round(a.heat * 100)}%` : layer ? (layer.get(a.id) ? ` · ${layer.get(a.id)}` : "") : a.items.length ? ` · ${a.items.length}` : ""}
+              </Chip>
+            </span>
           ))}
+        </div>
+      )}
+      {moving && openAt && plan.away.some((a) => a.id === openAt) && (
+        <div className="chips" role="group" aria-label={`In ${placeLabel(plan, openAt)}`}>
+          {thingsAt(plan, openAt).map((t) => <Chip key={t.id} onClick={() => setPicked(t)} title={`Move ${t.name}`}>{t.name}</Chip>)}
+          {!thingsAt(plan, openAt).length && <span className="muted small">Nothing in {placeLabel(plan, openAt)}.</span>}
         </div>
       )}
     </section>

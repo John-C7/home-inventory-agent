@@ -35,7 +35,7 @@ export async function onPlan(page: Page, x: number, y: number): Promise<{ x: num
 
 /** Press at `from`, move to `to` in steps, optionally look before letting go. A finger on the phone, a mouse otherwise. */
 export async function drag(page: Page, info: TestInfo, from: { x: number; y: number }, to: { x: number; y: number },
-  before?: () => Promise<void>, holdMs = 0): Promise<void> {
+  before?: (moveTo: (p: { x: number; y: number }) => Promise<void>) => Promise<void>, holdMs = 0): Promise<void> {
   const at = (i: number) => ({ x: from.x + ((to.x - from.x) * i) / 10, y: from.y + ((to.y - from.y) * i) / 10 });
   if (onPhone(info)) {
     const cdp = await page.context().newCDPSession(page);
@@ -44,7 +44,7 @@ export async function drag(page: Page, info: TestInfo, from: { x: number; y: num
     await touch("touchStart", from);
     if (holdMs) await page.waitForTimeout(holdMs);
     for (let i = 1; i <= 10; i++) await touch("touchMove", at(i));
-    await before?.();
+    await before?.(async (p) => { await touch("touchMove", p); });
     await touch("touchEnd");
     return;
   }
@@ -52,6 +52,6 @@ export async function drag(page: Page, info: TestInfo, from: { x: number; y: num
   await page.mouse.down();
   if (holdMs) await page.waitForTimeout(holdMs);
   for (let i = 1; i <= 10; i++) await page.mouse.move(at(i).x, at(i).y);
-  await before?.();
+  await before?.(async (p) => { await page.mouse.move(p.x, p.y, { steps: 4 }); });
   await page.mouse.up();
 }
