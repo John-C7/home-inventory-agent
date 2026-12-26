@@ -43,7 +43,7 @@
   .search-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-color: var(--accent); }
   .search .kbd { position: absolute; right: var(--space-4); top: 50%; translate: 0 -50%; }
   @media (pointer: coarse) { .search-input { padding-right: var(--space-4); } }
-  .results { display: grid; gap: var(--space-3); transition: opacity var(--dur-2) var(--ease); }
+  .results { display: grid; gap: var(--space-3); }
   .results[aria-busy="true"] { opacity: 0.55; }
   .answer-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
   .answer-head h3 { font: 600 var(--text-lg) / 1.3 var(--font-ui); }
@@ -204,10 +204,8 @@
     display: grid; gap: var(--space-0); align-content: start; min-height: 3.75rem; padding: var(--space-2) var(--space-3);
     border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink);
     font: inherit; text-align: left; cursor: pointer;
-    transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
   }
   .use-tile:hover { border-color: var(--ok); background: var(--ok-soft); }
-  .use-tile:active { transform: scale(0.97); }
   .use-tile:disabled { opacity: 0.6; cursor: progress; }
   .use-tile { position: relative; }
   .use-tile.used { border-color: var(--ok); background: var(--ok-soft); padding-right: var(--space-8); }
@@ -240,23 +238,62 @@
   }
 
   /* ── wardrobe ──────────────────────────────────────────────────────── */
-  .garments { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--space-2); }
-  .garment {
-    display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: var(--space-2); align-items: center;
-    min-height: 3.25rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--r-md);
-    background: var(--surface); cursor: pointer;
+  /* the closet (spec 053): a drawer of specimens. Flat plates, one picture each; nothing moves, blurs or fades */
+  .closet { display: grid; gap: var(--space-6); }
+  .closet-title { display: grid; gap: var(--space-0); margin-right: auto; }
+  .closet-filter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .closet-search { flex: 1 1 11rem; max-width: 18rem; margin-left: auto; }
+  .closet-group { display: grid; gap: var(--space-3); content-visibility: auto; contain-intrinsic-size: auto 100% auto calc(3rem + var(--n) * 2.6rem); }
+  .closet-kind { display: flex; align-items: center; gap: var(--space-2); font: 600 var(--text-lg) / 1.2 var(--font-display); }
+  .closet-shelf { list-style: none; margin: 0; padding: 2px; display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: var(--space-5) var(--space-4); }
+  .plate { display: grid; align-content: start; min-width: 0; }
+  .plate-pic { position: relative; display: block; aspect-ratio: 1; padding: 9%; border-radius: var(--r-md); background: var(--plate); overflow: hidden; }
+  label.plate-pic { cursor: pointer; }
+  label.plate-pic input { position: absolute; top: var(--space-2); left: var(--space-2); opacity: 0; }
+  label.plate-pic:hover input, label.plate-pic input:focus-visible, label.plate-pic input:checked { opacity: 1; }
+  @media (pointer: coarse) { label.plate-pic input { opacity: 0.55; } }
+  .plate.picked .plate-pic { outline: 2px solid var(--accent); outline-offset: 0; }
+  .gp { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .plate-pic:has(> .gp-photo) { padding: 0; }
+  .gp-photo { object-fit: cover; }
+  .gp-body { fill: var(--plate); stroke: var(--plate-line); stroke-width: 1; stroke-linejoin: round; }
+  .gp-shade { fill: rgb(0 0 0 / 0.16); }
+  .gp-seams { fill: none; stroke: rgb(0 0 0 / 0.34); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .gp-art[data-tone="dark"] .gp-seams { stroke: rgb(255 255 255 / 0.34); }
+  .gp-hook { stroke: var(--plate-line); stroke-width: 2.4; }
+  .plate-name { margin-top: var(--space-2); color: var(--ink); font: 500 var(--text-sm) / 1.3 var(--font-ui); overflow-wrap: anywhere; }
+  .plate-meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); font-size: var(--text-xs); color: var(--ink-2); }
+  .plate-tag { font-family: var(--font-mono); font-variant-ligatures: none; }
+  .plate-wash { color: var(--warn); font-weight: 600; }
+  /* an outfit laid out */
+  .look { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-3); }
+  .look li { width: 5.5rem; }
+  .look a { display: grid; gap: var(--space-1); color: var(--ink); font: 500 var(--text-xs) / 1.3 var(--font-ui); overflow-wrap: anywhere; }
+  .wear-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .wear-head .select { width: auto; }
+  .wear-body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-6); }
+  .wear-say { display: grid; gap: var(--space-2); flex: 1 1 14rem; }
+  @media (max-width: 559.98px) {
+    .closet-shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4) var(--space-3); }
+    .look { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); width: 100%; }
+    .look li { width: auto; }
+    .closet-search { max-width: none; flex-basis: 100%; }
+    .closet-filter { flex-wrap: wrap; }
   }
-  .garment.picked { border-color: var(--accent); background: var(--accent-soft); }
-  .swatch { width: 1.1rem; height: 1.1rem; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--line), 0 0 0 1px var(--line-strong); }
-  .garment-body { display: grid; min-width: 0; }
-  .garment-name { overflow: hidden; color: var(--ink); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-  .garment-meta { font-size: var(--text-xs); color: var(--ink-2); font-variant-numeric: tabular-nums; }
-  .suggestions { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+  /* Add from photos */
+  .closet-rows { list-style: none; margin: 0; padding: 0; display: grid; }
+  .closet-rows > li { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding-block: var(--space-3); border-top: 1px solid var(--line); }
+  .closet-row { display: grid; gap: var(--space-2); min-width: 0; }
+  .closet-same { display: grid; gap: var(--space-2); justify-items: start; }
+  .closet-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-2); }
+  @media (max-width: 639.98px) {
+    .closet-rows > li { grid-template-columns: 4.5rem minmax(0, 1fr); align-items: start; }
+    .closet-rows > li > .btn { grid-column: 2; justify-self: start; }
+    .closet-fields { grid-template-columns: minmax(0, 1fr); }
+  }
   .suggestion-title { font-weight: 600; display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-  .suggestion .btn { justify-self: start; }
   .outfits { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: var(--space-4); }
   .outfit-head { display: grid; gap: var(--space-0); }
-  @media (max-width: 559.98px) { .garments { grid-template-columns: minmax(0, 1fr); } }
 
   /* ── map: plan (spec 014, on a phone in 031) ─────────────────────── */
   .map-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); }
@@ -310,8 +347,7 @@
   .plan-snap { stroke: var(--pin); stroke-width: 2px; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
   .plan-badge { fill: var(--accent); }
   .plan-badge-text { fill: var(--on-accent); font-family: var(--font-ui); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .plan-room.fresh .plan-room-rect, .plan-zone.fresh .plan-zone-rect { stroke: var(--accent); stroke-width: 4px; animation: plan-flash 0.6s ease-in-out 3; }
-  @media (prefers-reduced-motion: reduce) { .plan-room.fresh .plan-room-rect, .plan-zone.fresh .plan-zone-rect { animation: none; } }
+  .plan-room.fresh .plan-room-rect, .plan-zone.fresh .plan-zone-rect { stroke: var(--accent); stroke-width: 4px; }
   /* moving things (spec 043): labels you drag, the place under them, the list that opens */
   .mode-move .plan-zone, .mode-move .plan-room, .mode-move .plan-hit { cursor: pointer; }
   .plan-pill { cursor: grab; outline: none; touch-action: none; }
@@ -370,10 +406,8 @@
   .template-art .floor { fill: var(--surface-2); stroke: var(--ink-2); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
   .template-art .part { fill: color-mix(in srgb, var(--accent) 30%, var(--surface)); stroke: var(--accent); stroke-width: 1px; vector-effect: non-scaling-stroke; }
   .plan-room.flash .plan-room-rect, .plan-zone.flash .plan-zone-rect {
-    stroke: var(--crit); stroke-width: 4px; stroke-dasharray: none; animation: plan-flash 0.6s ease-in-out 4;
+    stroke: var(--crit); stroke-width: 4px; stroke-dasharray: none;
   }
-  @keyframes plan-flash { 50% { stroke-opacity: 0.15; } }
-  @media (prefers-reduced-motion: reduce) { .plan-room.flash .plan-room-rect, .plan-zone.flash .plan-zone-rect { animation: none; } }
   /* + − Fit, over the plan's corner: 44 px */
   .plan-tools {
     position: absolute; top: var(--space-2); right: var(--space-2); display: flex; gap: var(--space-1);
@@ -414,7 +448,7 @@
     border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
   }
   .place-sheet-title { font: 600 var(--text-lg) / 1.25 var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .place-sheet-toggle .icon { flex: none; transition: rotate var(--dur-2) var(--ease); }
+  .place-sheet-toggle .icon { flex: none; }
   .place-sheet-toggle .icon.flip { rotate: 180deg; }
   .place-sheet-close { width: 44px; height: 44px; }
   .sheet-grip { position: absolute; top: 4px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--line-strong); }
@@ -423,7 +457,6 @@
     .place-sheet {
       position: fixed; left: 0; right: 0; bottom: 0; max-height: 72dvh; overflow: auto;
       border-radius: var(--r-xl) var(--r-xl) 0 0; border-bottom: 0; padding-bottom: env(safe-area-inset-bottom);
-      animation: sheet-up var(--dur-3) var(--ease);
     }
     .place-sheet-head { padding-top: var(--space-3); }
     .place-sheet.folded { overflow: hidden; }
@@ -651,7 +684,7 @@
     display: grid; gap: var(--space-0); min-height: 48px; padding: var(--space-2) var(--space-3); cursor: pointer; list-style: none;
   }
   .cat-card summary::-webkit-details-marker { display: none; }
-  .cat-card summary::after { content: "›"; position: absolute; right: var(--space-3); top: var(--space-3); color: var(--ink-2); transition: rotate var(--dur-1) var(--ease); }
+  .cat-card summary::after { content: "›"; position: absolute; right: var(--space-3); top: var(--space-3); color: var(--ink-2); }
   .cat-card details { position: relative; }
   .cat-card details[open] summary::after { rotate: 90deg; }
   .cat-card-body { display: grid; gap: var(--space-3); padding: 0 var(--space-3) var(--space-3); }
@@ -672,7 +705,7 @@
   .hero-log { margin-top: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line); }
   .quick.compact .quick-label { font: 500 var(--text-sm) / 1.3 var(--font-ui); color: var(--ink-2); }
   .quick.compact .quick-input { font-size: var(--text-md); }
-  .quick-preview { transition: opacity var(--dur-2) var(--ease); }
+  .quick-preview { }
   .quick-preview.stale { opacity: 0.55; }
   .quick-item { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 
@@ -729,9 +762,8 @@
   .search-wrap { position: relative; display: grid; gap: var(--space-2); }
   .search-spin {
     position: absolute; right: var(--space-4); top: 50%; width: 1.1rem; height: 1.1rem; margin-top: -0.55rem;
-    border-radius: 50%; border: 2px solid var(--ink-3); border-right-color: transparent; animation: spin 0.8s linear infinite;
+    border-radius: 50%; border: 2px solid var(--ink-3); border-right-color: transparent; animation: spin 1s steps(8) infinite;
   }
-  @media (prefers-reduced-motion: reduce) { .search-spin { animation-duration: 2s; } }
   .recent-searches {
     display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3);
     background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-1);
@@ -842,7 +874,7 @@
   .routine-editor fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
   .routine-editor legend { padding: 0; margin-bottom: var(--space-1); font-weight: 500; font-size: var(--text-sm); }
 
-  /* the wardrobe: the bar sticks to the bottom, What to wear comes first on a phone */
+  /* the wardrobe: the bar sticks to the bottom,  */
   .tiles.five { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); }
   .streak-tile b { color: var(--ok-ink); }
   .bulkbar.wardrobe-bar {
@@ -855,7 +887,6 @@
   .outfit-name .input { flex: 1 1 12rem; min-width: 0; }
   @media (max-width: 859.98px) {
     .bulkbar.wardrobe-bar { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + var(--space-2)); }
-    .wardrobe-page .what-to-wear { order: -1; }
   }
 
   /* Organise: which duplicate stays */
@@ -1136,7 +1167,6 @@
   .readiness-text { margin: 0; font-weight: 500; }
   .meter { height: 0.5rem; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
   .meter span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
-  @media (prefers-reduced-motion: no-preference) { .meter span { transition: width 0.4s ease; } }
   .pack-panel, .journal-import, .learnt { display: grid; gap: var(--space-3); }
   .pack-options { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); align-items: end; }
   .check-field { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); font-size: var(--text-sm); }

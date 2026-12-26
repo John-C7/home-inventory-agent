@@ -1,17 +1,23 @@
-import { useState } from "react";
+import { lazy, memo, Suspense, useCallback, useDeferredValue, useMemo, useState } from "react";
 import { api, useApi } from "../api";
 import { useApp, type UndoSpec } from "../app-context";
-import { Async, Button, ConfirmDialog, Count, EmptyState, ErrorState, Pill, Segmented, Skeleton, TabPanel, Tabs, type Tone } from "../components/ui";
-import { daysAgo, LAUNDRY_LABEL, money } from "../format";
+import { Async, Button, Chip, ConfirmDialog, Count, EmptyState, ErrorState, Pill, Segmented, Skeleton, TabPanel, Tabs } from "../components/ui";
+import { GarmentPicture } from "../components/GarmentPicture";
+import { daysAgo, money } from "../format";
+import { ALL, closetLine, filterClothes, groupClothes, WASH } from "../lib/closet";
 import { archivedDone, washedDone, woreDone } from "../lib/copy";
 import { setParam, useTitle } from "../lib/route";
 import { undoArchive, undoCommit, useGate } from "../lib/undo";
 import type { Garment, Outfit, Suggestions, Wardrobe } from "../types";
 
+const ClosetAdd = lazy(() => import("../components/ClosetAdd"));
+
 type TabId = "clothes" | "outfits" | "laundry" | "stats";
 const TABS: TabId[] = ["clothes", "outfits", "laundry", "stats"];
 const OCCASIONS = ["", "work", "casual", "sport", "formal"];
-const LAUNDRY_TONE: Record<string, Tone | undefined> = { clean: "ok", worn: undefined, needs_wash: "warn" };
+/** a search box earns its place once there's more than a screen of clothes */
+const SEARCH_FROM = 13;
+const NONE: Garment[] = [];
 
 /** Undo for a wear or a wash: the server retracts what that commit logged (spec 028). */
 const byCommit = (r: unknown): UndoSpec | undefined =>
@@ -20,6 +26,10 @@ const byCommit = (r: unknown): UndoSpec | undefined =>
 export function WardrobePage({ params }: { params: URLSearchParams }) {
   useTitle("Wardrobe");
   const { changed, fail, openAddItem } = useApp();
+  const [adding, setAdding] = useState(false);
+  const [show, setShow] = useState(ALL);
+  const [query, setQuery] = useState("");
+  const [turn, setTurn] = useState(0);
   const [tab, setTabState] = useState<TabId>(() => (TABS.includes(params.get("tab") as TabId) ? params.get("tab") as TabId : "clothes"));
   const [occasion, setOccasion] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -33,6 +43,15 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
   const sug = useApi<Suggestions>(`/api/wardrobe/suggest${occasion ? `?occasion=${occasion}` : ""}`, ["uses", "items"]);
   const gate = useGate();
   const w = wd.data;
+  const garments = w?.garments ?? NONE;
+  const looking = useDeferredValue(query);
+  const kinds = useMemo(() => groupClothes(garments), [garments]);
+  const groups = useMemo(() => groupClothes(filterClothes(garments, show, looking)), [garments, show, looking]);
+  const toggle = useCallback((id: string) => setPicked((p) => {
+    const n = new Set(p);
+    if (n.has(id)) n.delete(id); else n.add(id);
+    return n;
+  }), []);
   if (!w) {
     return (
       <div className="page wardrobe-page">
@@ -58,11 +77,6 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
     void gate.run(key, () => run(fn, message, undo)).catch(() => undefined);
   const busy = gate.busy;
 
-  const toggle = (id: string) => setPicked((p) => {
-    const n = new Set(p);
-    if (n.has(id)) n.delete(id); else n.add(id);
-    return n;
-  });
   const ids = [...picked];
   const names = w.garments.filter((g) => picked.has(g.item.id)).map((g) => g.item.name);
 
@@ -76,20 +90,16 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
       .then(() => { setNaming(false); setOutfitName(""); })).catch(() => undefined);   // a refused name stays typed
   };
 
-  const byCat = new Map<string, Garment[]>();
-  const SLOT_ORDER = ["top", "bottom", "outer", "shoes", "extra"];
-  const ordered = [...w.garments].sort((a, b) => (SLOT_ORDER.indexOf(a.slot ?? "extra") - SLOT_ORDER.indexOf(b.slot ?? "extra"))
-    || a.item.name.localeCompare(b.item.name));
-  for (const g of ordered) {
-    const key = g.item.category_path.slice(1).join(" › ") || "Clothing";
-    byCat.set(key, [...(byCat.get(key) ?? []), g]);
-  }
   const value = Object.entries(w.totals.value).map(([c, v]) => money(v, c)).join(" + ") || "–";
 
   return (
     <div className="page wardrobe-page">
       <header className="page-head">
-        <h1>Wardrobe</h1>
+        <div className="closet-title">
+          <h1>Wardrobe</h1>
+          <p className="muted">{closetLine(w.totals.garments, w.laundry.needs_wash.length)}</p>
+        </div>
+        <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>Add from photos</Button>
         <Tabs label="Wardrobe" value={tab} onChange={setTab} idBase="wardrobe" tabs={[
           { id: "clothes", label: "Clothes", count: w.totals.garments },
           { id: "outfits", label: "Outfits", count: w.outfits.length },
@@ -98,17 +108,7 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
         ]} />
       </header>
 
-      <section className="tiles five" aria-label="Wardrobe summary">
-        <div className="tile streak-tile">
-          {w.wear_streak > 0
-            ? <><b>{w.wear_streak} {w.wear_streak === 1 ? "day" : "days"}</b><span>{w.wear_streak === 1 ? "of outfits logged so far" : "in a row with outfits logged"}</span></>
-            : <><b>–</b><span>Log today's outfit to start a streak</span></>}
-        </div>
-        <div className="tile"><b>{Math.round(w.totals.rotation * 100)}%</b><span>of clothes worn in 30 days</span></div>
-        <div className="tile"><b>{w.totals.wears_period}</b><span>wears in 30 days</span></div>
-        <div className={w.laundry.needs_wash.length ? "tile warn" : "tile"}><b>{w.laundry.needs_wash.length}</b><span>need a wash</span></div>
-        <div className="tile"><b>{value}</b><span>wardrobe value</span></div>
-      </section>
+      {adding && <Suspense fallback={null}><ClosetAdd onClose={() => setAdding(false)} /></Suspense>}
 
       <ConfirmDialog open={!!archiving} onClose={() => setArchiving(null)} title={`Archive the outfit “${archiving?.name ?? ""}”?`}
         confirmLabel="Archive it" body="Its clothes stay, and the days you wore it stay in the history. Archived outfits can't be brought back from here yet."
@@ -116,50 +116,42 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
 
       {tab === "clothes" && (
         <TabPanel idBase="wardrobe" id="clothes">
-        <div className="two-col wide-left">
-          <div className="stack">
-            {w.garments.length === 0 && (
-              <EmptyState icon="shirt" title="No clothes yet" actions={<Button onClick={() => openAddItem()}>Add a garment</Button>}>
-                <p>Anything in the Clothing category shows up here.</p>
-              </EmptyState>
-            )}
-            {[...byCat.entries()].map(([cat, gs]) => (
-              <section key={cat} className="panel">
-                <h2 className="panel-title">{cat} <Count n={gs.length} /></h2>
-                <div className="garments">
-                  {gs.map((g) => <GarmentCard key={g.item.id} g={g} picked={picked.has(g.item.id)} onToggle={() => toggle(g.item.id)} />)}
-                </div>
-              </section>
-            ))}
-          </div>
-          <section className="panel sticky what-to-wear">
-            <h2 className="panel-title">What to wear <span className="muted small">{w.season}</span></h2>
-            <label className="field"><span>Occasion</span>
-              <select className="select" value={occasion} onChange={(e) => setOccasion(e.target.value)}>
-                {OCCASIONS.map((o) => <option key={o} value={o}>{o || "Any"}</option>)}
-              </select>
-            </label>
-            <Async q={sug} inline skeleton={<Skeleton variant="list" count={3} />}>{(sd) => sd.suggestions.length === 0
-              ? <EmptyState inline title="Nothing clean fits. Time for laundry?" />
-              : (
-                <ol className="suggestions">
-                  {sd.suggestions.map((s, i) => {
-                    const what = s.outfit?.name ?? s.items.map((x) => x.name).join(", ");
-                    return (
-                      <li key={i} className="card-well">
-                        <p className="suggestion-title">{s.outfit ? s.outfit.name : "New combination"} <Pill>{s.kind}</Pill></p>
-                        <p className="small">{s.items.map((it) => it.name).join(" · ")}</p>
-                        <p className="muted small">{s.reason}</p>
-                        <Button size="sm" busy={busy(`suggestion:${i}`)} onClick={() => go(`suggestion:${i}`,
-                          () => s.outfit ? api.post(`/api/outfits/${s.outfit.id}/wear`, {}) : api.post("/api/wardrobe/wear", { items: s.items.map((x) => x.id) }),
-                          `Wore today: ${what}`)}>Wear this today</Button>
-                      </li>
-                    );
-                  })}
-                </ol>
-              )}</Async>
-          </section>
-        </div>
+          {w.garments.length === 0 ? (
+            <EmptyState icon="shirt" title="No clothes yet" actions={<>
+              <Button variant="primary" onClick={() => setAdding(true)}>Add from photos</Button>
+              <Button onClick={() => openAddItem()}>Type one in</Button></>}>
+              <p>Take a photo of each piece, or save the pictures Google Photos already made of them.</p>
+            </EmptyState>
+          ) : (
+            <div className="closet">
+              <WearToday sug={sug} season={w.season} occasion={occasion} onOccasion={(o) => { setOccasion(o); setTurn(0); }} turn={turn}
+                onNext={() => setTurn((t) => t + 1)} busy={busy("suggestion")} onWear={(s) => go("suggestion",
+                  () => s.outfit ? api.post(`/api/outfits/${s.outfit.id}/wear`, {}) : api.post("/api/wardrobe/wear", { items: s.items.map((x) => x.id) }),
+                  `Wore today: ${s.outfit?.name ?? s.items.map((x) => x.name).join(", ")}`)} />
+
+              <div className="closet-filter" role="group" aria-label="Show">
+                <Chip pressed={show === ALL} onClick={() => setShow(ALL)}>All</Chip>
+                {kinds.map((k) => <Chip key={k.id} pressed={show === k.id} onClick={() => setShow(k.id)}>{k.name} <Count n={k.garments.length} /></Chip>)}
+                {w.laundry.needs_wash.length > 0 && (
+                  <Chip pressed={show === WASH} onClick={() => setShow(WASH)}>Needs a wash <Count n={w.laundry.needs_wash.length} /></Chip>)}
+                {w.garments.length >= SEARCH_FROM && (
+                  <input className="input closet-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Name, colour or tag" aria-label="Find in the wardrobe by name, colour or tag" />)}
+              </div>
+
+              {groups.length === 0 && (
+                <EmptyState inline title="Nothing matches." actions={<Button size="sm" onClick={() => { setShow(ALL); setQuery(""); }}>Show everything</Button>} />)}
+              {groups.map((g) => (
+                <section key={g.id} className="closet-group" aria-label={g.name}
+                  style={{ "--n": g.garments.length } as React.CSSProperties}>
+                  <h2 className="closet-kind">{g.name} <Count n={g.garments.length} /></h2>
+                  <ul className="closet-shelf">
+                    {g.garments.map((x) => <GarmentPlate key={x.item.id} g={x} picked={picked.has(x.item.id)} onToggle={toggle} />)}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          )}
         </TabPanel>
       )}
 
@@ -177,7 +169,8 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
                 <h2 className="panel-title">{o.name} {o.occasion && <Pill>{o.occasion}</Pill>}</h2>
                 <span className="muted small">worn {o.wears}× · {o.last_worn ? `last ${daysAgo(o.last_worn)}` : "not worn yet"}</span>
               </header>
-              <ul className="plain small">{o.items_detail?.map((i) => <li key={i.id}><a href={`#/item/${i.id}`}>{i.name}</a> <span className="muted">{i.category_path.at(-1)}</span></li>)}</ul>
+              <ul className="look">{o.items_detail?.map((i) => (
+                <li key={i.id}><a href={`#/item/${i.id}`}><span className="plate-pic"><GarmentPicture item={i} /></span>{i.name}</a></li>))}</ul>
               <div className="row">
                 <Button size="sm" variant="primary" busy={busy(`outfit:${o.id}`)} onClick={() => go(`outfit:${o.id}`, () => api.post(`/api/outfits/${o.id}/wear`, {}), `Wore ${o.name} today`)}>Wear today</Button>
                 <Button size="sm" variant="ghost" onClick={() => setArchiving(o)}>Archive</Button>
@@ -217,6 +210,18 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
 
       {tab === "stats" && (
         <TabPanel idBase="wardrobe" id="stats">
+      <section className="tiles five" aria-label="Wardrobe summary">
+        <div className="tile streak-tile">
+          {w.wear_streak > 0
+            ? <><b>{w.wear_streak} {w.wear_streak === 1 ? "day" : "days"}</b><span>{w.wear_streak === 1 ? "of outfits logged so far" : "in a row with outfits logged"}</span></>
+            : <><b>–</b><span>Log today's outfit to start a streak</span></>}
+        </div>
+        <div className="tile"><b>{Math.round(w.totals.rotation * 100)}%</b><span>of clothes worn in 30 days</span></div>
+        <div className="tile"><b>{w.totals.wears_period}</b><span>wears in 30 days</span></div>
+        <div className={w.laundry.needs_wash.length ? "tile warn" : "tile"}><b>{w.laundry.needs_wash.length}</b><span>need a wash</span></div>
+        <div className="tile"><b>{value}</b><span>wardrobe value</span></div>
+      </section>
+
         <div className="two-col">
           <section className="panel">
             <h2 className="panel-title">Most worn in 30 days</h2>
@@ -269,28 +274,55 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
   );
 }
 
-function GarmentCard({ g, picked, onToggle }: { g: Garment; picked: boolean; onToggle: () => void }) {
-  const state = g.laundry.state;
+type Suggestion = Suggestions["suggestions"][number];
+
+/** One outfit at a time, as pictures: wear it, or see another. */
+function WearToday({ sug, season, occasion, onOccasion, turn, onNext, onWear, busy }: {
+  sug: ReturnType<typeof useApi<Suggestions>>; season: string; occasion: string; onOccasion: (o: string) => void;
+  turn: number; onNext: () => void; onWear: (s: Suggestion) => void; busy: boolean;
+}) {
   return (
-    <label className={picked ? "garment picked" : "garment"}>
-      <input type="checkbox" checked={picked} onChange={onToggle} aria-label={`Select ${g.item.name}`} />
-      <span className="swatch" style={{ background: cssColour(g.item.color) }} aria-hidden="true" />
-      <span className="garment-body">
-        <a href={`#/item/${g.item.id}`} className="garment-name" onClick={(e) => e.stopPropagation()}>{g.item.name}</a>
-        <span className="garment-meta">
-          {g.wears_period}× in 30 d · {g.last_worn ? daysAgo(g.last_worn) : "never worn"}
-          {g.cost_per_wear !== null && ` · ${money(g.cost_per_wear, g.purchase?.currency)}/wear`}
-        </span>
-      </span>
-      {state !== "n/a" && <Pill tone={LAUNDRY_TONE[state]}>{LAUNDRY_LABEL[state]}</Pill>}
-    </label>
+    <section className="panel wear-today" aria-labelledby="wear-today">
+      <header className="wear-head">
+        <h2 id="wear-today" className="panel-title">What to wear <span className="muted small">{season}</span></h2>
+        <select className="select" aria-label="Occasion" value={occasion} onChange={(e) => onOccasion(e.target.value)}>
+          {OCCASIONS.map((o) => <option key={o} value={o}>{o ? o[0].toUpperCase() + o.slice(1) : "Any occasion"}</option>)}
+        </select>
+      </header>
+      <Async q={sug} inline skeleton={<Skeleton variant="list" count={2} />}>{(sd) => {
+        if (!sd.suggestions.length) return <EmptyState inline title="Nothing clean fits. Time for laundry?" />;
+        const s = sd.suggestions[turn % sd.suggestions.length];
+        return (
+          <div className="wear-body">
+            <ul className="look">{s.items.map((i) => (
+              <li key={i.id}><a href={`#/item/${i.id}`}><span className="plate-pic"><GarmentPicture item={i} /></span>{i.name}</a></li>))}</ul>
+            <div className="wear-say" aria-live="polite">
+              <p className="suggestion-title">{s.outfit?.name ?? "New combination"}</p>
+              <p className="muted small">{s.reason}</p>
+              <div className="row">
+                <Button size="sm" variant="primary" busy={busy} onClick={() => onWear(s)}>Wear this today</Button>
+                {sd.suggestions.length > 1 && <Button size="sm" variant="ghost" onClick={onNext}>Show another</Button>}
+              </div>
+            </div>
+          </div>
+        );
+      }}</Async>
+    </section>
   );
 }
 
-const COLOURS: Record<string, string> = {
-  white: "#f4f4f2", black: "#1c1c1e", navy: "#1f2d4d", grey: "#8a8f98", charcoal: "#3b3f45", blue: "#3563a8",
-  "light blue": "#9cc0e8", beige: "#d9c7a7", olive: "#6b6b3a", brown: "#6e4a2f", green: "#3f7d4e", gold: "#c9a54b",
-};
-function cssColour(c: string): string {
-  return COLOURS[c?.toLowerCase()] ?? "var(--surface-2)";
-}
+/** One garment on the shelf: its picture (press to pick it), its name (press to open it), its tag, and a word only when
+ * there's something to do about it. */
+const GarmentPlate = memo(function GarmentPlate({ g, picked, onToggle }: { g: Garment; picked: boolean; onToggle: (id: string) => void }) {
+  return (
+    <li className={picked ? "plate picked" : "plate"}>
+      <label className="plate-pic">
+        <input type="checkbox" checked={picked} onChange={() => onToggle(g.item.id)} aria-label={`Select ${g.item.name}`} />
+        <GarmentPicture item={g.item} />
+      </label>
+      <a className="plate-name" href={`#/item/${g.item.id}`}>{g.item.name}</a>
+      <span className="plate-meta"><span className="plate-tag" title="This garment's tag: type it in the search box to find it">{g.tag}</span>
+        {g.laundry.state === "needs_wash" && <span className="plate-wash">needs a wash</span>}</span>
+    </li>
+  );
+});

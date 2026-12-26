@@ -417,6 +417,8 @@ export interface Lite {
   category_path: string[];
   color: string;
   photo: string | null;
+  /** a garment's cut-out (spec 053) */
+  picture: string | null;
   garment: boolean;
   location: LocationView | null;
 }
@@ -474,7 +476,7 @@ export interface InventoryInfo {
   check_every_days?: number | null;
   condition?: "new" | "good" | "fair" | "needs_repair" | null;
 }
-export interface WardrobeInfo { size: string; material: string; seasons: string[]; occasions: string[] }
+export interface WardrobeInfo { size: string; material: string; seasons: string[]; occasions: string[]; picture?: string }
 
 export interface Outfit {
   id: string;
@@ -488,8 +490,22 @@ export interface Outfit {
   last_worn?: string | null;
 }
 
+/** What lastseen made of one photo (spec 053): nothing is saved until you say so. */
+export interface Digitised {
+  photo: string | null;
+  picture: string | null;
+  how: "own" | "ai" | "plain" | "none";
+  suggestion: { name: string; category: string; color: string; tags: string[]; sure: boolean };
+  garment: boolean;
+  ai: boolean;
+  same: { id: string; name: string; tag: string; why: string } | null;
+}
+export interface ClosetStatus { ready: boolean; why: string; download_bytes: number }
+
 export interface Garment {
   item: Lite;
+  /** a short id for the garment, made from its item id: it never changes */
+  tag: string;
   slot: string | null;
   wardrobe: WardrobeInfo | null;
   purchase: Purchase | null;

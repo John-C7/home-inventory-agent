@@ -3,13 +3,11 @@ import { api, useApi } from "../api";
 import { useApp } from "../app-context";
 import { Button, Card, Chip, ConfirmDialog, Icon, InlineAdd, PlaceSelect, Skeleton } from "../components/ui";
 import {
-  AWAY, awayKey, placeRows, ROOMS, routineOffers, splitNames, suggestPlace, templateFor, THINGS, thingRows,
-} from "../lib/setup";
+  AWAY, awayKey, placeRows, ROOMS, routineOffers, splitNames, suggestPlace, templateFor, THINGS, thingRows, SKIPPED_PREF } from "../lib/setup";
 import { useTitle } from "../lib/route";
 import { writePref } from "../lib/theme";
 import type { BulkApplyResult, Item, Place, Routine, SetupPlacesResult, Summary } from "../types";
 
-export const SKIPPED_PREF = "lastseen.start.skipped";
 
 type Step = "welcome" | "rooms" | "furniture" | "away" | "things" | "routines" | "done";
 const STEPS: { id: Step; label: string }[] = [

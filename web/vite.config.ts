@@ -5,6 +5,6 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   server: { port: 5173, proxy: { "/api": "http://127.0.0.1:8000" } },
-  // The 3D view's three.js chunk (~560 kB) is lazy-loaded on the Map page; the main bundle is ~310 kB.
-  build: { chunkSizeWarningLimit: 600 },
+  // Pages are split (spec 053), so the first load is the shell and Find. A chunk over this is worth a look.
+  build: { chunkSizeWarningLimit: 400 },
 });

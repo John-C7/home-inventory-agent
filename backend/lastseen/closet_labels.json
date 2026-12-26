@@ -1,0 +1,26 @@
+{
+  "types": [
+    ["T-shirt", "tops", "a t-shirt"], ["Shirt", "tops", "a button-up shirt with a collar"], ["Polo", "tops", "a polo shirt"],
+    ["Blouse", "tops", "a women's top or blouse"], ["Tank top", "tops", "a sleeveless tank top"], ["Sweater", "tops", "a knitted sweater"],
+    ["Hoodie", "tops", "a hoodie with a hood"], ["Sweatshirt", "tops", "a sweatshirt"], ["Cardigan", "tops", "a cardigan"], ["Kurta", "tops", "a kurta"],
+    ["Jeans", "bottoms", "a pair of denim jeans"], ["Trousers", "bottoms", "a pair of trousers"], ["Joggers", "bottoms", "a pair of track pants or joggers"],
+    ["Shorts", "bottoms", "a pair of shorts"], ["Skirt", "bottoms", "a skirt"], ["Leggings", "bottoms", "a pair of leggings"],
+    ["Jacket", "outerwear", "a jacket"], ["Rain jacket", "outerwear", "a rain jacket"], ["Denim jacket", "outerwear", "a denim jacket"],
+    ["Leather jacket", "outerwear", "a leather jacket"], ["Puffer jacket", "outerwear", "a puffer jacket"], ["Coat", "outerwear", "a long coat"], ["Blazer", "outerwear", "a blazer or suit jacket"],
+    ["Sneakers", "footwear", "a pair of casual sneakers"], ["Running shoes", "footwear", "a pair of sports running shoes"], ["Boots", "footwear", "a pair of boots"],
+    ["Sandals", "footwear", "a pair of sandals"], ["Flip-flops", "footwear", "a pair of flip flops"], ["Loafers", "footwear", "a pair of loafers"],
+    ["Formal shoes", "footwear", "a pair of formal leather shoes"], ["Heels", "footwear", "a pair of high heels"],
+    ["Cap", "hats-scarves", "a baseball cap"], ["Beanie", "hats-scarves", "a knitted beanie hat"], ["Scarf", "hats-scarves", "a scarf"], ["Gloves", "hats-scarves", "a pair of gloves"],
+    ["Dress", "clothing", "a dress"], ["Saree", "clothing", "a saree"], ["Suit", "clothing", "a matching suit"], ["Socks", "clothing", "a pair of socks"], ["Tie", "clothing", "a necktie"], ["Belt", "clothing", "a belt"], ["Swimwear", "clothing", "swimwear"], ["Underwear", "clothing", "underwear"]
+  ],
+  "patterns": [
+    ["", "plain solid colour clothing"], ["striped", "striped clothing"], ["checked", "checked or plaid clothing"], ["floral", "clothing with a floral print"],
+    ["printed", "clothing with a graphic print"], ["dotted", "clothing with polka dots"]
+  ],
+  "other": [
+    ["", "a piece of furniture"], ["", "an empty room"], ["", "a plate of food"], ["", "a document"], ["", "a phone or laptop"], ["", "a wrist watch"], ["", "a handbag or backpack"], ["", "a person's face"]
+  ],
+  "colours": [
+    ["white", "white clothing"], ["cream", "cream clothing"], ["beige", "beige clothing"], ["khaki", "khaki clothing"], ["brown", "brown clothing"], ["black", "black clothing"], ["charcoal", "charcoal clothing"], ["grey", "grey clothing"], ["light grey", "light grey clothing"], ["navy", "navy clothing"], ["blue", "blue clothing"], ["light blue", "light blue clothing"], ["teal", "teal clothing"], ["green", "green clothing"], ["olive", "olive clothing"], ["yellow", "yellow clothing"], ["gold", "gold clothing"], ["orange", "orange clothing"], ["red", "red clothing"], ["maroon", "maroon clothing"], ["pink", "pink clothing"], ["purple", "purple clothing"], ["lilac", "lilac clothing"]
+  ]
+}

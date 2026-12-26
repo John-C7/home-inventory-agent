@@ -16,8 +16,7 @@
     min-height: 3.5rem;
     padding: var(--space-2) clamp(var(--space-4), 3vw, var(--space-8));
     padding-top: max(var(--space-2), env(safe-area-inset-top));
-    background: color-mix(in srgb, var(--surface) 90%, transparent);
-    backdrop-filter: blur(10px);
+    background: var(--surface);
     border-bottom: 1px solid var(--line);
   }
   .brand {
@@ -46,7 +45,6 @@
     position: absolute; top: calc(100% + var(--space-1)); left: 0; z-index: var(--z-popover);
     min-width: 13rem; padding: var(--space-1); display: grid; gap: 2px;
     background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--shadow-3);
-    animation: pop-in var(--dur-2) var(--ease);
   }
   .menu.right { left: auto; right: 0; }
   .menu a, .menu button.menu-item {
@@ -65,7 +63,6 @@
     position: absolute; top: calc(100% + var(--space-2)); right: 0; z-index: var(--z-popover);
     width: min(19rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-4); display: grid; gap: var(--space-4);
     background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-lg); box-shadow: var(--shadow-3);
-    animation: pop-in var(--dur-2) var(--ease);
   }
   .popover h2 { font: 600 var(--text-md) / 1.3 var(--font-ui); }
   .anchor { position: relative; }
@@ -87,7 +84,7 @@
       position: fixed; inset: auto 0 0 0; z-index: var(--z-tabbar);
       display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: end;
       padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom));
-      background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(10px);
+      background: var(--surface);
       border-top: 1px solid var(--line);
     }
     .tabbar a, .tabbar button {
@@ -102,9 +99,7 @@
     .tabbar-log .fab {
       display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--r-pill);
       background: var(--pin); color: var(--on-pin); box-shadow: var(--shadow-2); translate: 0 -10px;
-      transition: transform var(--dur-1) var(--ease);
     }
-    .tabbar-log:active .fab { transform: scale(0.94); }
     .tabbar-log span.label { margin-top: -10px; }
   }
   .more-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
@@ -128,10 +123,9 @@
     min-height: var(--h); padding: 0 var(--space-4); border-radius: var(--r-md);
     border: 1px solid var(--control); background: var(--surface); color: var(--ink);
     font: 500 var(--text-sm) / 1.15 var(--font-ui); text-align: center; cursor: pointer; white-space: nowrap;
-    transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
   }
   .btn:hover:not(:disabled) { background: var(--surface-2); text-decoration: none; }
-  .btn:active:not(:disabled) { transform: scale(0.98); }
+  .btn:active:not(:disabled) { border-color: var(--ink-2); }
   .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
   .btn-ghost { background: transparent; border-color: transparent; }
@@ -151,7 +145,7 @@
   .btn-quiet:disabled { background: none; }
   .btn-with-hint { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
   .btn-hint { font-size: var(--text-sm); color: var(--ink-2); }
-  .btn .spin { width: 1em; height: 1em; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.8s linear infinite; }
+  .btn .spin { width: 1em; height: 1em; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 1s steps(8) infinite; }
 
   /* a button that reads as text (inline in a sentence) */
   .link-btn {
@@ -295,10 +289,8 @@
   }
   .card-action {
     font: inherit; color: inherit; text-align: left; cursor: pointer;
-    transition: border-color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
   }
   .card-action:hover { border-color: var(--control); text-decoration: none; }
-  .card-action:active { transform: scale(0.985); }
   .panel-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); font: 600 var(--text-md) / 1.3 var(--font-ui); }
   .panel-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
   .callout { padding: var(--space-2) var(--space-3); border-radius: var(--r-md); background: var(--accent-soft); color: var(--ink); font-size: var(--text-sm); }
@@ -354,8 +346,7 @@
   /* ── skeletons ─────────────────────────────────────────────────────── */
   .skeleton {
     display: block; min-height: 1em; border-radius: var(--r-sm);
-    background: linear-gradient(90deg, var(--surface-2) 0 40%, color-mix(in srgb, var(--surface-2) 45%, var(--surface)) 50%, var(--surface-2) 60% 100%) 0 0 / 300% 100%;
-    animation: shimmer 1.4s linear infinite;
+    background: var(--surface-2);
   }
   .skeletons { display: grid; gap: var(--space-3); }
   .sk-line { height: 0.9rem; width: 100%; }
@@ -364,7 +355,6 @@
   .sk-title { height: 1.6rem; width: 45%; }
   .sk-card { height: 7.5rem; border-radius: var(--r-lg); }
   .sk-tile { height: 5rem; border-radius: var(--r-lg); }
-  @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 
   /* ── dialogs and sheets (both are <dialog>) ────────────────────────── */
   .dialog, .sheet {
@@ -374,7 +364,6 @@
   .dialog::backdrop, .sheet::backdrop { background: var(--scrim); }
   .dialog {
     width: min(560px, calc(100vw - 2rem)); max-height: min(90dvh, 100%); border-radius: var(--r-lg);
-    animation: pop-in var(--dur-2) var(--ease);
   }
   .dialog.wide { width: min(760px, calc(100vw - 2rem)); }
   .dialog-body { display: grid; gap: var(--space-4); padding: var(--space-4) var(--space-5) var(--space-5); }
@@ -384,7 +373,7 @@
   @media (max-width: 639.98px) {
     .dialog, .dialog.wide {
       margin: auto 0 0; width: 100%; max-width: 100%; max-height: 92dvh; border-radius: var(--r-xl) var(--r-xl) 0 0;
-      border-bottom: 0; padding-bottom: env(safe-area-inset-bottom); animation: sheet-up var(--dur-3) var(--ease);
+      border-bottom: 0; padding-bottom: env(safe-area-inset-bottom);
     }
     .dialog::before {
       content: ""; display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--line-strong);
@@ -399,14 +388,13 @@
   .sheet { max-height: min(88dvh, 100%); overflow: auto; }
   .sheet[data-side="bottom"] {
     margin: auto 0 0; width: 100%; max-width: 100%; border-radius: var(--r-xl) var(--r-xl) 0 0; border-bottom: 0;
-    padding-bottom: env(safe-area-inset-bottom); animation: sheet-up var(--dur-3) var(--ease);
+    padding-bottom: env(safe-area-inset-bottom);
   }
   .sheet[data-side="bottom"]::before {
     content: ""; display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--line-strong); margin: var(--space-2) auto 0;
   }
   .sheet[data-side="right"] {
     margin: 0 0 0 auto; height: 100dvh; max-height: 100dvh; width: min(26rem, 100vw); border-radius: var(--r-xl) 0 0 var(--r-xl);
-    animation: sheet-in var(--dur-3) var(--ease);
   }
   .sheet-body { display: grid; gap: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-5); }
   .choice-list { display: grid; gap: var(--space-2); }
@@ -477,7 +465,7 @@
     pointer-events: auto; display: flex; align-items: center; gap: var(--space-2);
     padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); min-height: 48px;
     border-radius: var(--r-md); background: var(--toast-bg); color: var(--toast-ink); box-shadow: var(--shadow-3);
-    font: var(--text-sm) / 1.4 var(--font-ui); animation: toast-in var(--dur-2) var(--ease);
+    font: var(--text-sm) / 1.4 var(--font-ui);
   }
   .toast-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .toast-action {
@@ -542,7 +530,7 @@
   .cat-bars li { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) 2rem; gap: var(--space-2); align-items: center; font-size: var(--text-sm); }
   .bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bar-track { height: 0.5rem; background: var(--surface-3); border-radius: var(--r-pill); overflow: hidden; }
-  .bar-fill { display: block; height: 100%; background: var(--pin); border-radius: var(--r-pill); transition: width var(--dur-3) var(--ease); }
+  .bar-fill { display: block; height: 100%; background: var(--pin); border-radius: var(--r-pill); }
   .cat-bars .bar-fill { background: var(--accent); }
   @media (pointer: coarse) {
     .cat-bars { gap: 0; }
@@ -560,7 +548,7 @@
     .bars .bar-track { grid-column: 1 / -1; grid-row: 2; }
   }
   .progress { height: 0.45rem; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
-  .progress span { display: block; height: 100%; background: var(--ok); border-radius: var(--r-pill); transition: width var(--dur-3) var(--ease); }
+  .progress span { display: block; height: 100%; background: var(--ok); border-radius: var(--r-pill); }
   .diff {
     margin: var(--space-1) 0 0; padding: var(--space-2) var(--space-3); overflow-x: auto; max-width: 100%;
     font: var(--text-xs) / 1.5 var(--font-mono); font-variant-ligatures: none;
@@ -589,21 +577,8 @@
   .queue li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2) var(--space-3); flex-wrap: wrap; padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
   .queue li:last-child { border-bottom: 0; }
 
-  /* ── keyframes ─────────────────────────────────────────────────────── */
-  @keyframes pop-in { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
-  @keyframes sheet-up { from { translate: 0 100%; } }
-  @keyframes sheet-in { from { translate: 100% 0; } }
-  @keyframes toast-in { from { opacity: 0; translate: 0 8px; } }
-  @keyframes shimmer { to { background-position: -150% 0; } }
+  /* ── motion: only a spinner while something saves, in eight steps (spec 053) ─────────────────────────────────────────────────────── */
   @keyframes spin { to { rotate: 360deg; } }
-  @media (prefers-reduced-motion: reduce) {
-    /* movement becomes a plain fade; durations are already 0 (tokens.css) */
-    @keyframes sheet-up { from { opacity: 0; } }
-    @keyframes sheet-in { from { opacity: 0; } }
-    @keyframes toast-in { from { opacity: 0; } }
-    @keyframes pop-in { from { opacity: 0; } }
-    .btn .spin { animation-duration: 2s; }
-  }
 }
 
 @layer components {

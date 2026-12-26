@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  between, clampView, fitView, HANDLES, handlePoint, moveBoxes, panBy, pinchView, planProblems, pxPerMetre,
+  clampView, fitView, HANDLES, handlePoint, moveBoxes, panBy, pinchView, planProblems, pxPerMetre,
   resizeBox, toMetres as viewToMetres, viewBoxOf, withAspect, zoomAt, type Handle, type View,
 } from "../lib/planEdit";
 import { rubberBand, sizeText, snapLines, snapPoint, type DrawKind, type Rect, type Snapped } from "../lib/planDraw";
@@ -31,7 +31,6 @@ const SNAP_PX = 10;
 /** labels in move mode: a 44 px row holding a 36 px label */
 const PILL_ROW = 44, PILL_H = 36, PILL_PX = 13, PILLS = 5, REST_MS = 380;
 const ROOM_PX = 14, ZONE_PX = 12, COUNT_PX = 11, HIT_PX = 44, HANDLE_PX = 12, TAP_SLOP = 6;
-const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 type Zone = PlanRoom["zones"][number];
 type Drag = { id: string; kind: "move" | "resize"; handle?: Handle; start: { x: number; y: number }; boxes: Drafts };
 type Gesture =
@@ -117,8 +116,6 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
 
   const live = useRef({ shown, home, size, k });
   live.current = { shown, home, size, k };
-  const anim = useRef(0);
-  const stopGlide = () => { cancelAnimationFrame(anim.current); anim.current = 0; };
   const settle = useCallback((v: View | null) => {
     const { home: h } = live.current;
     if (!v) return null;
@@ -126,20 +123,8 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
     return c.w >= h.w - 1e-6 ? null : c;
   }, []);
   const glideTo = useCallback((target: View | null) => {
-    stopGlide();
-    const from = live.current.shown;
-    const to = target ?? live.current.home;
-    if (reducedMotion()) { setView(settle(target)); return; }
-    const t0 = performance.now();
-    const step = (t: number) => {
-      const f = Math.min(1, (t - t0) / 260);
-      if (f >= 1) { setView(settle(target)); anim.current = 0; return; }
-      setView(between(from, to, f));
-      anim.current = requestAnimationFrame(step);
-    };
-    anim.current = requestAnimationFrame(step);
+    setView(settle(target));
   }, [settle]);
-  useEffect(() => stopGlide, []);
 
   const roomOf = useCallback((id: string): PlanRoom | undefined => plan.rooms.find((r) => r.id === id
     || r.zones.some((z) => z.id === id || z.spots.some((s) => s.id === id))), [plan.rooms]);
@@ -168,7 +153,6 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
-      stopGlide();
       const r = el.getBoundingClientRect();
       const { shown: v } = live.current;
       const p = viewToMetres(v, r.width, r.height, e.clientX - r.left, e.clientY - r.top);
@@ -283,7 +267,6 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
     pointers.current.set(e.pointerId, rel(e));
     if (zoomable && pointers.current.size === 2) {
       const [[ia, a0], [ib, b0]] = [...pointers.current.entries()];
-      stopGlide();
       endDrag();
       setBand(null);
       if (gesture.current?.kind === "carry") letGo();
@@ -296,7 +279,6 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
   function grab(e: React.PointerEvent, thing: CarriedThing) {
     if (e.button > 0 || pointers.current.size > 1) return;
     e.stopPropagation();
-    stopGlide();
     const p = rel(e);
     svg.current?.setPointerCapture?.(e.pointerId);
     gesture.current = { kind: "carry", thing, sx: p.x, sy: p.y, moved: false, pointer: e.pointerId };
@@ -342,7 +324,6 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
   function onDown(e: React.PointerEvent) {
     if (mode === "draw") {
       if (pointers.current.size !== 1 || e.button > 0) return;
-      stopGlide();
       const p = rel(e);
       svg.current?.setPointerCapture?.(e.pointerId);
       gesture.current = { kind: "draw", a: snapPoint(toMetres(e), targets, m(SNAP_PX)), sx: p.x, sy: p.y, moved: false, pointer: e.pointerId };
@@ -350,7 +331,6 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
     }
     // Reached only when no box took the pointer (in edit mode boxes do): a drag pans the plan.
     if (zoomable && pointers.current.size === 1 && e.button <= 0) {
-      stopGlide();
       const p = rel(e);
       gesture.current = { kind: "pan", start: live.current.shown, sx: p.x, sy: p.y, moved: false, pointer: e.pointerId };
     }

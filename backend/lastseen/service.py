@@ -20,13 +20,14 @@ from .belongings import BelongingsMixin, check_person_name
 from .bulk import BulkMixin
 from .cache import WorldCache
 from .context import ContextMixin
+from .digitise import DigitiseMixin
 from .errors import DomainError
 from .events import EventsMixin
 from .history import HistoryMixin
 from .inventory import InventoryMixin, validate_inventory
 from .lists import ListsMixin
 from .lostmode import LostModeMixin, check_session
-from .photos import photo_exists
+from .photos import blob_files, photo_exists
 from .placeview import PlaceViewMixin
 from .plan import PlanMixin, carry_box
 from .quick import QuickMixin
@@ -163,11 +164,15 @@ def _wardrobe(value) -> dict | None:
     out = {"size": _clean(value.get("size"))[:20], "material": _clean(value.get("material"))[:40],
            "seasons": [x for x in SEASONS if x in seasons],
            "occasions": _norm_list(value.get("occasions"))[:6]}
+    picture = _clean(value.get("picture"))                      # a cut-out's sha (spec 053); the caller checks it exists
+    if picture:
+        out["picture"] = picture
     return out if any(out.values()) else None
 
 
 class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, HistoryMixin, EventsMixin,
-            PlaceViewMixin, UndoMixin, LostModeMixin, BelongingsMixin, BulkMixin, ContextMixin, InventoryMixin, ReportMixin):
+            PlaceViewMixin, UndoMixin, LostModeMixin, BelongingsMixin, BulkMixin, ContextMixin, InventoryMixin, ReportMixin,
+            DigitiseMixin):
     def __init__(self, data_dir: Path):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -1038,6 +1043,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             }
             self._check_photo(doc["photo"])
             self._check_photo((doc["purchase"] or {}).get("receipt_ref"))
+            self._check_photo((doc["wardrobe"] or {}).get("picture"))
             if first:
                 # The item and its first sighting are one commit, the ADR-0007 way: the item file is
                 # written once, with its last_seen, next to the sightings line.
@@ -1081,6 +1087,8 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                     receipt = (parse(patch[key]) or {}).get("receipt_ref")
                     if receipt != (doc.get("purchase") or {}).get("receipt_ref"):
                         self._check_photo(receipt)
+                if key == "wardrobe":
+                    self._check_photo((parse(patch[key]) or {}).get("picture"))
                 doc[key] = parse(patch[key])
                 changed.append(key)
         if "is_container" in patch:
@@ -1800,7 +1808,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         self.sync_if_stale()
         db_path = self.data_dir / "lastseen.db"
         db_bytes = db_path.stat().st_size if db_path.exists() else 0
-        blobs = list(self.blobs.rglob("*.jpg")) if self.blobs.exists() else []
+        blobs = blob_files(self.blobs)
         blob_bytes = sum(p.stat().st_size for p in blobs if p.is_file())
         git_stats = self.repo.storage_stats()
         return {
@@ -1889,17 +1897,14 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             referenced = referenced_blobs(self.repo.root)
             orphans: list[dict] = []
             reclaimed = 0
-            if self.blobs.exists():
-                for path in sorted(self.blobs.rglob("*.jpg")):
-                    if not path.is_file():
-                        continue
-                    sha = path.stem
-                    if sha not in referenced:
-                        size = path.stat().st_size
-                        orphans.append({"sha": sha, "bytes": size})
-                        reclaimed += size
-                        if not dry_run:
-                            path.unlink(missing_ok=True)
+            for path in blob_files(self.blobs):
+                sha = path.stem
+                if sha not in referenced:
+                    size = path.stat().st_size
+                    orphans.append({"sha": sha, "bytes": size})
+                    reclaimed += size
+                    if not dry_run:
+                        path.unlink(missing_ok=True)
             return {
                 "dry_run": dry_run,
                 "referenced_count": len(referenced),

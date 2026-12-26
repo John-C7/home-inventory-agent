@@ -23,7 +23,7 @@ from . import seed as seed_module
 from . import sync as sync_module
 from . import labels as labels_module
 from .guard import LocalOnly, access_status, allowed_from_env
-from .photos import MAX_BYTES, PhotoError, blob_path, photo_exists, store_photo
+from .photos import MAX_BYTES, SUFFIXES, PhotoError, find_blob, store_photo
 from .service import DomainError, World
 from .util import now
 from .worldrepo import SAFE_BY, WorldWriteError
@@ -130,6 +130,22 @@ class WardrobeIn(BaseModel):
     material: str | None = None
     seasons: list[str] = []
     occasions: list[str] = []
+    picture: str | None = Field(default=None, max_length=64)              # a cut-out's sha (spec 053)
+
+
+class GarmentIn(BaseModel):
+    """One checked row of "Add from photos" (spec 053)."""
+    name: str = Field(max_length=80)
+    category: str | None = Field(default=None, max_length=120)
+    color: str | None = Field(default=None, max_length=40)
+    tags: list[str] = Field(default_factory=list, max_length=30)
+    photo: str | None = Field(default=None, max_length=64)
+    picture: str | None = Field(default=None, max_length=64)
+
+
+class GarmentsIn(BaseModel):
+    items: list[GarmentIn] = Field(min_length=1, max_length=60)          # digitise.MAX_GARMENTS
+    location: str | None = Field(default=None, max_length=120)
 
 
 class ItemIn(BaseModel):
@@ -1103,6 +1119,24 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     def confirm_place(lid: str, body: ConfirmIn):
         return world.confirm_place(lid, _body(body))
 
+    # ── the digital closet (spec 053) ────────────────────────────────────────
+    @app.get("/api/closet/status")
+    def closet_status():
+        return world.closet_status()
+
+    @app.post("/api/closet/digitise", status_code=201)
+    def closet_digitise(file: UploadFile = File(...)):
+        # A plain `def`: the models take a moment, and FastAPI runs this off the event loop.
+        return world.digitise(file.file.read(MAX_BYTES + 1))
+
+    @app.post("/api/closet/items", status_code=201)
+    def closet_add(body: GarmentsIn):
+        return world.add_garments({"items": [i.model_dump() for i in body.items], "location": body.location})
+
+    @app.get("/api/closet/tag/{tag}")
+    def closet_tag(tag: str):
+        return world.garment_by_tag(tag)
+
     # ── photos ──────────────────────────────────────────────────────────────
     @app.post("/api/photos", status_code=201)
     async def upload_photo(file: UploadFile = File(...)):
@@ -1115,9 +1149,10 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
 
     @app.get("/api/photos/{sha}")
     def get_photo(sha: str):
-        if not photo_exists(world.blobs, sha):
+        path = find_blob(world.blobs, sha)
+        if not path:
             raise DomainError(404, "not_found", "No such photo.")
-        return FileResponse(blob_path(world.blobs, sha), media_type="image/jpeg",
+        return FileResponse(path, media_type=SUFFIXES[path.suffix],
                             headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
     # ── admin ───────────────────────────────────────────────────────────────

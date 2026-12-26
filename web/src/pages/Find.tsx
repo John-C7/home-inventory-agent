@@ -9,7 +9,7 @@ import { ago } from "../format";
 import { clearRecent, loadRecent, saveRecent } from "../lib/recentSearches";
 import { setParam, useTitle } from "../lib/route";
 import { readPref } from "../lib/theme";
-import { SKIPPED_PREF } from "./GetStarted";
+import { SKIPPED_PREF } from "../lib/setup";
 import type { HotItem, RemindersResponse, SearchResponse, Summary } from "../types";
 
 /** Shown only while you track nothing yet (spec 030): afterwards the chips are your own things. */
