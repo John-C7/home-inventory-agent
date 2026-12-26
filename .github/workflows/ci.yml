@@ -80,3 +80,31 @@ jobs:
             web/test-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  # The same pictures on a branch of their own (screenshots/pr-N, one commit, replaced every run), so a pull request can
+  # show them. Only for pull requests from this repository: a fork's token can't write, and shouldn't.
+  pictures:
+    name: Screenshots on a branch
+    needs: browser
+    if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: screenshots
+          path: pictures
+      - name: Push them
+        env:
+          TOKEN: ${{ github.token }}
+          BRANCH: screenshots/pr-${{ github.event.number }}
+        run: |
+          cd pictures
+          git init -q --object-format=sha256 .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Screenshots of the invented sample home"
+          git push -q --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/$BRANCH"

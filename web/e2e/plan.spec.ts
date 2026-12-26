@@ -7,11 +7,11 @@ test.describe("Draw on the plan, and templates", () => {
     const noErrors = watchErrors(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/#/map");
-    await expect(page.getByRole("button", { name: /^Kitchen/ })).toBeVisible();
+    await expect(page.locator(".plan-svg").getByRole("button", { name: /^Kitchen/ })).toBeVisible();
     await shot(page, info, "map-before");
 
     await page.getByRole("button", { name: "Add to plan" }).click();
-    await page.getByText("Room", { exact: true }).click();
+    await page.getByRole("radio", { name: "Room" }).check();
     // beside the Hall, under the Kitchen: close to its right-hand wall (x = 8.6), so it snaps there
     const from = await onPlan(page, 8.63, 4.02), to = await onPlan(page, 11.4, 5.9);
     await drag(page, info, from, to, async () => {
@@ -24,7 +24,7 @@ test.describe("Draw on the plan, and templates", () => {
     await shot(page, info, "draw-room-name");
     await dialog.getByRole("button", { name: "Study" }).click();
     await dialog.getByRole("button", { name: "Add it" }).click();
-    await expect(page.getByRole("button", { name: /^Study/ })).toBeVisible();
+    await expect(page.locator(".plan-svg").getByRole("button", { name: /^Study/ })).toBeVisible();
     await noSideways(page);
 
     const plan = await (await page.request.get("/api/plan")).json();
@@ -33,7 +33,7 @@ test.describe("Draw on the plan, and templates", () => {
 
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(page.getByText("Undone: Study is off the plan")).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Study/ })).toHaveCount(0);
+    await expect(page.locator(".plan-svg").getByRole("button", { name: /^Study/ })).toHaveCount(0);
     noErrors();
   });
 
@@ -45,7 +45,7 @@ test.describe("Draw on the plan, and templates", () => {
     await drag(page, info, await onPlan(page, 7.0, 1.6), await onPlan(page, 8.3, 2.4));
     const dialog = page.getByRole("dialog", { name: "What is it?" });
     await expect(dialog).toContainText("in Living room");
-    await dialog.getByLabel("Name").fill("Sideboard");
+    await dialog.getByRole("textbox", { name: "Name" }).fill("Sideboard");
     await dialog.getByRole("button", { name: "2 drawers" }).click();
     await shot(page, info, "draw-furniture-name");
     await dialog.getByRole("button", { name: "Add it" }).click();
@@ -63,11 +63,11 @@ test.describe("Draw on the plan, and templates", () => {
     await page.getByRole("button", { name: "Add to plan" }).click();
     await page.getByRole("button", { name: "Templates" }).click();
     const dialog = page.getByRole("dialog", { name: "Add from a template" });
-    await dialog.getByRole("combobox", { name: "In" }).selectOption({ label: "Living room" });
+    await dialog.getByRole("combobox").selectOption({ label: "Living room" });
     await shot(page, info, "templates-furniture");
-    await dialog.getByText("Rooms", { exact: true }).click();
+    await dialog.getByRole("radio", { name: "Rooms" }).check();
     await shot(page, info, "templates-rooms");
-    await dialog.getByText("Furniture", { exact: true }).click();
+    await dialog.getByRole("radio", { name: "Furniture" }).check();
     await dialog.getByRole("button", { name: /Study desk with 3 shelves/ }).click();
     await expect(page.getByText("Added Study desk with 4 spots")).toBeVisible();
     await noSideways(page);

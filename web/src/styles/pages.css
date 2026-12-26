@@ -340,9 +340,10 @@
   .lost-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
   .plan-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
   .plan-bar .push { margin-left: auto; }
+  @media (max-width: 559.98px) { .plan-bar { gap: var(--space-2); } .plan-bar .btn .icon { display: none; } }   /* one row at 390 px */
   .template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
   .template-card {
-    display: grid; grid-template-rows: 5.5rem auto auto; gap: var(--space-1); width: 100%; height: 100%; padding: var(--space-3); text-align: left;
+    display: grid; grid-template-rows: 5.5rem auto auto; align-content: start; gap: var(--space-1); width: 100%; height: 100%; padding: var(--space-3); text-align: left;
     border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); color: var(--ink); font: inherit; cursor: pointer;
   }
   .template-card:hover { border-color: var(--accent); }

@@ -31,7 +31,7 @@ export default defineConfig({
   retries: 0,
   workers: 1,                                            // the tests share one home per server
   reporter: [["list"]],
-  use: { baseURL: `http://127.0.0.1:${EMPTY}`, headless: true, screenshot: "only-on-failure" },
+  use: { baseURL: `http://127.0.0.1:${EMPTY}`, headless: true, screenshot: "only-on-failure", actionTimeout: 8_000 },
   projects: [
     { name: "flow", testMatch: /inventory\.spec\.ts/ },
     { name: "desktop", testMatch: screens, use: { ...onSample, viewport: { width: 1280, height: 900 } } },
