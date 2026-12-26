@@ -184,13 +184,51 @@ uv run --project backend lastseen log --out ~/lastseen-log.jsonl   # the whole h
 
 ## How it works
 
+```mermaid
+flowchart TB
+  browser["Dashboard in the browser<br/>(React)"]
+  phone["Phone browser<br/>(optional, over Tailscale)"]
+  ai["AI assistant on this computer<br/>(Claude, Gemini CLI)"]
+
+  subgraph computer["Your computer"]
+    guard["Guard<br/>only known host names,<br/>writes need a header"]
+    api["API server<br/>(FastAPI)"]
+    mcp["MCP server<br/>(own process)"]
+    cli["Command line<br/>(own process)"]
+    world["World service<br/>every rule, every read and write"]
+    closet["Closet models<br/>name clothes in photos<br/>(optional)"]
+
+    git[("World repo<br/>git, the source of truth")]
+    db[("SQLite<br/>fast copy, disposable")]
+    blobs[("Photos<br/>files named by their hash")]
+    config[("Settings<br/>JSON files")]
+  end
+
+  hook["Webhook for reminders<br/>(optional)"]
+  remote["Private git remote<br/>(optional backup)"]
+
+  browser --> guard
+  phone -.-> guard
+  guard --> api --> world
+  ai --> mcp --> world
+  cli --> world
+  world -.-> closet
+  world -- "first: commit" --> git
+  world -- "then: copy" --> db
+  world --> blobs
+  world --> config
+  world -.-> hook
+  git -.-> remote
+
+  classDef app fill:#dbeafe,stroke:#2563eb,color:#0f172a
+  classDef data fill:#fef3c7,stroke:#b45309,color:#0f172a
+  classDef outside fill:#e5e7eb,stroke:#6b7280,color:#0f172a
+  class guard,api,mcp,cli,world,closet app
+  class git,db,blobs,config data
+  class browser,phone,ai,hook,remote outside
 ```
-React dashboard ──/api──► LocalOnly guard ──► FastAPI ──► World service ──1──► git world repo (source of truth)
-                          (local Host names,                   └────────2──► SQLite projection (fast reads)
-                           X-Lastseen: 1)                      └──────────► commit index (kinds, items, events, undoes)
-                                                               └──────────► pure modules: locator · search · quick parser · patterns
-                                                               └──────────► the assistant pack: LASTSEEN.md out, its journal back in
-```
+
+More pictures, and the improved design that comes before a phone app: [diagrams/](diagrams/README.md).
 
 Writes go to git first, then the projection. If git fails, nothing changes (SC-003-09). Nothing is ever deleted
 from the logs: an undo is a new commit that appends a retraction, and every read skips retracted records (ADR-0013). See [docs/architecture.md](docs/architecture.md) and the ADRs in [docs/adr](docs/adr).
