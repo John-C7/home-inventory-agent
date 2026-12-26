@@ -73,7 +73,7 @@ test("photos become garments, twice is spotted, and Undo takes them back", async
   ];
   await page.getByRole("button", { name: "Add from photos" }).click();
   const dialog = page.getByRole("dialog", { name: "Add clothes from photos" });
-  await dialog.locator("input[type=file]").setInputFiles(files);
+  await dialog.locator("input[type=file][multiple]").setInputFiles(files);
   await expect(dialog.locator(".closet-rows .gp:not(.gp-photo)")).toHaveCount(2);
   await expect(dialog.getByLabel("Colour of maroon.jpg")).toHaveValue("maroon");
   await expect(dialog.getByLabel("Colour of teal.jpg")).toHaveValue("teal");
@@ -94,7 +94,7 @@ test("photos become garments, twice is spotted, and Undo takes them back", async
   await shot(page, info, "closet-added");
 
   await page.getByRole("button", { name: "Add from photos" }).click();
-  await dialog.locator("input[type=file]").setInputFiles(files[0]);
+  await dialog.locator("input[type=file][multiple]").setInputFiles(files[0]);
   await expect(dialog.getByText(/Already here as/)).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
   await shot(page, info, "closet-again");

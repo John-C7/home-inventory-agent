@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, errorText } from "../api";
 import { useTitle } from "../lib/route";
 import { codeFrom, tidyCode } from "../lib/pwa";
@@ -12,6 +12,11 @@ export function PairScreen({ onPaired }: { onPaired: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const good = tidyCode(code);
+  useEffect(() => {                                          // a fresh code, scanned while this is already open
+    const link = () => { const c = codeFrom(location.hash); if (c) { setCode(c); setError(""); } };
+    window.addEventListener("hashchange", link);
+    return () => window.removeEventListener("hashchange", link);
+  }, []);
 
   async function pair(e: React.FormEvent) {
     e.preventDefault();

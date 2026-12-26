@@ -124,7 +124,7 @@ export function App() {
     window.addEventListener("hashchange", link);
     return () => { window.removeEventListener(NOT_PAIRED_EVENT, lock); window.removeEventListener("hashchange", link); };
   }, []);
-  if (locked) return <PairScreen key={location.hash} onPaired={() => { if (codeFrom(location.hash)) history.replaceState(null, "", "#/"); setLocked(false); }} />;
+  if (locked) return <PairScreen onPaired={() => { if (codeFrom(location.hash)) history.replaceState(null, "", "#/"); setLocked(false); }} />;
   return (
     <RefreshCtx.Provider value={counters}>
       <Shell bumpScopes={bumpScopes} />
