@@ -299,6 +299,12 @@ class SetupPlacesIn(BaseModel):
     places: list[dict[str, Any]] = Field(max_length=300)
 
 
+class PlanPlacesIn(BaseModel):
+    # spec 041: something drawn on the plan, or a template, made in one commit
+    label: str = Field(max_length=200)
+    places: list[dict[str, Any]] = Field(max_length=300)
+
+
 class QuickIn(BaseModel):
     text: str
     apply: bool = False
@@ -957,6 +963,10 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     @app.put("/api/plan")
     def put_plan(body: PlanIn):
         return world.save_plan(body.places)
+
+    @app.post("/api/plan/places", status_code=201)
+    def add_plan_places(body: PlanPlacesIn):
+        return world.add_places(body.label, body.places)
 
     # ── usage (spec 016) ────────────────────────────────────────────────────
     @app.post("/api/uses", status_code=201)

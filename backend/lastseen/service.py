@@ -712,11 +712,8 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         lid = loc["id"]
         return {**loc, "phrase": self.phrase(lid), "path": self.location_path(lid), "commit": commit}
 
-    def create_places(self, batch: list[dict], when: datetime | None = None) -> dict:
-        """Many places in one commit (spec 047, Get started): rooms, furniture in them, spots on the furniture and places
-        you go. Each row is {key, name, kind, parent, phrase?}; `parent` is an existing place's id or an earlier row's
-        `key`. A row naming a place that already exists under the same parent (any case) reuses it instead, so running
-        Get started again never makes a second Kitchen. People aren't made here: lending makes them (spec 034)."""
+    def _place_rows(self, batch) -> list[dict]:
+        """The rows of a batch of places, checked one by one (shared by Get started, 047, and the plan, 041)."""
         if not isinstance(batch, list) or not batch:
             raise DomainError(422, "validation_error", "Send at least one place.")
         if len(batch) > MAX_SETUP_PLACES:
@@ -737,9 +734,17 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                 raise DomainError(422, "validation_error", f"Row {n}: parent is a place id or a row's key.", row=n)
             phrase = _clean(row.get("phrase"))[:80] or None
             rows.append({"n": n, "key": key, "name": name, "kind": kind, "parent": parent, "phrase": phrase,
-                         "cost": self._search_cost_value(row.get("search_cost_s"))})
+                         "cost": self._search_cost_value(row.get("search_cost_s")), "geometry": row.get("geometry")})
         if len({r["key"] for r in rows}) != len(rows):
             raise DomainError(422, "validation_error", "Each row needs its own key.")
+        return rows
+
+    def create_places(self, batch: list[dict], when: datetime | None = None) -> dict:
+        """Many places in one commit (spec 047, Get started): rooms, furniture in them, spots on the furniture and places
+        you go. Each row is {key, name, kind, parent, phrase?}; `parent` is an existing place's id or an earlier row's
+        `key`. A row naming a place that already exists under the same parent (any case) reuses it instead, so running
+        Get started again never makes a second Kitchen. People aren't made here: lending makes them (spec 034)."""
+        rows = self._place_rows(batch)
         out: dict = {"created": [], "existing": [], "ids": {}}
 
         def change(locs):

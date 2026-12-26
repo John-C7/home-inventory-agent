@@ -73,6 +73,7 @@ KIND_BY_VERB = {
     "undo put back": "move", "undo lent": "move", "undo borrowed": "move", "undo returned": "move",
     "undo gave back": "move",
     "undo item": "catalogue",          # spec 035: undoing an add (its things archived)
+    "undo place": "plan",              # spec 041: undoing places that were added (ADR-0022)
 }
 # The append-only logs. An undo (spec 028) appends a retraction next to each record a commit added.
 LOG_DIRS = ("sightings", "checks", "uses", "laundry", "events", "searches", "loans")

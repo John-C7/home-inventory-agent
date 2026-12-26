@@ -122,6 +122,8 @@ def describe(subject: str, kind: str, names: list[str], places: list[dict], even
             return f"You undid: the search for {who}"
         elif done == "item":                    # spec 035: an add, taken back (its things archived)
             return f"You undid: added {who}" if rest.startswith("add ") else f"You undid: edited {who}"
+        elif done == "place":                   # spec 041: places taken back
+            return f"You undid: added {rest.removeprefix('add ')}"
         return f"You undid: {done} {what}"
     confirmed = re.match(r"^\d+ items @ (.+)$", rest) if verb == "seen" else None
     if confirmed:                           # "All still here" on a place (spec 031)
@@ -232,6 +234,9 @@ def describe(subject: str, kind: str, names: list[str], places: list[dict], even
         if setup:                                           # spec 047: Get started, one commit
             n = int(setup.group(1))
             return f"You set up {n} place{'s' if n != 1 else ''}"
+        batch = re.match(r"^add (.+ with \d+ spots?)$", rest) if noun == "place" else None
+        if batch:                                           # spec 041: a template, or something drawn with spots
+            return f"You added {batch.group(1)} to the plan"
         m = re.match(r"^(add|edit|delete|archive|rename|move) (.+)$", rest)
         if m:
             action, what = m.groups()
