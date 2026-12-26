@@ -260,7 +260,7 @@
 
   /* ── map: plan (spec 014, on a phone in 031) ─────────────────────── */
   .map-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); }
-  .plan-wrap { overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-2); }
+  .plan-wrap { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-2); }
   .plan-stage { position: relative; }
   .plan-svg { display: block; width: 100%; height: auto; max-height: 70vh; touch-action: none; user-select: none; -webkit-user-select: none; }
   /* The map's plan keeps one size while you zoom: the viewBox changes, not the page. */
@@ -328,6 +328,15 @@
   .plan-zone.over .plan-zone-rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 4px; }
   .plan-room.over .plan-room-rect { stroke: var(--accent); stroke-width: 4px; }
   [data-drop].over { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: var(--r-pill); }
+  /* what's held and where it would go: over the plan, so nothing moves under the finger */
+  .plan-status { position: absolute; left: var(--space-2); right: var(--space-2); bottom: var(--space-2); margin: 0; padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-md); background: var(--toast-bg); color: var(--toast-ink); font: 600 var(--text-sm) / 1.35 var(--font-ui); pointer-events: none; }
+  .plan-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  @media (max-width: 559.98px) {
+    .plan-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+    .plan-actions > * { justify-content: center; }
+    .lost-legend { gap: var(--space-1) var(--space-2); }
+  }
   /* the lost-and-found layer */
   .lost-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); }
   .lost-legend li { display: inline-flex; align-items: center; gap: var(--space-1); font-variant-numeric: tabular-nums; }

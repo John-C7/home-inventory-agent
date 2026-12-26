@@ -4,8 +4,13 @@ import { drag, noSideways, onPhone, onPlan, shot, watchErrors } from "./helpers"
 /** Spec 043 (SC-043-09) on the invented sample home. The first tests undo what they moved. */
 const plan = (page: Page) => page.locator(".map-page .plan-svg");
 const centre = async (page: Page, name: string) => {
-  const b = (await plan(page).getByRole("button", { name }).boundingBox())!;
-  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  const at = await plan(page).getByRole("button", { name }).evaluate((el) => {
+    const b = el.querySelector("rect")!.getBoundingClientRect();
+    const p = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    return { ...p, hit: document.elementFromPoint(p.x, p.y)?.closest("[aria-label]")?.getAttribute("aria-label") };
+  });
+  expect(at.hit).toBe(name);
+  return at;
 };
 
 test.describe("Move things on the plan", () => {
@@ -29,7 +34,7 @@ test.describe("Move things on the plan", () => {
       await expect(page.locator(".plan-row")).toHaveCount(3);
       const row = (await page.locator(".plan-row", { hasText: "Shelf" }).boundingBox())!;
       await moveTo({ x: row.x + row.width / 2, y: row.y + row.height / 2 });
-      await expect(page.getByText(`${thing} → Shelf, TV unit`)).toBeVisible();
+      await expect(page.locator(".plan-status")).toHaveText(`${thing} → Shelf, TV unit`);
       await shot(page, info, "move-carry");
     });
     await expect(page.getByText(`${thing} → Shelf, TV unit`)).toBeVisible();
@@ -44,8 +49,7 @@ test.describe("Move things on the plan", () => {
     const before = await head();
     await plan(page).getByRole("button", { name: /^Wardrobe/ }).click();
     const label = plan(page).getByRole("button", { name: /^Move / }).first();
-    const b = (await label.boundingBox())!;
-    const from = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    const from = await centre(page, (await label.getAttribute("aria-label"))!);
     await drag(page, info, from, await onPlan(page, -0.3, -0.3));
     await expect(label).toBeVisible();
     expect(await head()).toBe(before);
