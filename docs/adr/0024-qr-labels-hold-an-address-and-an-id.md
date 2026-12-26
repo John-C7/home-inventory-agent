@@ -13,7 +13,8 @@ depends on how you reach it (127.0.0.1, a tailnet name).
 
 ## Decision
 An id behind your own lastseen's address: `https://my-mac.tail1234.ts.net/#/item/<id>`. A stranger who scans it learns a
-name on your private network and gets no answer. The id survives renames and moves. A custom scheme needs an app on the
+name on your private network and gets no answer. (Ids are made from the first name you gave a thing, "winter-box", and the
+name is printed beside the code anyway: name a box you'd rather not advertise accordingly.) The id survives renames and moves. A custom scheme needs an app on the
 phone, and a redirect service would learn every scan.
 
 The address is a setting of the computer, in `data/config/labels.json`. It isn't in git: it says where lastseen runs, not what's in your home.

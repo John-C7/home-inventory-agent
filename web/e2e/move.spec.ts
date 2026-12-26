@@ -77,7 +77,7 @@ test("the desk, open beside the plan", async ({ page }, info) => {
   const desk = plan(page).getByRole("button", { name: /^Desk/ });
   if (onPhone(info)) await plan(page).getByRole("button", { name: /^Room 1/ }).first().click();
   await desk.click();
-  await expect(page.getByRole("heading", { name: "Desk" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Desk", exact: true })).toBeVisible();
   await noSideways(page);
   await shot(page, info, "map-desk");
 });

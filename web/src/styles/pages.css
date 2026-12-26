@@ -1032,7 +1032,7 @@
   /* ── QR labels (spec 037) ────────────────────────────────────────────── */
   .labels-grid { display: grid; grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
   .labels-out { display: grid; gap: var(--space-3); min-width: 0; }
-  .labels-controls { display: grid; grid-template-columns: minmax(0, 1fr) 7.5rem; gap: var(--space-3); align-items: end; }
+  .labels-controls { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem; gap: var(--space-3); align-items: end; }
   .label-base { padding-block: var(--space-3); }
   .label-base-form { display: grid; grid-template-columns: minmax(0, 28rem) auto auto 1fr; gap: var(--space-2) var(--space-3); align-items: end; }
   .label-base-form > p { grid-column: 1 / -1; }
@@ -1041,6 +1041,7 @@
   .label-picker { border: 0; margin: 0; padding: 0; min-width: 0; }
   .label-picker + .label-picker { margin-top: var(--space-5); }
   .label-picker legend { font-weight: 600; padding: 0; }
+  .label-picker > .btn { margin-left: calc(-1 * var(--space-3)); }
   .label-picker ul { list-style: none; margin: var(--space-1) 0 0; padding: 0; max-height: 22rem; overflow-y: auto; overscroll-behavior: contain; }
   .label-picker .check { min-height: 2.25rem; }
   @media (pointer: coarse) { .label-picker .check { min-height: 44px; } }

@@ -7,9 +7,9 @@ import type { Place } from "../types";
 export interface Sheet { id: string; label: string; w: number; h: number; cols: number; rows: number; left: number; top: number; px: number; py: number }
 
 export const SHEETS: Sheet[] = [
-  { id: "big", label: "Big, 99 × 68 mm, 8 on a sheet", w: 99.1, h: 67.7, cols: 2, rows: 4, left: 4.65, top: 13.1, px: 101.6, py: 67.7 },
-  { id: "medium", label: "Medium, 64 × 38 mm, 21 on a sheet", w: 63.5, h: 38.1, cols: 3, rows: 7, left: 7.25, top: 15.15, px: 66.04, py: 38.1 },
-  { id: "small", label: "Small, 38 × 21 mm, 65 on a sheet", w: 38.1, h: 21.2, cols: 5, rows: 13, left: 4.75, top: 10.7, px: 40.6, py: 21.2 },
+  { id: "big", label: "Big, 8 a sheet (99 × 68 mm)", w: 99.1, h: 67.7, cols: 2, rows: 4, left: 4.65, top: 13.1, px: 101.6, py: 67.7 },
+  { id: "medium", label: "Medium, 21 a sheet (64 × 38 mm)", w: 63.5, h: 38.1, cols: 3, rows: 7, left: 7.25, top: 15.15, px: 66.04, py: 38.1 },
+  { id: "small", label: "Small, 65 a sheet (38 × 21 mm)", w: 38.1, h: 21.2, cols: 5, rows: 13, left: 4.75, top: 10.7, px: 40.6, py: 21.2 },
 ];
 export const sheetOf = (id: string | null): Sheet => SHEETS.find((s) => s.id === id) ?? SHEETS[1];
 export const perSheet = (s: Sheet) => s.cols * s.rows;

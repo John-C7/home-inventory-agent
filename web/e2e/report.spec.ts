@@ -11,6 +11,8 @@ test("read the contents report, go back a week, and print it", async ({ page }, 
   await expect(report.getByRole("heading", { name: "Room 1" })).toBeVisible();
   await noSideways(page);
   await shot(page, info, "report");
+  await report.getByRole("heading", { name: "Room 1" }).evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90));
+  await shot(page, info, "report-room");
   await page.getByRole("radio", { name: "By category" }).check();
   await expect(report.getByRole("heading", { name: "Electronics" })).toBeVisible();
   const week = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);

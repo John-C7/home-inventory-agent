@@ -6,7 +6,7 @@ test("pick a box and some places, see the sheet, and print it", async ({ page },
   const noErrors = watchErrors(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.request.put("/api/labels/base", { headers: H, data: { base: "" } });
-  const box = await (await page.request.post("/api/items", { headers: H, data: { name: `Winter box ${info.project.name}`, is_container: true } })).json();
+  const box = await (await page.request.post("/api/items", { headers: H, data: { name: "Winter clothes box", is_container: true } })).json();
   await page.goto(`/#/labels?item=${box.id}`);
   // opened at 127.0.0.1, so a phone couldn't follow the codes: it asks for an address first
   await expect(page.getByRole("button", { name: /^Print/ })).toBeDisabled();
@@ -17,7 +17,12 @@ test("pick a box and some places, see the sheet, and print it", async ({ page },
   for (const name of ["Desk Room 1", "Shoe rack Hall", "Key bowl Hall › Entry table"]) await page.getByRole("checkbox", { name, exact: true }).check();
   await page.getByLabel("Start at label").fill("3");
   await expect(page.getByRole("img", { name: /^QR code for/ })).toHaveCount(4);
+  await page.getByRole("button", { name: "Close this message" }).first().click();
   await noSideways(page);
+  await page.getByLabel("Sticker sheet (A4)").selectOption("small");
+  await page.locator(".label-sheet").screenshot({ path: `shots/${info.project.name}/labels-small.png` });
+  await page.getByLabel("Sticker sheet (A4)").selectOption("medium");
+  await page.evaluate(() => window.scrollTo(0, 0));
   await shot(page, info, "labels");
   await page.locator(".label-sheet").scrollIntoViewIfNeeded();
   await page.locator(".label-sheet").screenshot({ path: `shots/${info.project.name}/labels-sheet.png` });
