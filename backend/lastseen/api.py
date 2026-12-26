@@ -17,6 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import agent_tools
 from . import context as context_module
+from . import devices as devices_module
 from . import integrations as integrations_module
 from . import reminders as reminders_module
 from . import seed as seed_module
@@ -117,6 +118,12 @@ class ContainerItemsIn(BaseModel):
 class StockIn(BaseModel):
     delta: StrictInt | None = None
     quantity: StrictInt | None = Field(default=None, ge=0, le=100_000)
+
+
+class PairIn(BaseModel):
+    """A phone's answer to the code on the computer's screen (spec 054)."""
+    code: str = Field(min_length=1, max_length=20)
+    name: str = Field(default="Phone", max_length=80)
 
 
 class AgentCallIn(BaseModel):
@@ -502,7 +509,9 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
                   lifespan=lifespan)
     app.state.world = world
     app.state.reminder_scheduler = scheduler
-    app.add_middleware(LocalOnly, allowed_hosts=allowed_hosts, api_token=api_token)
+    devices = devices_module.Devices(data_dir)
+    app.state.devices = devices
+    app.add_middleware(LocalOnly, allowed_hosts=allowed_hosts, api_token=api_token, paired=devices.knows)
 
     @app.middleware("http")
     async def household_actor(request: Request, call_next):
@@ -553,7 +562,9 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
 
     # ── meta ────────────────────────────────────────────────────────────────
     @app.get("/api/health")
-    def health():
+    def health(request: Request):
+        if request.scope.get("lastseen_remote"):
+            return {"ok": True}                            # another device hears that it's up, not where things are kept
         return {"ok": True, "head": world.repo.head(), "data_dir": str(data_dir)}
 
     @app.get("/api/summary")
@@ -695,6 +706,31 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     @app.put("/api/labels/base")
     def set_label_base(body: LabelBaseIn):
         return labels_module.save(world.data_dir, body.base, label_hosts)
+
+    # ── phones (spec 054); guard.py keeps all but pairing to this computer ───
+    @app.get("/api/devices")
+    def device_list():
+        base = labels_module.load(world.data_dir, label_hosts)
+        return {"devices": devices.list(), "address": base["base"], "reach": base["reach"]}
+
+    @app.post("/api/devices/code", status_code=201)
+    def device_code():
+        base = labels_module.load(world.data_dir, label_hosts)
+        code = devices.new_code()
+        return {"code": code, "link": f"{base['base']}/#/pair/{code}" if base["base"] else None,
+                "expires_in": devices_module.CODE_SECONDS}
+
+    @app.post("/api/devices/pair", status_code=201)
+    def device_pair(body: PairIn, request: Request, response: Response):
+        device, key = devices.pair(body.code, body.name, request.cookies.get(devices_module.COOKIE))
+        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https"
+        response.set_cookie(devices_module.COOKIE, key, max_age=devices_module.COOKIE_AGE, path="/",
+                            httponly=True, samesite="strict", secure=secure)
+        return device
+
+    @app.delete("/api/devices/{device_id}", status_code=204)
+    def device_remove(device_id: str):
+        devices.remove(device_id)
 
     # ── categories ──────────────────────────────────────────────────────────
     @app.get("/api/categories")

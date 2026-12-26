@@ -42,6 +42,9 @@ const PATHS = {
   // spec 046/047: the assistant pack and Get started
   chat: "M4 5h16v11H10l-5 4v-4H4V5zM8 9h8M8 12h5",
   flag: "M5 21V4M5 4h11l-2 4 2 4H5",
+  // spec 054: the phone
+  camera: "M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z",
+  phone: "M8 2h8a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM11 18.5h2",
   upload: "M12 20V9M7 14l5-5 5 5M5 4h14",
 } as const;
 

@@ -23,8 +23,8 @@ os.environ.update({"GIT_CONFIG_COUNT": str(_n + 1), f"GIT_CONFIG_KEY_{_n}": "gc.
 
 
 def app_client(app, **kwargs) -> TestClient:
-    """A client that sends what the dashboard sends."""
-    return TestClient(app, headers=APP_HEADERS, **kwargs)
+    """A client on this computer that sends what the dashboard sends. Another name would have to be paired (spec 054)."""
+    return TestClient(app, base_url="http://127.0.0.1", headers=APP_HEADERS, **kwargs)
 
 
 @pytest.fixture(scope="session")

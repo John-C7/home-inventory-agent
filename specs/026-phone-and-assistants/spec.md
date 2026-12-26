@@ -1,6 +1,6 @@
 # 026: Control lastseen from your phone and from an AI assistant (still local)
 
-**Repo:** lastseen   **Status:** planned (phase 7)   **Date:** 2026-10-01
+**Repo:** lastseen   **Status:** planned (phase 7; part B is built in 054)   **Date:** 2026-10-01
 **Depends on:** 016 (quick log), 021 (events), 023 (place view); later 013 (gatehouse login)
 **Decisions:** ADR-0010 (proposed)
 

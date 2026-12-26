@@ -1,17 +1,20 @@
 {
-  "name": "lastseen — Home Inventory",
+  "id": "/",
+  "name": "lastseen",
   "short_name": "lastseen",
-  "description": "Git-versioned home inventory & personal AI assistant memory.",
+  "description": "Where did I last see it? A memory for your things, on your own computer.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#f6f4ef",
-  "theme_color": "#c47a12",
+  "background_color": "#1c1917",
+  "theme_color": "#1c1917",
   "icons": [
-    {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%231c1917'/%3E%3Cpath d='M96 28c-33 0-60 26.4-60 59.4C36 131.8 96 172 96 172s60-40.2 60-84.6C156 54.4 129 28 96 28z' fill='%23c47a12'/%3E%3Ccircle cx='96' cy='86' r='22' fill='%23ffffff'/%3E%3C/svg%3E",
-      "sizes": "192x192",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    }
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Find a thing", "url": "/#/" },
+    { "name": "Wardrobe", "url": "/#/wardrobe" }
   ]
 }

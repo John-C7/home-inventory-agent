@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { ownBase } from "./lib/host";
 import { refreshKey, RefreshCtx, type Scope } from "./lib/refresh";
 
 export class ApiError extends Error {
@@ -38,7 +39,13 @@ export function saveActor(name: string): void {
   }
 }
 
-export const UNREACHABLE = "Can't reach the lastseen API. Is `make api` running?";
+/** Opened under another name than this computer's: a phone, over your own network (spec 054). */
+export const onAPhone = () => typeof location !== "undefined" && ownBase(location.origin) !== null;
+
+export const UNREACHABLE = onAPhone() ? "Can't reach your computer. Is it on, and is Tailscale connected on this phone?"
+  : "Can't reach the lastseen API. Is `make api` running?";
+/** Fired on window when lastseen doesn't know this device (any more), so the app shows how to pair it. */
+export const NOT_PAIRED_EVENT = "lastseen:not-paired";
 /** Fired on window when a request couldn't reach the API at all, so the health banner checks at once. */
 export const UNREACHABLE_EVENT = "lastseen:unreachable";
 
@@ -76,6 +83,7 @@ export async function request<T>(method: string, path: string, body?: unknown): 
     throw new ApiError(res.status, "bad_response", "The server sent something lastseen couldn't read. Try again.", text);
   }
   if (!res.ok) {
+    if (data?.error === "not_paired" && typeof window !== "undefined") window.dispatchEvent(new Event(NOT_PAIRED_EVENT));
     throw new ApiError(res.status, data?.error ?? "error", data?.detail ?? (res.statusText || `The server answered ${res.status}.`), data);
   }
   return data as T;

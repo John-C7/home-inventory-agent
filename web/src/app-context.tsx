@@ -9,6 +9,8 @@ export interface AddItemInit {
   name?: string;
   /** "Where is it now?" */
   location?: string;
+  /** a photo just taken of it (spec 054) */
+  photo?: File;
 }
 
 export interface LogOptions {

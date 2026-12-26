@@ -361,6 +361,19 @@ and the sample (`plan`, `move`, `report` and `labels.spec.ts`, desktop and phone
   (ADR-0011); reading from HEAD instead is 040 T13.
 - The *(manual)* scenarios of 027–035 are checked by hand until the Playwright pass (roadmap phase 5).
 
+## Iteration 6, phone slice (054, ADR-0026)
+
+```
+phone ── https, your tailnet ──> tailscale serve ──> 127.0.0.1:8000 ──> guard.LocalOnly ──> api
+                                 (adds X-Forwarded-*)                    name allowed? paired or token? a computer-only write?
+```
+
+- `devices.py`: a one-time code in memory, a key per phone kept as a hash in `data/config/devices.json`.
+- `guard.py`: decides what is this computer (loopback `Host`, no forwarding header), then pairing, then the older write checks.
+- `web/public/sw.js`: page from the computer first and the kept one after 4 s; hashed files from the cache first; `/api/` never.
+  Registered by `lib/pwa.ts` only in a build opened under another name.
+- `components/PairScreen.tsx` replaces the whole shell on any `not_paired` answer. `components/PhotoPick.tsx` is every photo field.
+
 ## Iteration 6, wardrobe slice (053)
 `digitise.py` (a mixin of `World`) takes one photo: `photos.py` cleans and stores it, `closet.py` or `vision.py` cuts the garment
 out, and the cut-out is stored as a `.webp` blob. `vision.py` turns the cut-out into a vector and compares it with the words'

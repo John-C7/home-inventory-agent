@@ -309,7 +309,7 @@ def test_household_by_trailer_and_tailnet_access_api(tmp_path):
     room = client.post("/api/locations", json={"name": "Kitchen", "kind": "room"},
                        headers={"X-Lastseen-Actor": "Priya"}).json()["id"]
     item = client.post("/api/items", json={"name": "Blender", "location": room},
-                       headers={"Tailscale-User-Name": "John"}).json()
+                       headers={"Tailscale-User-Name": "John", "Authorization": "Bearer secret-tok-123"}).json()
     assert item["id"] == "blender"
 
     commits = app.state.world.store.commits(limit=5)

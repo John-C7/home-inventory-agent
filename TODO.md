@@ -25,6 +25,8 @@ Follow-up items for **home-inventory-agent** (`lastseen`), covering git storage/
 - [x] **Interactive plan drawing & templates (Spec 041):** Rubber-band room and furniture drawing, wall snapping with a size badge, furniture/room/home templates in one undoable commit.
 - [x] **Plan drag-and-drop & heat layer (Spec 043):** Drag items between places directly on the 2D plan, and a "where things get lost" heat layer from `searches/` history.
 - [x] **Contents report & QR labels (Specs 039, 037):** A printable report of what you own and paid, as of any day; QR stickers for boxes and places.
+- [x] **lastseen on your phone (Spec 054):** Pairing with a one-time code, an installable app with an offline shell, and camera buttons.
+- [ ] **Set it up on your own phone** (054 T4), before printing labels.
 - [ ] **Print one sheet of labels and scan it with your phone** (037 T7).
 - [ ] **Future graphics pass:** Any additional 2D/visual polish after core inventory and agent workflows are complete.
 

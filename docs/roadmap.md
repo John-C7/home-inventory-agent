@@ -12,13 +12,14 @@ and iteration 6 (specs 036–039, 041+) can run alongside phases 6–7, because 
 | **Iteration 5** | **040, 027–035** | **"Refine": hardening first, then a design system and phone shell, undo for every everyday write, fast logging, a truthful Find, the map on a phone, routines you can trust, Lost mode, homes and loans, bulk add and a tested backup** (details below) | ✅ **built** (2026-10-01 to 03) |
 | 5 | 006/014–035 Playwright, merge (ADR-0008, reserved), remote backup | Automate the *(manual)* scenarios, merge duplicates, push to a private remote, metric depth | prompts ready (PROMPTS.md §2–5) |
 | **6** | **024, 025** | **Google Maps Timeline → suggested events; Google Calendar out (events) and in (packing nudges)** | **planned** (ADR-0009) |
-| **7** | **026** | **Phone (PWA over the tailnet, pairing) and AI assistants (local MCP: Claude Desktop/Code, Gemini CLI; phone via Claude Code Remote Control)** | **planned** (ADR-0010) |
+| **7** | **026** | **Phone (built in 054; an outbox for logging without the computer is left) and AI assistants (local MCP: Claude Desktop/Code, Gemini CLI; phone via Claude Code Remote Control)** | **planned** (ADR-0010) |
 | **Iteration 6, first slice** | **046–049** | **The assistant pack (habits + one file for your phone's AI + its journal back), Get started with a sample home, retiring the 3D view and photo map, and git-first history with a log you can mine** (details below) | ✅ **built** (2026-10-03) |
 | **Iteration 6, inventory & agent slice** | **050–052** | **Git packfile compaction + HEAD-keyed hot cache & hot items (050), containers/stock/warranties/reminders (051), and live stdio MCP server + HTTP Agent Bridge (052)** | ✅ **built** (2026-12-05) |
 | **Iteration 6, map slice** | **041** | **Draw rooms and furniture on the plan, templates, and undo for both; the first CI, with browser tests on desktop and phone** | ✅ **built** (2026-12-26) |
 | **Iteration 6, map slice** | **043** | **Drag things between places on the plan, and a layer that shows where things get lost** | ✅ **built** (2026-12-26) |
 | **Iteration 6, paper slice** | **037, 039** | **A contents and value report as of any day, and QR labels for boxes and places** | ✅ **built** (2026-12-26) |
 | **Iteration 6, wardrobe slice** | **053** | **A digital closet from photos, named on this computer, and a lighter app** | ✅ **built** (2026-12-27) |
+| **Iteration 6, phone slice** | **054** | **lastseen on your phone: pairing, an installed app that opens without the computer, and the camera (026 part B)** | ✅ **built** (2026-12-27) |
 | **Iteration 6** | **036, 038, 042, 044, 045** | **Containers, maintenance and consumables, trips, moving house, a seasonal swap** (see [below](#iteration-6-planned)) | **planned** (PROMPTS.md §11–19) |
 | 8 | 007–012 | Photo ingest, re-ID, detection, negative evidence, place recognition, splats | specified (PROMPTS-perception.md) |
 | 9 | 013 | gatehouse login: households, then OAuth for devices and a possible remote MCP | specified |

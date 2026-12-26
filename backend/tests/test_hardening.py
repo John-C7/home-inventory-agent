@@ -689,7 +689,7 @@ def test_archived_null_doesnt_bring_an_archived_thing_back(client):
 def test_a_write_from_another_site_is_refused(client):
     world = client.app.state.world
     before, blobs = head(world), sorted(world.blobs.rglob("*.jpg"))
-    page = TestClient(client.app)                       # what a page on another site can send: no header
+    page = TestClient(client.app, base_url="http://127.0.0.1")                       # what a page on another site can send: no header
     run = page.post("/api/routines/gym/run", headers={"Origin": "https://evil.example"})
     assert (run.status_code, run.json()["error"]) == (403, "forbidden_origin")
     assert run.json()["detail"] == "Changes have to come from the lastseen app. If you are in it, reload the page."
@@ -697,14 +697,14 @@ def test_a_write_from_another_site_is_refused(client):
     assert (upload.status_code, upload.json()["error"]) == (403, "forbidden_origin")
     assert page.delete("/api/items/wallet").status_code == 403
     for headers in ({"Origin": "https://evil.example"}, {"Origin": "null"},
-                    {"Origin": "http://testserver.evil.example"}, {"Sec-Fetch-Site": "cross-site"}):
+                    {"Origin": "http://127.0.0.1.evil.example"}, {"Sec-Fetch-Site": "cross-site"}):
         r = client.post("/api/routines/gym/run", headers=headers)        # the header, but from elsewhere
         assert (r.status_code, r.json()["error"]) == (403, "forbidden_origin"), headers
     assert head(world) == before and sorted(world.blobs.rglob("*.jpg")) == blobs   # not even a photo stored
     assert page.get("/api/summary").status_code == 200                   # reads never need the header
     assert client.post("/api/routines/gym/run").status_code == 201       # the app, no Origin (CLI, tests)
     own = client.post("/api/photos", files={"file": ("a.jpg", jpeg(), "image/jpeg")},
-                      headers={"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"})
+                      headers={"Origin": "http://127.0.0.1", "Sec-Fetch-Site": "same-origin"})
     assert own.status_code == 201
 
 

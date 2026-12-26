@@ -3,7 +3,7 @@
 Home object memory: catalogue + places + git-versioned sightings + search + a probabilistic locator,
 plus a 2D floor plan, a usage tracker, a wardrobe, checklists, events, a browsable commit history, habits learnt from
 history and an assistant pack (one file for a phone's AI chat, and its journal imported back), with a React dashboard.
-Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 037, 039–041, 043, and 046–053 are built;
+Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 037, 039–041, 043, and 046–054 are built;
 015, 019 and 022 were retired by 048; 024–026 are planned, and iteration 6 reserves 036, 038, 042, 044 and 045 with no spec folder
 yet: see `docs/roadmap.md`). `docs/architecture.md` explains the modules iteration by iteration; read its "Iteration 5"
 section before changing undo, lost mode, loans, bulk add or the web shell, and "Iteration 6, first slice" before changing
@@ -69,6 +69,10 @@ patterns, the pack, the journal import or Get started.
   imports it lazily, and must work without the models in `data/models/`. `POST /api/closet/digitise` stores pictures and never
   commits; `add_garments` is one `item: add` commit. Cut-outs are `.webp` blobs named by `wardrobe.picture`: anything that lists
   blobs in use must count them. A tag is made from the id, never stored. Never commit a photo of real clothes.
+- Phones (054, ADR-0026): this computer is a loopback `Host` with no forwarding header; every other request to `/api/` needs a paired
+  device's cookie or the API token (`guard.py`). A new route that can't be undone or changes where data goes joins `COMPUTER_WRITES`.
+  Test clients are local (`app_client`); a phone in a test is another `base_url`. `public/sw.js` never touches `/api/`: keep it so.
+- Every photo field uses `PhotoPick` (camera on a touch screen, choosing everywhere).
 - Light by default (053): no blur, transitions or animations (SC-053-15 fails on them), and a new page is loaded with `page(…)` in `App.tsx`.
 - On paper: `.no-print` hides, `@media print` is in `utilities.css`.
 - Get started (047): `create_places` is one commit and reuses same-named places; the sample is marked by

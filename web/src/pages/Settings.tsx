@@ -1054,6 +1054,7 @@ function RemoteAccessSection() {
               </div>
             </div>
           </div>
+          <p><a href="#/phone">Your phone</a> has the steps from here to an icon on your home screen, and the phones that may come in.</p>
           <p className="small muted">
             Accepted actor headers: {a.household_actor_headers.join(", ")} · PWA manifest: <a href={a.pwa_manifest}>{a.pwa_manifest}</a>
           </p>
