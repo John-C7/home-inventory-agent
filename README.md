@@ -61,7 +61,7 @@ Bills, memberships and renewals are documents, so they live in the sibling proje
 
 | ![The floor plan with the Desk open beside it: its shelves, what's on each, and what's probably there too](docs/screenshots/map-plan.png) | ![The Assistant page: readiness, the file for your phone and how to set it up](docs/screenshots/assistant.png) |
 |---|---|
-| ![Wardrobe](docs/screenshots/wardrobe.png) | ![Events: routines and the timeline](docs/screenshots/events.png) |
+| ![The wardrobe: one outfit to wear, then shelves of garments drawn in their own colours, each with a short tag](docs/screenshots/wardrobe.png) | ![Events: routines and the timeline](docs/screenshots/events.png) |
 | ![History as a git log: the commit graph, hashes and trailers, and an outing opened as git show with a blob per object it moved](docs/screenshots/history.png) | ![Lists: where each thing is now, Pack ticked and Unpack](docs/screenshots/lists.png) |
 | ![Lost mode: where to look first, on the plan, with Found it here and Not here](docs/screenshots/lost-mode.png) | ![Today: what's out on loan, with Got it back and a reminder to copy](docs/screenshots/loans.png) |
 | ![Add many: "drill, spirit level, two extension leads and a tape measure" checked before anything is added](docs/screenshots/bulk-add.png) | ![Get started on a phone: rooms, furniture, places you go, things and routines](docs/screenshots/get-started.png) |
