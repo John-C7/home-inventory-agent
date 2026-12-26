@@ -203,10 +203,4 @@ export function pinchView(start: View, width: number, height: number, a0: Pt, b0
   return panBy(zoomed, -(m1.x - m0.x) / k, -(m1.y - m0.y) / k);
 }
 
-/** A view part of the way from `a` to `b` (0–1, eased), for a short glide. */
-export function between(a: View, b: View, t: number): View {
-  const e = 1 - (1 - t) ** 3;
-  return { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e, w: a.w + (b.w - a.w) * e, h: a.h + (b.h - a.h) * e };
-}
-
 export const viewBoxOf = (v: View) => `${r3(v.x)} ${r3(v.y)} ${r3(v.w)} ${r3(v.h)}`;

@@ -16,7 +16,7 @@ import { archivedDone, placeWords } from "../lib/copy";
 import { eligibleTargetContainers } from "../lib/itemsFilter";
 import { cameFromApp, useTitle } from "../lib/route";
 import { undoArchive, undoPatch } from "../lib/undo";
-import type { Item, ItemDetail, ItemUsage, ItemVersion, Sighting } from "../types";
+import type { Digitised, Item, ItemDetail, ItemUsage, ItemVersion, Sighting } from "../types";
 
 const CHANGE_TONE: Record<string, Tone | undefined> = { moved: "pin", seen_again: "ok", created: "accent" };
 
@@ -97,8 +97,16 @@ export function ItemPage({ id }: { id: string }) {
     await act("photo", async () => {
       const form = new FormData();
       form.append("file", file);
+      const said = it!.photo ? `Changed the photo of ${it!.name}` : `Added a photo of ${it!.name}`;
+      if (it!.garment) {
+        // a garment's photo is cut out for the closet too (spec 053); without a clean outline the old picture goes
+        const d = await api.post<Digitised>("/api/closet/digitise", form);
+        const blank = { size: "", material: "", seasons: [], occasions: [] };
+        await patch({ photo: d.photo, wardrobe: { ...(it!.wardrobe ?? blank), picture: d.picture } }, said, "photo");
+        return;
+      }
       const { sha } = await api.post<{ sha: string }>("/api/photos", form);
-      await patch({ photo: sha }, it!.photo ? `Changed the photo of ${it!.name}` : `Added a photo of ${it!.name}`, "photo");
+      await patch({ photo: sha }, said, "photo");
     });
   }
 
@@ -130,7 +138,7 @@ export function ItemPage({ id }: { id: string }) {
       {back}
       <header className="item-head">
         <div className="item-head-main">
-          <p className="crumb">{it.category_path.join(" › ")}{it.archived && <> · <Pill tone="warn">archived</Pill></>}</p>
+          <p className="crumb">{it.category_path.join(" › ")}{it.tag && <> · <span className="plate-tag" title="This garment's tag in the wardrobe">{it.tag}</span></>}{it.archived && <> · <Pill tone="warn">archived</Pill></>}</p>
           <div className="title-line">
             <InlineText value={it.name} label={`Rename ${it.name}`} required maxLength={80} inputClassName="title-input"
               onSave={(next) => patch({ name: next }, `Renamed ${it.name} to ${next}`, "name")}>
@@ -142,7 +150,8 @@ export function ItemPage({ id }: { id: string }) {
           <DetailsLine brand={it.brand} model={it.model} color={it.color} saved={saved === "line"}
             onSave={(next) => patch(next, `Saved the details of ${it.name}`, "line")} />
         </div>
-        {it.photo && <img className="thumb" src={`/api/photos/${it.photo}`} alt="" />}
+        {it.wardrobe?.picture ? <img className="thumb cutout" src={`/api/photos/${it.wardrobe.picture}`} alt="" />
+          : it.photo && <img className="thumb" src={`/api/photos/${it.photo}`} alt="" />}
       </header>
 
       <div className="two-col">
@@ -487,7 +496,7 @@ export function ItemPage({ id }: { id: string }) {
                     accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
                     onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
                 </label>
-                {it.photo && <Button size="sm" variant="ghost" onClick={() => void patch({ photo: null }, `Removed the photo of ${it.name}`, "photo")}>Remove</Button>}
+                {(it.photo || it.wardrobe?.picture) && <Button size="sm" variant="ghost" onClick={() => void patch({ photo: null, ...(it.wardrobe?.picture ? { wardrobe: { ...it.wardrobe, picture: null } } : {}) }, `Removed the photo of ${it.name}`, "photo")}>Remove</Button>}
                 <span className="small muted">Location data is removed from photos.</span>
               </div>
             </div>

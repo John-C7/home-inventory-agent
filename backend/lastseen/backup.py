@@ -8,7 +8,7 @@ An archive is a gzip'd tar with exactly these members:
   sha256 and size of each other part;
 - `world.bundle`: the whole world repo (`git bundle create --all`);
 - `items.csv`: the CSV export (spec 035), for a spreadsheet;
-- `blobs/<2 hex>/<sha256>.jpg`: every photo something refers to. A photo's file name is the sha256 of its bytes.
+- `blobs/<2 hex>/<sha256>.jpg` (or `.webp`, a garment's picture): every photo something refers to. A photo's file name is the sha256 of its bytes.
 
 Settings (`data/config`), Google imports (`data/imports`), derived maps (`data/maps`), models and the SQLite projection
 are never in it (ADR-0009: maps and the projection are rebuilt from git and the photos).
@@ -33,12 +33,12 @@ from pathlib import Path
 
 import yaml
 
-from .photos import SHA_RE, blob_path
+from .photos import SHA_RE, blob_files, find_blob
 
 FORMAT = "lastseen-export/1"
 PARTS = ("world.bundle", "items.csv")
 MEMBERS = ("MANIFEST.json", *PARTS)
-BLOB_MEMBER = re.compile(r"blobs/([0-9a-f]{2})/([0-9a-f]{64})\.jpg")
+BLOB_MEMBER = re.compile(r"blobs/([0-9a-f]{2})/([0-9a-f]{64})\.(?:jpg|webp)")
 LOG_DIRS_WITH_PHOTOS = ("sightings", "events", "checks", "uses", "laundry", "searches", "loans")
 
 
@@ -90,6 +90,7 @@ def referenced_blobs(repo_root: Path) -> set[str]:
         doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         take(doc.get("photo"))
         take((doc.get("purchase") or {}).get("receipt_ref"))          # spec 039
+        take((doc.get("wardrobe") or {}).get("picture"))              # spec 053
         take((doc.get("last_seen") or {}).get("photo"))
     for log in LOG_DIRS_WITH_PHOTOS:
         for path in sorted((root / log).rglob("*.jsonl")):
@@ -166,13 +167,14 @@ def export_archive(data_dir: Path, out: Path) -> dict:
             _close(check)
         blobs = sorted(referenced_blobs(check_dir / "world"))
         source = data_dir / "blobs"
-        missing = [s for s in blobs if not blob_path(source, s).is_file()]
+        files = {s: find_blob(source, s) for s in blobs}
+        missing = [s for s in blobs if not files[s]]
         if missing:
             more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
             raise BackupError(f"{len(missing)} {'photo' if len(missing) == 1 else 'photos'} the world refers to "
                               f"{'is' if len(missing) == 1 else 'are'} missing from {source}: "
                               f"{', '.join(missing[:3])}{more}. Nothing was written.")
-        damaged = [s for s in blobs if sha256_of(blob_path(source, s)) != s]
+        damaged = [s for s in blobs if sha256_of(files[s]) != s]
         if damaged:
             raise BackupError(f"The photo {damaged[0]} in {source} doesn't match its name (sha256): it's damaged. "
                               "Nothing was written.")
@@ -196,7 +198,7 @@ def export_archive(data_dir: Path, out: Path) -> dict:
                 for name in MEMBERS:
                     tar.add(tmp_dir / name, arcname=name, filter=anonymous)
                 for sha in blobs:
-                    tar.add(blob_path(source, sha), arcname=f"blobs/{sha[:2]}/{sha}.jpg", filter=anonymous)
+                    tar.add(files[sha], arcname=f"blobs/{sha[:2]}/{files[sha].name}", filter=anonymous)
             part.replace(out)
         except BaseException:
             part.unlink(missing_ok=True)
@@ -225,16 +227,17 @@ def restore_archive(archive: Path, into: Path) -> dict:
             if head != manifest["head"]:
                 raise BackupError(f"The bundle is at {head[:7]}, but the manifest says {manifest['head'][:7]}.")
             for sha in manifest["blobs"]:
-                dest = blob_path(into / "blobs", sha)
+                kept = find_blob(stage / "blobs", sha)
+                dest = into / "blobs" / sha[:2] / kept.name
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(stage / "blobs" / sha[:2] / f"{sha}.jpg", dest)
+                shutil.copyfile(kept, dest)
             world = World(into)                 # a new projection: World rebuilds it from the clone
             counts = _counts(world)
             off = [f"{k} {counts.get(k)} instead of {v}" for k, v in sorted(manifest["counts"].items())
                    if counts.get(k) != v]
             if off:
                 raise BackupError("The restored world doesn't match the backup: " + "; ".join(off) + ".")
-            missing = [s for s in referenced_blobs(into / "world") if not blob_path(into / "blobs", s).is_file()]
+            missing = [s for s in referenced_blobs(into / "world") if not find_blob(into / "blobs", s)]
             if missing:
                 raise BackupError(f"The world refers to {len(missing)} photos the archive doesn't have: {missing[0]}.")
         except BaseException as exc:
@@ -288,7 +291,7 @@ def _unpack(archive: Path, stage: Path) -> dict:
             raise BackupError(f"sha256 mismatch for {name}: the manifest says {want[:12]}…, the file is {got[:12]}…. "
                               "The archive is damaged, so nothing was restored.")
     listed = set(manifest.get("blobs") or [])
-    present = {p.stem for p in (stage / "blobs").rglob("*.jpg")} if (stage / "blobs").exists() else set()
+    present = {p.stem for p in blob_files(stage / "blobs")}
     if listed - present:
         raise BackupError(f"The photo {sorted(listed - present)[0]} is in the manifest but not in the archive. "
                           "Nothing was restored.")
@@ -296,7 +299,7 @@ def _unpack(archive: Path, stage: Path) -> dict:
         raise BackupError(f"The photo {sorted(present - listed)[0]} is in the archive but not in the manifest. "
                           "Nothing was restored.")
     for sha in sorted(listed):
-        got = sha256_of(stage / "blobs" / sha[:2] / f"{sha}.jpg")
+        got = sha256_of(find_blob(stage / "blobs", sha))
         if got != sha:
             raise BackupError(f"sha256 mismatch for the photo {sha}: it's damaged, so nothing was restored.")
     return manifest

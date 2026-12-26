@@ -103,19 +103,17 @@
     --r-pill: 999px;
     --radius: var(--r-md);
 
-    /* depth */
+    /* what clothes lie on (spec 053): light in both themes, so black and white cloth both show */
+    --plate: light-dark(#ebe6dc, #b7b3a8);
+    --plate-line: light-dark(#8d8578, #55524a);
+
+    /* depth: small blurs only, since a processor paints every one of them */
     --shadow-ink: light-dark(rgb(40 32 20 / 0.07), rgb(0 0 0 / 0.45));
     --shadow-1: 0 1px 2px var(--shadow-ink);
-    --shadow-2: 0 1px 2px var(--shadow-ink), 0 6px 18px var(--shadow-ink);
-    --shadow-3: 0 2px 6px var(--shadow-ink), 0 24px 60px var(--shadow-ink);
+    --shadow-2: 0 1px 2px var(--shadow-ink), 0 2px 6px var(--shadow-ink);
+    --shadow-3: 0 2px 6px var(--shadow-ink), 0 6px 16px var(--shadow-ink);
     --shadow: var(--shadow-2);
     --scrim: light-dark(rgb(30 35 32 / 0.38), rgb(0 0 0 / 0.6));
-
-    /* motion: reduced motion sets every duration to 0 (base.css) */
-    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-    --dur-1: 120ms;
-    --dur-2: 200ms;
-    --dur-3: 320ms;
 
     /* stacking */
     --z-topbar: 10;
@@ -135,9 +133,5 @@
 
   @media (pointer: coarse) {
     :root { --control-h: 44px; --control-h-sm: 44px; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    :root { --dur-1: 0ms; --dur-2: 0ms; --dur-3: 0ms; }
   }
 }

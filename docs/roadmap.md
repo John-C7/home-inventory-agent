@@ -18,6 +18,7 @@ and iteration 6 (specs 036–039, 041+) can run alongside phases 6–7, because 
 | **Iteration 6, map slice** | **041** | **Draw rooms and furniture on the plan, templates, and undo for both; the first CI, with browser tests on desktop and phone** | ✅ **built** (2026-12-26) |
 | **Iteration 6, map slice** | **043** | **Drag things between places on the plan, and a layer that shows where things get lost** | ✅ **built** (2026-12-26) |
 | **Iteration 6, paper slice** | **037, 039** | **A contents and value report as of any day, and QR labels for boxes and places** | ✅ **built** (2026-12-26) |
+| **Iteration 6, wardrobe slice** | **053** | **A digital closet from photos, named on this computer, and a lighter app** | ✅ **built** (2026-12-27) |
 | **Iteration 6** | **036, 038, 042, 044, 045** | **Containers, maintenance and consumables, trips, moving house, a seasonal swap** (see [below](#iteration-6-planned)) | **planned** (PROMPTS.md §11–19) |
 | 8 | 007–012 | Photo ingest, re-ID, detection, negative evidence, place recognition, splats | specified (PROMPTS-perception.md) |
 | 9 | 013 | gatehouse login: households, then OAuth for devices and a possible remote MCP | specified |

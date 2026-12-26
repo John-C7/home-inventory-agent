@@ -11,33 +11,70 @@ import { activeHash } from "./components/Shell/nav";
 import { TabBar } from "./components/Shell/TabBar";
 import { TopBar } from "./components/Shell/TopBar";
 import { Toasts, useToasts } from "./components/Toasts";
-import { EmptyState, ErrorState } from "./components/ui";
+import { EmptyState, ErrorState, Skeleton } from "./components/ui";
 import type { PaletteTarget } from "./lib/palette";
 import { bump, RefreshCtx, ZERO, type Counters, type Scope } from "./lib/refresh";
 import { useNavigationEffects, useRoute, useTitle, type Route } from "./lib/route";
 import { matchShortcut, noShortcut, type ShortcutAction, type ShortcutState } from "./lib/shortcuts";
 import { applyTheme, GIT_DETAILS_KEY, readFlag, readTheme, saveFlag, saveTheme, type Theme } from "./lib/theme";
 import type { ToastInput, ToastKind } from "./lib/toastQueue";
-import { AssistantPage } from "./pages/Assistant";
-import { CategoriesPage } from "./pages/Categories";
-import { EventsPage } from "./pages/Events";
 import { FindPage } from "./pages/Find";
-import { GetStartedPage } from "./pages/GetStarted";
-import { HistoryPage } from "./pages/History";
-import { ItemPage } from "./pages/ItemPage";
-import { ItemsPage } from "./pages/Items";
-import { LabelsPage } from "./pages/Labels";
-import { ListsPage } from "./pages/Lists";
-import { LostModePage } from "./pages/LostMode";
-import { MapPage } from "./pages/Map";
-import { OrganisePage } from "./pages/Organise";
-import { PlacePage } from "./pages/PlacePage";
-import { PlacesPage } from "./pages/Places";
-import { ReportPage } from "./pages/Report";
-import { SettingsPage } from "./pages/Settings";
-import { TodayPage } from "./pages/Today";
-import { WardrobePage } from "./pages/Wardrobe";
 import type { Category, Place } from "./types";
+
+/** Every page but Find arrives when it's first opened (spec 053). A page that won't load usually means the app was rebuilt
+ * under an open tab: reload once to get the new files, then let the boundary say what's wrong. */
+const RELOADED = "lastseen.reloaded";
+type Loaded<P> = React.ComponentType<P> & { load: () => Promise<unknown> };
+/** Not React.lazy: that waits a moment before it swaps its placeholder, even when the page is already here. */
+function page<P extends object>(load: () => Promise<React.ComponentType<P>>): Loaded<P> {
+  let Page: React.ComponentType<P> | null = null;
+  const get = async () => { Page = await load(); };
+  function LoadedPage(props: P) {
+    const [failed, setFailed] = useState<{ error: unknown } | null>(null);
+    const [, arrived] = useState(false);
+    useEffect(() => {
+      if (Page) return;
+      let here = true;
+      get().then(() => { sessionStorage.removeItem(RELOADED); if (here) arrived(true); }, (error: unknown) => {
+        if (!here) return;
+        if (sessionStorage.getItem(RELOADED) || !navigator.onLine) { setFailed({ error }); return; }
+        sessionStorage.setItem(RELOADED, "1");
+        window.location.reload();
+      });
+      return () => { here = false; };
+    }, []);
+    if (failed) throw failed.error;
+    return Page ? <Page {...props} /> : <div className="page"><Skeleton variant="page" label="Opening the page" /></div>;
+  }
+  return Object.assign(LoadedPage, { load: get });
+}
+const AssistantPage = page(() => import("./pages/Assistant").then((m) => m.AssistantPage));
+const CategoriesPage = page(() => import("./pages/Categories").then((m) => m.CategoriesPage));
+const EventsPage = page(() => import("./pages/Events").then((m) => m.EventsPage));
+const GetStartedPage = page(() => import("./pages/GetStarted").then((m) => m.GetStartedPage));
+const HistoryPage = page(() => import("./pages/History").then((m) => m.HistoryPage));
+const ItemPage = page(() => import("./pages/ItemPage").then((m) => m.ItemPage));
+const ItemsPage = page(() => import("./pages/Items").then((m) => m.ItemsPage));
+const LabelsPage = page(() => import("./pages/Labels").then((m) => m.LabelsPage));
+const ListsPage = page(() => import("./pages/Lists").then((m) => m.ListsPage));
+const LostModePage = page(() => import("./pages/LostMode").then((m) => m.LostModePage));
+const MapPage = page(() => import("./pages/Map").then((m) => m.MapPage));
+const OrganisePage = page(() => import("./pages/Organise").then((m) => m.OrganisePage));
+const PlacePage = page(() => import("./pages/PlacePage").then((m) => m.PlacePage));
+const PlacesPage = page(() => import("./pages/Places").then((m) => m.PlacesPage));
+const ReportPage = page(() => import("./pages/Report").then((m) => m.ReportPage));
+const SettingsPage = page(() => import("./pages/Settings").then((m) => m.SettingsPage));
+const TodayPage = page(() => import("./pages/Today").then((m) => m.TodayPage));
+const WardrobePage = page(() => import("./pages/Wardrobe").then((m) => m.WardrobePage));
+
+/** Once Find has settled, fetch the pages people open next, one at a time, so opening them doesn't wait. */
+function warmUp(): () => void {
+  const next = [TodayPage.load, WardrobePage.load, MapPage.load, ItemsPage.load, ItemPage.load];
+  let timer = 0;
+  const step = () => { const load = next.shift(); if (load) void load().catch(() => undefined).then(() => { timer = window.setTimeout(step, 150); }); };
+  timer = window.setTimeout(step, 1500);
+  return () => { next.length = 0; window.clearTimeout(timer); };
+}
 
 type LogState = { open: boolean; itemId?: string; itemName?: string; mode?: "seen" | "moved"; opts?: LogOptions };
 type CheckState = { open: boolean; itemId: string; itemName: string; candidates: { location: string; phrase: string }[] };
@@ -85,6 +122,7 @@ export function App() {
 function Shell({ bumpScopes }: { bumpScopes: (scopes?: Scope[]) => void }) {
   const route = useRoute();
   useNavigationEffects(route);
+  useEffect(warmUp, []);
   const { add: addToast, undoNewest, ...toastView } = useToasts();
   const [log, setLog] = useState<LogState>({ open: false });
   const [check, setCheck] = useState<CheckState>({ open: false, itemId: "", itemName: "", candidates: [] });

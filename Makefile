@@ -1,8 +1,11 @@
-.PHONY: install api web dev build seed context rebuild export restore test typecheck check reset-data
+.PHONY: install models api web dev build seed context rebuild export restore test typecheck check reset-data
 
 install:            ## install backend and web dependencies
 	cd backend && uv sync
 	cd web && npm install
+
+models:             ## download the two small models that label photos of clothes on this computer (66 MB, spec 053)
+	cd backend && uv run lastseen models
 
 api:                ## run the API (and the built dashboard) on http://127.0.0.1:8000
 	cd backend && uv run lastseen serve --port 8000

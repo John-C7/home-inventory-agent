@@ -7,7 +7,6 @@ import { Async, Count, IconButton, InlineAdd, InlineText, MenuButton, Skeleton, 
 import { useTitle } from "../lib/route";
 import type { Place } from "../types";
 
-const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** The room (or "away") a place sits in, so its panel opens right under that room. */
 function sectionOf(tree: Place[], id: string): string | null {
@@ -78,7 +77,7 @@ export function PlacesPage() {
 
   useEffect(() => {
     if (!focus) return;
-    panel.current?.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+    panel.current?.scrollIntoView({ block: "nearest", behavior: "auto" });
   }, [focus]);
 
   async function add(name: string, kind: string, parent: string) {

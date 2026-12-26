@@ -186,3 +186,6 @@ export function routineOffers(away: string[], picked: string[]): { name: string;
 export function splitNames(text: string): string[] {
   return text.split(/\s*(?:,|;|\n|\band\b)\s*/i).map((s) => s.trim()).filter(Boolean);
 }
+
+/** Get started was skipped: Find stops sending you there. */
+export const SKIPPED_PREF = "lastseen.start.skipped";
