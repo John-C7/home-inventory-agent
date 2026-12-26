@@ -30,6 +30,7 @@ from .photos import photo_exists
 from .placeview import PlaceViewMixin
 from .plan import PlanMixin, carry_box
 from .quick import QuickMixin
+from .report import ReportMixin
 from .store import SCHEMA_VERSION, Store
 from .undo import UndoMixin, last_seen_block
 from .usage import UsageMixin
@@ -135,7 +136,8 @@ def _purchase(value) -> dict | None:
             datetime.strptime(warranty_until, "%Y-%m-%d")
         except ValueError:
             raise DomainError(422, "validation_error", "purchase.warranty_until is YYYY-MM-DD.") from None
-    if price is None and not date and not serial and not retailer and not warranty_until:
+    receipt = _clean(value.get("receipt_ref")) or None          # a photo's sha (spec 039); the caller checks it exists
+    if price is None and not date and not serial and not retailer and not warranty_until and not receipt:
         return None
     out: dict = {}
     if price is not None or date is not None:
@@ -146,6 +148,8 @@ def _purchase(value) -> dict | None:
         out["warranty_until"] = warranty_until
     if retailer:
         out["retailer"] = retailer
+    if receipt:
+        out["receipt_ref"] = receipt
     return out
 
 
@@ -163,7 +167,7 @@ def _wardrobe(value) -> dict | None:
 
 
 class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, HistoryMixin, EventsMixin,
-            PlaceViewMixin, UndoMixin, LostModeMixin, BelongingsMixin, BulkMixin, ContextMixin, InventoryMixin):
+            PlaceViewMixin, UndoMixin, LostModeMixin, BelongingsMixin, BulkMixin, ContextMixin, InventoryMixin, ReportMixin):
     def __init__(self, data_dir: Path):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -1033,6 +1037,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                 "created_at": iso(when or now()), "archived": False, "last_seen": None,
             }
             self._check_photo(doc["photo"])
+            self._check_photo((doc["purchase"] or {}).get("receipt_ref"))
             if first:
                 # The item and its first sighting are one commit, the ADR-0007 way: the item file is
                 # written once, with its last_seen, next to the sightings line.
@@ -1072,6 +1077,10 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             changed.append("importance")
         for key, parse in (("purchase", _purchase), ("wardrobe", _wardrobe), ("inventory", validate_inventory)):
             if key in patch and parse(patch[key]) != doc.get(key):
+                if key == "purchase":
+                    receipt = (parse(patch[key]) or {}).get("receipt_ref")
+                    if receipt != (doc.get("purchase") or {}).get("receipt_ref"):
+                        self._check_photo(receipt)
                 doc[key] = parse(patch[key])
                 changed.append(key)
         if "is_container" in patch:

@@ -7,7 +7,8 @@ export function PlacePage({ id }: { id: string }) {
     <div className="page">
       <nav className="back" aria-label="Back"><a href="#/places"><Icon name="back" size="sm" />Places</a></nav>
       <section className="panel"><PlaceView id={id} headingLevel={1} setsTitle /></section>
-      <p className="small"><a href={`#/map?place=${encodeURIComponent(id)}`}>Show it on the map →</a></p>
+      <p className="small row"><a href={`#/map?place=${encodeURIComponent(id)}`}>Show it on the map →</a>
+        <a href={`#/labels?place=${encodeURIComponent(id)}`}>Print a QR label →</a></p>
     </div>
   );
 }

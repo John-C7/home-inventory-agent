@@ -100,6 +100,21 @@ AGENT_TOOLS: list[dict[str, Any]] = [
         "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     },
     {
+        "name": "get_contents_report",
+        "description": (
+            "Contents and value report for insurance: what the household owns by room or category, what was paid, serials, "
+            "warranties and whether there's a receipt, with totals per currency. as_of gives a past day from git history."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "as_of": {"type": "string", "description": "A day, YYYY-MM-DD (default: now)"},
+                "by": {"type": "string", "enum": ["room", "category"], "default": "room"},
+            },
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
+    },
+    {
         "name": "preview_inventory_action",
         "description": (
             "Step 1 of writing: validate and preview a home inventory change WITHOUT committing to git. "
@@ -711,6 +726,11 @@ def execute_tool(world, name: str, arguments: dict[str, Any] | None = None, *, v
     if name == "get_hot_items_and_health":
         limit = int(args.get("limit") or 12)
         return {"hot_items": world.hot_items(limit), "storage": world.storage_stats()}
+    if name == "get_contents_report":
+        for key in ("as_of", "by"):
+            if args.get(key) is not None and not isinstance(args[key], str):
+                raise DomainError(422, "validation_error", f"{key} must be a string.")
+        return world.contents_report(args.get("as_of"), args.get("by") or "room")
     if name == "preview_inventory_action":
         return _preview_action(world, args)
     if name == "apply_inventory_action":

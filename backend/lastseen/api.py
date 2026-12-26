@@ -21,7 +21,8 @@ from . import integrations as integrations_module
 from . import reminders as reminders_module
 from . import seed as seed_module
 from . import sync as sync_module
-from .guard import LocalOnly, access_status
+from . import labels as labels_module
+from .guard import LocalOnly, access_status, allowed_from_env
 from .photos import MAX_BYTES, PhotoError, blob_path, photo_exists, store_photo
 from .service import DomainError, World
 from .util import now
@@ -42,6 +43,10 @@ class CategoryIn(BaseModel):
     search_recall: float | None = Field(default=None, ge=0, le=1)
     slot: Slot | None = None
     wash_after_wears: StrictInt | None = Field(default=None, ge=0, le=100)
+
+
+class LabelBaseIn(BaseModel):
+    base: str | None = Field(default=None, max_length=300)
 
 
 class CategoryPatch(BaseModel):
@@ -92,6 +97,7 @@ class PurchaseIn(BaseModel):
     serial: str | None = Field(default=None, max_length=100)
     warranty_until: str | None = Field(default=None, max_length=10)
     retailer: str | None = Field(default=None, max_length=80)
+    receipt_ref: str | None = Field(default=None, max_length=64)          # a photo's sha (spec 039)
 
 
 class InventoryIn(BaseModel):
@@ -663,6 +669,17 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     def system_access():
         return access_status(allowed_hosts=allowed_hosts)
 
+    # ── QR labels (spec 037) ─────────────────────────────────────────────────
+    label_hosts = allowed_from_env(None if allowed_hosts is None else ",".join(allowed_hosts))
+
+    @app.get("/api/labels/base")
+    def label_base():
+        return labels_module.load(world.data_dir, label_hosts)
+
+    @app.put("/api/labels/base")
+    def set_label_base(body: LabelBaseIn):
+        return labels_module.save(world.data_dir, body.base, label_hosts)
+
     # ── categories ──────────────────────────────────────────────────────────
     @app.get("/api/categories")
     def categories():
@@ -954,6 +971,18 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     @app.get("/api/search")
     def do_search(q: str = "", limit: int = 8):
         return world.search(q, max(1, min(limit, 50)))
+
+    # ── contents and value report (spec 039) ────────────────────────────────
+    @app.get("/api/report/contents")
+    def contents_report(as_of: str | None = None, by: str = "room"):
+        return world.contents_report(as_of, by)
+
+    @app.get("/api/report/contents.csv")
+    def contents_csv(as_of: str | None = None):
+        text = world.contents_csv(as_of)
+        name = f"lastseen-contents-{as_of or now().astimezone().date().isoformat()}.csv"
+        return Response(text, media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     # ── floor plan (spec 014) ───────────────────────────────────────────────
     @app.get("/api/plan")

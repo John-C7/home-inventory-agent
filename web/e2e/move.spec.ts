@@ -71,6 +71,17 @@ test.describe("Move things on the plan", () => {
   });
 });
 
+test("the desk, open beside the plan", async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/#/map");
+  const desk = plan(page).getByRole("button", { name: /^Desk/ });
+  if (onPhone(info)) await plan(page).getByRole("button", { name: /^Room 1/ }).first().click();
+  await desk.click();
+  await expect(page.getByRole("heading", { name: "Desk", exact: true })).toBeVisible();
+  await noSideways(page);
+  await shot(page, info, "map-desk");
+});
+
 test("Lost and found colours the plan by finished searches", async ({ page }, info) => {
   const noErrors = watchErrors(page);
   await page.emulateMedia({ reducedMotion: "reduce" });

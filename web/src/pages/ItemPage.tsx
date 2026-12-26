@@ -102,6 +102,17 @@ export function ItemPage({ id }: { id: string }) {
     });
   }
 
+  async function uploadReceipt(files: FileList | null) {
+    const file = files?.[0];
+    if (!file) return;
+    await act("receipt", async () => {
+      const form = new FormData();
+      form.append("file", file);
+      const { sha } = await api.post<{ sha: string }>("/api/photos", form);
+      await patch({ purchase: { ...(it!.purchase ?? {}), receipt_ref: sha } }, `Kept the receipt of ${it!.name}`, "receipt");
+    });
+  }
+
   async function act(label: string, fn: () => Promise<void>) {
     if (busy) return;
     setBusy(label);
@@ -225,6 +236,7 @@ export function ItemPage({ id }: { id: string }) {
                 onChange={(e) => void patch({ is_container: e.target.checked }, e.target.checked ? `${it.name} is now a container` : `${it.name} is no longer a container`, "inventory")} />
               Container (holds other items; moving it moves what&apos;s inside)
             </label>
+            {it.is_container && !it.archived && <p className="small"><a href={`#/labels?item=${encodeURIComponent(it.id)}`}>Print a QR label for it →</a></p>}
             <label className="field"><span>Stored inside container</span>
               <select className="select" value={it.container ?? ""} disabled={it.archived}
                 onChange={(e) => void patch({ container: e.target.value || null }, e.target.value ? `Packed ${it.name} inside container` : `Took ${it.name} out of container`, "inventory")}>
@@ -538,6 +550,25 @@ export function ItemPage({ id }: { id: string }) {
                     const retailer = e.target.value.trim() || null;
                     if (retailer !== (it.purchase?.retailer ?? null)) patch({ purchase: { ...(it.purchase ?? {}), retailer } }, `Saved retailer for ${it.name}`);
                   }} /></label>
+            </div>
+            <div className="field">
+              <span>Receipt <Saved show={saved === "receipt"} /></span>
+              <div className="photo-field">
+                <label className="btn btn-small file-btn" aria-busy={busy === "receipt" || undefined}>
+                  {busy === "receipt" ? <span className="spin" aria-hidden="true" /> : <Icon name="plus" size="sm" />}
+                  {it.purchase?.receipt_ref ? "Change receipt" : "Add a photo of the receipt"}
+                  <input type="file" className="sr-only" disabled={busy === "receipt"}
+                    accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+                    onChange={(e) => { void uploadReceipt(e.target.files); e.target.value = ""; }} />
+                </label>
+                {it.purchase?.receipt_ref && (
+                  <>
+                    <a className="btn btn-small btn-ghost" href={`/api/photos/${it.purchase.receipt_ref}`} target="_blank" rel="noreferrer">Open</a>
+                    <Button size="sm" variant="ghost" onClick={() => void patch({ purchase: { ...it.purchase, receipt_ref: null } }, `Removed the receipt of ${it.name}`, "receipt")}>Remove</Button>
+                  </>
+                )}
+                <a className="small" href="#/report">Contents report</a>
+              </div>
             </div>
             {it.garment && (
               <>

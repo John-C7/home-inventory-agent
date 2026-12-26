@@ -50,8 +50,10 @@ Location: Top shelf of the desk, Room 1 · Last seen: Tue 29 Sep 2026, 21:40 · 
 | ✅ | [052 AI Agent MCP & HTTP bridge](specs/052-agent-mcp-and-bridge/spec.md) | Local stdio MCP server (`lastseen mcp` / `lastseen-mcp`) + HTTP Agent API (`/api/agent/tools`, `/api/agent/briefing`, `/api/agent/call`) with two-step preview→apply commits (`Via: mcp` / `Via: agent`) ([ADR-0010](docs/adr/0010-phone-and-assistants-through-local-mcp-and-a-tailnet-pwa.md)) |
 | ✅ | [041 Draw and templates](specs/041-plan-drawing-templates/spec.md) | **Add to plan**: drag a room or a piece of furniture onto the map; it snaps to walls and shows its size as you go. Or press a template (a study desk with its shelves, a kitchen, a whole flat on an empty plan). Each is one commit with Undo ([ADR-0022](docs/adr/0022-undoing-a-batch-of-places.md)) |
 | ✅ | [043 Drag and lost heat](specs/043-plan-drag-and-heat/spec.md) | **Move things**: tap furniture on the map, then drag a thing to its new room, furniture or shelf, with Undo (or pick the place from a list). **Lost and found** colours the plan by your finished searches: where things turned up, and where you looked in vain |
+| ✅ | [039 Contents report](specs/039-contents-report/spec.md) | **Contents report** adds up what you own and what you paid, by room or category, with serials, warranties and receipt photos, today or as it was on any past day (read from that day's commit). Print it, save it as PDF or CSV, or run `lastseen report` ([ADR-0023](docs/adr/0023-a-report-as-of-a-day-reads-git.md)) |
+| ✅ | [037 QR labels](specs/037-qr-labels/spec.md) | **Labels** prints QR stickers for boxes and places on common A4 sheets; your phone's camera opens the page of the box or shelf. The codes are drawn in the browser with no library, and hold only an address and an id ([ADR-0024](docs/adr/0024-qr-labels-hold-an-address-and-an-id.md)) |
 | 🗺️ | [024 Google Timeline](specs/024-google-timeline/spec.md) · [025 Google Calendar](specs/025-google-calendar/spec.md) · [026 Phone & assistants](specs/026-phone-and-assistants/spec.md) | Planned: see the [roadmap](docs/roadmap.md). Timeline exports become suggested events; your events go to a "lastseen" calendar; a local MCP server (which could serve the 046 pack live), and a phone PWA over your tailnet |
-| 🗺️ | Iteration 6: [037–039, 042, 044+](docs/roadmap.md#iteration-6-planned) | Planned: containers (a box that holds things), QR labels, maintenance and consumables, a contents report for insurance, trips, and more. Each has a ready prompt in [PROMPTS.md](PROMPTS.md#iteration-6) |
+| 🗺️ | Iteration 6: [038, 042, 044+](docs/roadmap.md#iteration-6-planned) | Planned: maintenance and consumables, trips, and more. Each has a ready prompt in [PROMPTS.md](PROMPTS.md#iteration-6) |
 | 📝 | 007–013 | Photo ingest, item enrolment and re-ID, detection, coverage-based negative evidence, place recognition, splats, gatehouse login. See [PROMPTS-perception.md](PROMPTS-perception.md) |
 
 Bills, memberships and renewals are documents, so they live in the sibling project **docpilot** (specs 010 and 011, the commitments tracker).
@@ -63,7 +65,9 @@ Bills, memberships and renewals are documents, so they live in the sibling proje
 | ![Lost mode: where to look first, on the plan, with Found it here and Not here](docs/screenshots/lost-mode.png) | ![Today: what's out on loan, with Got it back and a reminder to copy](docs/screenshots/loans.png) |
 | ![Add many: "drill, spirit level, two extension leads and a tape measure" checked before anything is added](docs/screenshots/bulk-add.png) | ![Get started on a phone: rooms, furniture, places you go, things and routines](docs/screenshots/get-started.png) |
 
-| ![On a phone: the answer first, with the tab bar and the Log button](docs/screenshots/phone.png) | ![On a phone: the Desk's things in a bottom sheet over the plan](docs/screenshots/phone-map.png) |
+| ![Dragging a t-shirt from the wardrobe to a shelf of the TV unit on the floor plan](docs/screenshots/map-move.png) | ![Lost and found: the plan coloured by where past searches ended, the sofa darkest](docs/screenshots/map-lost.png) |
+| ![Contents report: the total you paid, then every thing by room with where it's kept](docs/screenshots/report.png) | ![QR labels: boxes and places ticked, and the sticker sheet they print on](docs/screenshots/labels.png) |
+| ![On a phone: the answer first, with the tab bar and the Log button](docs/screenshots/phone.png) | ![On a phone: dragging a t-shirt onto a shelf of the TV unit, which opened as a list under the finger](docs/screenshots/phone-map.png) |
 |---|---|
 
 ## Run it
@@ -106,7 +110,7 @@ data/
 │                  #   returned); an undo appends a retraction to the same log. (scans/, in older homes, is the
 │                  #   retired photo map's history: kept, no longer read)
 ├── blobs/         # photos by sha256, EXIF stripped
-├── config/        # local settings: sample.json marks the sample home (spec 047)
+├── config/        # local settings: sample.json marks the sample home (spec 047), labels.json is the address on QR labels (037)
 ├── set-aside/     # only after "Start my own home": the sample's repo, kept
 ├── recovered/     # only after a crash mid-save: the half-written files, set aside on start (ADR-0011)
 └── lastseen.db    # SQLite projection, disposable: `make rebuild` recreates it from git

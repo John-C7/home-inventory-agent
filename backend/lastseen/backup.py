@@ -89,6 +89,7 @@ def referenced_blobs(repo_root: Path) -> set[str]:
     for path in sorted((root / "items").glob("*.yaml")):
         doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         take(doc.get("photo"))
+        take((doc.get("purchase") or {}).get("receipt_ref"))          # spec 039
         take((doc.get("last_seen") or {}).get("photo"))
     for log in LOG_DIRS_WITH_PHOTOS:
         for path in sorted((root / log).rglob("*.jsonl")):

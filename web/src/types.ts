@@ -464,6 +464,8 @@ export interface Purchase {
   serial?: string | null;
   warranty_until?: string | null;
   retailer?: string | null;
+  /** a photo's sha (spec 039) */
+  receipt_ref?: string | null;
 }
 export interface InventoryInfo {
   quantity?: number | null;
@@ -1174,4 +1176,18 @@ export interface AccessStatus {
     env_powershell: string;
   };
   household_actor_headers: string[];
+}
+
+/** GET /api/report/contents (spec 039) */
+export interface ReportRow {
+  id: string; name: string; brand: string; model: string; category: string; room: string; place: string;
+  price: number | null; currency: string | null; date: string | null; serial: string | null; retailer: string | null;
+  warranty_until: string | null; warranty_active: boolean; receipt_ref: string | null; quantity: number | null;
+}
+export interface ReportGroup { key: string; name: string; count: number; priced: number; totals: Record<string, number>; rows: ReportRow[] }
+export interface ContentsReport {
+  as_of: string; today: boolean; commit: string; at: string; made_at: string; by: "room" | "category";
+  currency_totals: Record<string, number>; count: number; priced: number; unpriced: number; groups: ReportGroup[];
+  gaps: { id: string; name: string; price: number; currency: string; missing: string[] }[];
+  left_out: { borrowed: number };
 }

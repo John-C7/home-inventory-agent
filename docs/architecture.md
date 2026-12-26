@@ -315,6 +315,19 @@ On the web, `components/CommitDetail.tsx` (`CommitView`, with a `git` switch) is
 | `place: set up N places` | Get started's batch of places ("You set up N places"), kind `plan` |
 | `Via:` trailer | on any commit made by a journal import |
 
+## Iteration 6, paper slice (037, 039)
+
+### Contents report
+`ReportMixin.contents_report(as_of, by)` lists what's yours with its price, serial, warranty and receipt. Today it reads the
+projection; a past day reads `items/`, `locations.yaml` and `categories.yaml` at that day's last commit with one `cat-file --batch`,
+leaving out sightings taken back since (ADR-0023). The page, `lastseen report`, the CSV and the MCP tool all call it. A receipt is
+a photo named by `purchase.receipt_ref`, so `backup.referenced_blobs` counts it.
+
+### QR labels
+`lib/qr.ts` turns text into a square of booleans (byte mode, versions 1–10), `lib/labels.ts` places labels on an A4 sheet in
+millimetres, and `pages/Labels.tsx` draws that sheet once for the screen and the printer, in a `--mm` unit. `labels.py` keeps the
+address the codes start with in `data/config/labels.json` and says whether the host guard would let a phone in (ADR-0024).
+
 ## Iteration 6, map slice (041, 043)
 
 ### Drawing and templates
@@ -333,7 +346,7 @@ searches left out. The plan paints it in four steps with the number on each box,
 
 ### CI and browser tests
 `.github/workflows/ci.yml` runs `make check`, then Playwright against two temporary homes: an empty one (`inventory.spec.ts`)
-and the sample (`plan.spec.ts`, `move.spec.ts`, desktop and phone). Screenshots in light and dark are kept as an artifact for 14 days.
+and the sample (`plan`, `move`, `report` and `labels.spec.ts`, desktop and phone). Screenshots in light and dark are kept as an artifact for 14 days.
 
 ## Known limits
 

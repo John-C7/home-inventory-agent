@@ -91,6 +91,11 @@ GARMENT_PLACES = {
 }
 PRICES = {"Steve Madden watch": 129, "Sony WH-1000XM5 headphones": 349, "AirPods Pro": 279,
           "Reading glasses": 95, "Sunglasses": 155, "Power bank": 35, "USB-C charger": 45}
+# What a contents report shows beside a price: invented, and dated back from the day you make the sample.
+BOUGHT = {"Sony WH-1000XM5 headphones": {"ago": 210, "serial": "SAMPLE-0001", "retailer": "Sample Audio", "warranty": 520},
+          "AirPods Pro": {"ago": 400, "serial": "SAMPLE-0002", "retailer": "Sample Store", "warranty": 330},
+          "Steve Madden watch": {"ago": 640, "retailer": "Sample Watches"},
+          "Power bank": {"ago": 90, "retailer": "Sample Store", "warranty": 640}}
 OUTFITS = [
     ("Office blue", ["Blue oxford shirt", "Black chinos", "Brown boots", "Navy blazer", "Steve Madden watch"], "work"),
     ("Weekend", ["White tee", "Blue jeans", "White sneakers"], "casual"),
@@ -260,6 +265,12 @@ def seed(world: World, rhythm: bool = False) -> dict:
     for spec in specs:
         if spec["name"] in PRICES:
             spec["purchase"] = {"price": PRICES[spec["name"]], "currency": "EUR"}
+            more = BOUGHT.get(spec["name"])
+            if more:
+                made = now().astimezone().date()
+                spec["purchase"] |= {"date": (made - timedelta(days=more["ago"])).isoformat(), "retailer": more["retailer"],
+                                     "serial": more.get("serial"),
+                                     "warranty_until": (made + timedelta(days=more["warranty"])).isoformat() if "warranty" in more else None}
         if spec["name"] in HOMES:
             spec["home"] = ids[HOMES[spec["name"]]]
     item_ids = {spec["name"]: world.create_item(spec, step())["id"] for spec in specs + GARMENTS}
