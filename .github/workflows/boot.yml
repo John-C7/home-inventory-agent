@@ -1,0 +1,21 @@
+name: closet models (temporary)
+on: { push: { branches: ["tmp/closet-boot"] } }
+permissions: { contents: write }
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_REF" && git checkout -q FETCH_HEAD
+      - uses: astral-sh/setup-uv@v7
+        with: { python-version: "3.13" }
+      - run: |
+          mkdir -p out; uv run --no-project --with onnxruntime --with numpy --with pillow python boot.py 2>&1 | tee out/log.txt
+      - if: always()
+        env: { TOKEN: "${{ github.token }}" }
+        run: |
+          cd out && git init -q --object-format=sha256 . && git config user.name ci && git config user.email ci@example.invalid
+          git add -A && git commit -q -m "results" && git push -q --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" HEAD:refs/heads/tmp/closet-results
