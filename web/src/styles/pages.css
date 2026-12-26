@@ -293,8 +293,8 @@
   .plan-zone.overlap .plan-zone-rect, .plan-room.overlap .plan-room-rect { stroke: var(--crit); stroke-width: 2.5px; stroke-dasharray: 6 4; }
   .plan-room, .plan-zone { outline: none; }
   .plan-room:focus-visible .plan-room-rect, .plan-zone:focus-visible .plan-zone-rect { stroke: var(--focus); stroke-width: 3.5px; stroke-dasharray: none; }
-  .plan-hit { fill: transparent; stroke: none; pointer-events: all; }
-  /* only the hit box takes the press: Chromium reads a non-scaling 1.5px stroke as 1.5 metres when it hit-tests */
+  /* `fill`, not `all`: all also counts the stroke that isn't drawn, and its default width here is a whole metre */
+  .plan-hit { fill: transparent; stroke: none; pointer-events: fill; }
   .plan-pill rect:not(.plan-hit) { pointer-events: none; }
   .mode-view .plan-zone, .mode-view .plan-room, .mode-view .plan-hit { cursor: pointer; }
   .mode-view.zoomed { cursor: grab; }
