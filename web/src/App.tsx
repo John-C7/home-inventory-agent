@@ -32,6 +32,7 @@ import { MapPage } from "./pages/Map";
 import { OrganisePage } from "./pages/Organise";
 import { PlacePage } from "./pages/PlacePage";
 import { PlacesPage } from "./pages/Places";
+import { ReportPage } from "./pages/Report";
 import { SettingsPage } from "./pages/Settings";
 import { TodayPage } from "./pages/Today";
 import { WardrobePage } from "./pages/Wardrobe";
@@ -238,6 +239,7 @@ function pageFor(route: Route, searchRef: React.RefObject<HTMLInputElement | nul
   else if (path === "#/organise") page = <OrganisePage key={nav} />;
   else if (path === "#/history") page = <HistoryPage key={nav} params={params} />;
   else if (path === "#/assistant") page = <AssistantPage key={nav} />;
+  else if (path === "#/report") page = <ReportPage key={nav} params={params} />;
   else if (path === "#/settings") page = <SettingsPage key={nav} />;
   else if (path === "#/start") page = <GetStartedPage key={nav} />;
   else page = <NotFound key={nav} />;
