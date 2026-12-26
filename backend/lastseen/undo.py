@@ -31,6 +31,11 @@ def is_add(row: dict) -> bool:
     return row.get("kind") == "catalogue" and str(row.get("subject") or "").startswith("item: add ")
 
 
+def is_place_add(row: dict) -> bool:
+    """A `place: add` commit (one place, something drawn, or a template; spec 041): undoing it removes what it made."""
+    return row.get("kind") == "plan" and str(row.get("subject") or "").startswith("place: add ")
+
+
 def undo_subject(subject: str) -> str:
     """`seen: Wallet @ Bag` → `undo seen: Wallet @ Bag`; `moved 3 items → Bag` → `undo moved: 3 items → Bag`."""
     if ":" in subject:
@@ -63,7 +68,7 @@ class UndoMixin:
         if row.get("undoes") or commit_verb(row["subject"]).startswith("undo"):
             return DomainError(422, "not_undoable", "An undo can't be undone. Make the change again instead.",
                                kind=row["kind"])
-        add = is_add(row)
+        add = is_add(row) or is_place_add(row)
         if row["kind"] not in UNDOABLE_KINDS and not add:
             return DomainError(422, "not_undoable",
                                "Catalogue and plan changes are undone by editing them back.", kind=row["kind"])
@@ -107,6 +112,8 @@ class UndoMixin:
             problem = self._undo_problem(row, at=recorded)
             if problem:
                 raise problem
+            if is_place_add(row):
+                return self._undo_places(row, when)
             done_ids = {r["id"] for r in self.store.records_of(row["sha"]) if r["retracted"]}
             targets = [(path, rec) for path, rec in self.repo.added_records(row["sha"])
                        if isinstance(rec.get("id"), str) and "retracts" not in rec and rec["id"] not in done_ids]
@@ -208,6 +215,48 @@ class UndoMixin:
                           "location_phrase": self.phrase(last["location"]) if last else None})
         return {"commit": tx.sha, "undoes": row["sha"], "kind": row["kind"],
                 "done": self._undo_done(row, items, restored, created), "items": items}
+
+    def _undo_places(self, row: dict, when: datetime | None) -> dict:
+        """Undoing a `place: add` (spec 041, ADR-0022): `locations.yaml` without the places that commit made. Refused
+        while anything needs one of them, like deleting a place. Runs under the lock."""
+        parent = self.repo.parent(row["sha"])
+        before, after = ({l["id"]: l for l in yaml.safe_load(text or "[]") or []} for _, text in
+                         self.repo.cat_many([f"{parent}:locations.yaml", f"{row['sha']}:locations.yaml"]))
+        made = [lid for lid in after if lid not in before and lid in self.locations]
+        if not made:
+            raise DomainError(409, "already_undone", "Those places are gone already.")
+        gone = set(made)
+        tops = [self.locations[lid] for lid in made if self.locations[lid].get("parent") not in gone]
+        reasons = [f"{l['name']} was added inside since" for l in self.locations.values()
+                   if l.get("parent") in gone and l["id"] not in gone]
+        for top in tops:
+            uses = self.location_uses(top["id"])
+            for n, one, many in ((uses["items"] + len(uses["archived_items"]), "thing was last seen", "things were last seen"),
+                                 (uses["homes"], "thing lives", "things live"), (len(uses["routines"]), "routine goes", "routines go"),
+                                 (len(uses["lists"]), "list packs", "lists pack"), (uses["loans"], "loan is", "loans are")):
+                if n:
+                    reasons.append(f"{n} {one if n == 1 else many} there ({top['name']})")
+        if reasons:
+            raise DomainError(409, "location_in_use", f"That can't be undone now: {'; '.join(reasons)}. "
+                                                      "Move or change those first.")
+        locs = {lid: dict(l) for lid, l in self.locations.items() if lid not in gone}
+        for lid, loc in locs.items():                      # a suggested room's box, saved along the way
+            was, then = before.get(lid) or {}, after.get(lid) or {}
+            if then.get("geometry") and not was.get("geometry") and loc.get("geometry") == then["geometry"] and not any(
+                    c.get("parent") == lid and c.get("geometry") for c in locs.values()):
+                loc.pop("geometry")
+        body = [f"- {self.short_path(top['id'])}: taken back" for top in tops]
+        with self.repo.transaction(undo_subject(row["subject"]), when) as tx:
+            tx.undoes = row["sha"]
+            tx.body.extend(body)
+            tx.write_yaml("locations.yaml", list(locs.values()))
+        spots = sum(self.locations[lid]["kind"] == "spot" for lid in made) if len(made) > 1 else 0
+        one = len(tops) == 1
+        done = (f"Undone: {names_line([t['name'] for t in tops])} {'is' if one else 'are'} off the plan"
+                + (f", with {'its' if one else 'their'} {spots} spot{'s' if spots != 1 else ''}" if spots else ""))
+        self.store.put_list("locations", list(locs.values()), tx.sha)
+        self._reload()
+        return {"commit": tx.sha, "undoes": row["sha"], "kind": row["kind"], "done": done, "items": []}
 
     def _undo_add(self, sha: str, created: list[str], edited: list[str], changed: list[dict],
                   body: list[str]) -> tuple[list[dict], list[str]]:

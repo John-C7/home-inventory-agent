@@ -494,7 +494,8 @@ def test_the_diary_says_what_happened(empty_client):
         assert want in sentences, (want, sentences)
     detail = empty_client.get(f"/api/commits/{loan['commit']}").json()
     lines = [l for c in detail["changes"] if c["object"] == "log" and c["log"] == "loans" for l in c["lines"]]
-    assert lines == [f"Drill: lent to Sam, due {due:%a} {due.day} {due:%b}"]
+    year = f" {due.year}" if due.year != date.today().year else ""          # the last week of December
+    assert lines == [f"Drill: lent to Sam, due {due:%a} {due.day} {due:%b}{year}"]
     fields = [c for c in empty_client.get(f"/api/commits/{w.store.commits(item=scissors, kinds=['catalogue'], limit=1)[0]['sha']}").json()["changes"]
               if c["object"] == "item"][0]["field_changes"]
     assert {"field": "Lives at", "before": None, "after": "Kitchen / Counter / Drawer 1"} in fields

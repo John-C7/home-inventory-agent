@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: pytest, vitest, tsc, scenarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      # This repository uses SHA-256 object ids, which actions/checkout (v5) can't fetch: it always makes a SHA-1 clone.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: |
+          (cd backend && uv sync --locked)
+          (cd web && npm ci)
+      - name: Git identity for the tests
+        run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      - run: make check
+
+  browser:
+    name: Playwright, desktop and phone
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      # This repository uses SHA-256 object ids, which actions/checkout (v5) can't fetch: it always makes a SHA-1 clone.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install and build
+        run: |
+          (cd backend && uv sync --locked)
+          cd web && npm ci && npm run build && npx playwright install --with-deps chromium
+      - name: Git identity for the app
+        run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      - run: npm --prefix web run test:e2e
+      # Only the invented sample home is ever on these pictures.
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: screenshots
+          path: |
+            web/shots/
+            web/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The same pictures on a branch of their own (screenshots/pr-N, one commit, replaced every run), so a pull request can
+  # show them. Only for pull requests from this repository: a fork's token can't write, and shouldn't.
+  pictures:
+    name: Screenshots on a branch
+    needs: browser
+    if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: screenshots
+          path: pictures
+      - name: Push them
+        env:
+          TOKEN: ${{ github.token }}
+          BRANCH: screenshots/pr-${{ github.event.number }}
+        run: |
+          cd pictures
+          git init -q --object-format=sha256 .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Screenshots of the invented sample home"
+          git push -q --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/$BRANCH"

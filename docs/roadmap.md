@@ -15,7 +15,8 @@ and iteration 6 (specs 036–039, 041+) can run alongside phases 6–7, because 
 | **7** | **026** | **Phone (PWA over the tailnet, pairing) and AI assistants (local MCP: Claude Desktop/Code, Gemini CLI; phone via Claude Code Remote Control)** | **planned** (ADR-0010) |
 | **Iteration 6, first slice** | **046–049** | **The assistant pack (habits + one file for your phone's AI + its journal back), Get started with a sample home, retiring the 3D view and photo map, and git-first history with a log you can mine** (details below) | ✅ **built** (2026-10-03) |
 | **Iteration 6, inventory & agent slice** | **050–052** | **Git packfile compaction + HEAD-keyed hot cache & hot items (050), containers/stock/warranties/reminders (051), and live stdio MCP server + HTTP Agent Bridge (052)** | ✅ **built** (2026-12-05) |
-| **Iteration 6** | **036–039, 041–045** | **Containers, QR labels, maintenance and consumables, a contents report, plan drawing, trips, drag on the plan, moving house, a seasonal swap** (see [below](#iteration-6-planned)) | **planned** (PROMPTS.md §11–19) |
+| **Iteration 6, map slice** | **041** | **Draw rooms and furniture on the plan, templates, and undo for both; the first CI, with browser tests on desktop and phone** | ✅ **built** (2026-12-26) |
+| **Iteration 6** | **036–039, 042–045** | **Containers, QR labels, maintenance and consumables, a contents report, trips, drag on the plan, moving house, a seasonal swap** (see [below](#iteration-6-planned)) | **planned** (PROMPTS.md §11–19) |
 | 8 | 007–012 | Photo ingest, re-ID, detection, negative evidence, place recognition, splats | specified (PROMPTS-perception.md) |
 | 9 | 013 | gatehouse login: households, then OAuth for devices and a possible remote MCP | specified |
 
@@ -58,7 +59,7 @@ Next for the pack: serve it live from 026's MCP server, with journal lines as pr
 ## Iteration 6 (planned)
 
 From the iteration-5 plan's deferred list. Spec numbers are reserved; no spec folder exists yet, so
-`scripts/check-scenarios.sh` ignores them until one is written. The next free ADR number is **0020** (0018 retired the photo map, 0019 is the assistant pack; 0008 is
+`scripts/check-scenarios.sh` ignores them until one is written. The next free ADR number is **0023** (0018 retired the photo map, 0019 is the assistant pack; 0008 is
 reserved for merging duplicates, PROMPTS.md §3).
 
 | Spec | What | Needs first | Why it waited | New ADR |
@@ -67,7 +68,6 @@ reserved for merging duplicates, PROMPTS.md §3).
 | **037-qr-labels** | Printable QR labels for places and boxes (`#/c/<code>`), scanned with the phone | 036, 026 | Most of the value is boxes and the phone. Needs a vendored QR encoder (~300 lines of pure TS) and a `public_base` setting in `data/config` | yes: code format and what a label points at |
 | **038-maintenance** | Maintenance tasks ("descale the kettle") that say where the spare filter is; consumables and stock (batteries, bulbs) with restock records | – | A new log dir, a new commit kind (`KINDS`, `KIND_LABEL`, a schema bump) and a Today panel. Stock netting over uses touches `usage.py`. Not food (no Grocy clone); document expiry belongs to docpilot | only if stock becomes its own projection |
 | **039-contents-report** | A contents and value report for insurance (print CSS, "as of" a past date), and warranty reminders | 035 (CSV export covers the urgent need) | Needs `serial`, `warranty_until` and `receipt_ref` in `purchase`, and a time-travel report page. Valuable but occasional | – |
-| **041-plan-drawing-templates** | Draw rooms by dragging (rubber band), snap to walls, furniture and home templates ("Kitchen with 3 drawers"); polish for **From photos** (autosave pose, Next photo, a rotate dial, why a build failed, undo a deleted photo) | 031 | 031 filled its sitting. Templates need a `create_places` batch and a new verb (`place: add … with N spots`, a `KIND_BY_VERB` entry) | – |
 | **042-trips** | A trip with a temporary place ("Hotel room, Lisbon") and a checkout check before you leave it | 036 (a suitcase is a container), 032 (unpack) | Temporary places that archive themselves need a plan-commit lifecycle | maybe: temporary places |
 | **043-plan-drag-and-heat** | Drag a thing from one place to another on the plan; a "where things get lost" heat layer | 031, a few weeks of 033 search records | Drag needs hit-testing on top of 031's zoom and pan; the heat layer needs real `searches/` data | – |
 | **044-moving-house** | A box manifest across two homes | 036, 037 | Lifts the single-Home rule (`PROTECTED_LOCATIONS`, `PARENT_KIND`) | yes: more than one home |
@@ -85,7 +85,7 @@ Folded into other work, not new specs:
 - **Novelty in the pack** ("the passport isn't usually in the car"): with the `locator.novelty()` [HAND] proposal.
 - **Optional polish**: a self-hosted display font and a stylelint rule for raw colours, once the tokens have been stable a while.
 
-Suggested order: 036 → 041 → 038 → 039 → 045 → 042 → 043; 037 and 044 after 026.
+Suggested order: 036 → 038 → 039 → 045 → 042 → 043; 037 and 044 after 026.
 
 ## Why this order
 - **Phase 6 before 7:** Timeline and Calendar give events without typing. Phase 7 makes the typing that's left happen anywhere (phone, assistant).

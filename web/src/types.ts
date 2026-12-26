@@ -375,6 +375,16 @@ export interface Plan {
 /** A room saved over another one (spec 040, B-18): saved anyway, for L-shaped layouts. */
 export interface PlanWarning { place: string; overlaps: string; area_m2: number; detail: string }
 
+/** `POST /api/plan/places` (spec 041): what one drawing or template made. */
+export interface PlanPlacesAdded {
+  commit: string;
+  label: string;
+  created: { key: string; id: string; name: string; kind: "room" | "zone" | "spot" }[];
+  ids: Record<string, string>;
+  spots: number;
+  warnings: PlanWarning[];
+}
+
 export interface PlanSaved {
   changed: number;
   commit: string | null;

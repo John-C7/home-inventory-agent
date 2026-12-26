@@ -315,6 +315,20 @@ On the web, `components/CommitDetail.tsx` (`CommitView`, with a `git` switch) is
 | `place: set up N places` | Get started's batch of places ("You set up N places"), kind `plan` |
 | `Via:` trailer | on any commit made by a journal import |
 
+## Iteration 6, map slice (041)
+
+### Drawing and templates
+`PlanMixin.add_places(label, rows)` (`POST /api/plan/places`) takes rooms, furniture and spots with their boxes and writes one
+`place: add <label> with N spots` commit. It shares its row checks with Get started's `create_places`, but numbers a name that's
+taken instead of reusing the place, and saves a suggested room's box when furniture goes in it. `UndoMixin._undo_places` takes
+such a commit back (ADR-0022): the difference between `locations.yaml` at the commit and its parent says what was made.
+On the web, `PlanSvg` has a third mode, `draw`; the snapping, the rubber band and the search for a free wall are pure in
+`lib/planDraw.ts`, and the furniture, rooms and homes are data in `lib/planTemplates.ts`.
+
+### CI and browser tests
+`.github/workflows/ci.yml` runs `make check`, then Playwright against two temporary homes: an empty one (`inventory.spec.ts`)
+and the sample (`plan.spec.ts`, desktop and phone). Screenshots in light and dark are kept as an artifact for 14 days.
+
 ## Known limits
 
 - Single process, single writer (an in-process lock). Fine for one household.
