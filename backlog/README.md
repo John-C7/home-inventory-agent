@@ -25,6 +25,7 @@ This folder tracks the next batch of bug fixes, UI improvements, usability enhan
 | **B-009** | Bug Fix / Safety | P0 | 3 (Settings & History UI) | Fix `Settings.tsx` "Send now" disabled state when `webhookDirty`, wrap destructive "Delete orphan blobs" & "Bundle & squash history" in `ConfirmDialog`, and guard `navigator.clipboard?.writeText` in `Settings.tsx` & `Assistant.tsx` | done (`5b327af`) |
 | **B-010** | Feature / Usability | P1 | 3 (Settings & History UI) | Settings upgrades: per-kind reminder toggles + snooze list/clear, encrypted `.bundle.enc` download form, household actor quick-pick chips from `Places → People` (+ active actor badge in `SettingsPopover.tsx`), and user-confirmed 1-click Calendar/Timeline suggestion actions | done (`5b327af`) |
 | **B-011** | UI / Usability | P1 | 3 (Settings & History UI) | History assistant source filter (`Any source` / `Any assistant` / `Journal` / `MCP` / `HTTP Agent`), `By: <actor>` trailer chips & actor filter, differentiated `Via:` labels (`from MCP`, `from AI agent`, `from journal`), and `Assistant.tsx` origin-aware HTTP endpoint URL | done (`5b327af`) |
+| **B-012** | Feature | Later | – | **Last seen mobile app.** Comes after the backend work: changes 1 to 6 in [the design note](../diagrams/design-note.md#the-changes-in-order), with 5 (a key per device) and 6 (safe retries and sync) required. Decide then between an installable web app (planned in [spec 026](../specs/026-phone-and-assistants/spec.md)) and a native one (a non-goal there today) | later |
 
 ---
 
