@@ -320,8 +320,7 @@ function PlanTab({ plan, place, onPlace, startLost }: {
     }
   }
 
-  const hint = moving ? (carry ? `${carry.thing.name} → ${carry.over ? placeLabel(plan, carry.over) : "let go to leave it where it is"}`
-    : "Tap furniture to see what's on it, then drag a thing to its new place. Or tap the thing and pick from a list.")
+  const hint = moving ? "Tap furniture to see what's on it, then drag a thing to its new place. Or tap the thing and pick from a list."
     : adding ? slip ?? (adding === "room"
     ? "Drag from one corner of the room to the other. It snaps to the walls you've drawn."
     : "Drag inside a room, from one corner of the furniture to the other. It snaps to walls and other furniture.")
@@ -329,14 +328,17 @@ function PlanTab({ plan, place, onPlace, startLost }: {
     : editing
     ? "Tap a box to select it. Drag it to move it, drag its handles to resize it. Snaps to 5 cm."
     : plan.unsaved ? `${plan.unsaved} places aren't drawn yet, so they're shown in a suggested spot (dashed).`
-    : "Metres, from above. Tap a room to zoom in, tap a piece of furniture to open it. Pinch or Ctrl/⌘ + scroll to zoom.";
+    : "Tap a room to zoom in, then a piece of furniture to open it.";
 
   return (
     <div className={place && !editing ? "map-with-place has-place" : "map-with-place"}>
     <section className="panel plan-panel">
       <div className="row between">
-        <p className={slip && adding ? "small" : "muted small"} role={adding || moving ? "status" : undefined}>{hint}</p>
-        <div className="row">
+        <p className={`plan-hint small ${slip && adding ? "" : "muted"} ${lost && !moving && !adding && !editing ? "spare" : ""}`} role={adding ? "status" : undefined}>{hint}</p>
+        <div className={editing || adding || moving ? "row" : "plan-actions"}>
+          {!editing && !adding && !moving && !plan.item && plan.rooms.length > 0 && (
+            <Chip pressed={lost} onClick={() => showLost(!lost)}>Lost and found</Chip>
+          )}
           {!editing && !adding && !moving && plan.unsaved > 0 && <Button size="sm" onClick={() => save(true)}>Keep suggested layout</Button>}
           {editing ? (
             <>
@@ -354,9 +356,6 @@ function PlanTab({ plan, place, onPlace, startLost }: {
           )}
         </div>
       </div>
-      {!editing && !adding && !moving && !plan.item && plan.rooms.length > 0 && (
-        <div className="row"><Chip pressed={lost} onClick={() => showLost(!lost)}>Lost and found</Chip></div>
-      )}
       {layered && <LostBar metric={metric} onMetric={setMetric} days={days} onDays={setDays} />}
       {adding && (
         <div className="plan-bar" role="group" aria-label="Add to the plan">
@@ -380,6 +379,11 @@ function PlanTab({ plan, place, onPlace, startLost }: {
               if (s.dragBefore && !s.dragRecorded) { remember(s.dragBefore); s.dragRecorded = true; s.session = null; }
               setDrafts((prev) => ({ ...prev, ...d }));
             }} />
+          {moving && (
+            <p className={carry ? "plan-status" : "sr-only"} role="status">
+              {carry ? `${carry.thing.name} → ${carry.over ? placeLabel(plan, carry.over) : "nowhere: let go to leave it"}` : ""}
+            </p>
+          )}
         </div>
         {editing && (
           <PlanInspector plan={plan} selected={editSel} drafts={live} problems={problems}

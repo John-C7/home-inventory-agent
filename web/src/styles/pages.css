@@ -260,7 +260,7 @@
 
   /* ── map: plan (spec 014, on a phone in 031) ─────────────────────── */
   .map-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); }
-  .plan-wrap { overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-2); }
+  .plan-wrap { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-2); }
   .plan-stage { position: relative; }
   .plan-svg { display: block; width: 100%; height: auto; max-height: 70vh; touch-action: none; user-select: none; -webkit-user-select: none; }
   /* The map's plan keeps one size while you zoom: the viewBox changes, not the page. */
@@ -294,6 +294,8 @@
   .plan-room, .plan-zone { outline: none; }
   .plan-room:focus-visible .plan-room-rect, .plan-zone:focus-visible .plan-zone-rect { stroke: var(--focus); stroke-width: 3.5px; stroke-dasharray: none; }
   .plan-hit { fill: transparent; stroke: none; pointer-events: all; }
+  /* only the hit box takes the press: Chromium reads a non-scaling 1.5px stroke as 1.5 metres when it hit-tests */
+  .plan-pill rect:not(.plan-hit) { pointer-events: none; }
   .mode-view .plan-zone, .mode-view .plan-room, .mode-view .plan-hit { cursor: pointer; }
   .mode-view.zoomed { cursor: grab; }
   .mode-view .plan-zone:hover .plan-zone-rect { stroke: var(--accent); stroke-width: 2px; }
@@ -318,7 +320,7 @@
   .plan-pill:hover rect:not(.plan-hit) { fill: var(--accent-soft); }
   .plan-pill:focus-visible rect:not(.plan-hit) { stroke: var(--focus); stroke-width: 3px; }
   .plan-pill.more { cursor: pointer; }
-  .plan-pill.more rect, .plan-pill.empty rect { stroke: var(--control); stroke-dasharray: 4 3; }
+  .plan-pill.more rect:not(.plan-hit), .plan-pill.empty rect { stroke: var(--control); stroke-dasharray: 4 3; }
   .plan-pill.more text, .plan-pill.empty text { fill: var(--ink-2); }
   .plan-row.over rect { fill: var(--accent); }
   .plan-row.over text { fill: var(--on-accent); }
@@ -328,6 +330,17 @@
   .plan-zone.over .plan-zone-rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 4px; }
   .plan-room.over .plan-room-rect { stroke: var(--accent); stroke-width: 4px; }
   [data-drop].over { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: var(--r-pill); }
+  /* what's held and where it would go: over the plan, so nothing moves under the finger */
+  .plan-status { position: absolute; left: var(--space-2); right: var(--space-2); top: var(--space-2); z-index: 1; margin: 0; padding: var(--space-3);
+    border-radius: var(--r-md); background: var(--toast-bg); color: var(--toast-ink); font: 600 var(--text-sm) / 1.35 var(--font-ui); pointer-events: none; }
+  .plan-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  @media (max-width: 559.98px) {
+    .plan-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+    .plan-actions > * { justify-content: center; }
+    .lost-bar .select { flex: 1 1 6rem; min-width: 0; }
+    .plan-hint.spare { display: none; }
+    .plan-stage.zoomable .plan-svg { height: clamp(16rem, 48dvh, 40rem); }
+  }
   /* the lost-and-found layer */
   .lost-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); }
   .lost-legend li { display: inline-flex; align-items: center; gap: var(--space-1); font-variant-numeric: tabular-nums; }

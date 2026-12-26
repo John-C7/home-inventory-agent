@@ -1,6 +1,6 @@
 # 043: Drag things on the plan, and see where they get lost
 
-**Repo:** lastseen   **Status:** in progress   **Date:** 2026-12-26
+**Repo:** lastseen   **Status:** done   **Date:** 2026-12-26
 **Depends on:** 031 (zoom, hit areas), 033 (search records), 041 (the plan bar), 028 (Undo)
 
 ## Why
@@ -15,8 +15,8 @@ Zoomed in, holding a thing near the edge scrolls the plan. The away places under
 Dropping back where it was, or on nothing, changes nothing. No dragging needed: tap or press Enter on a label and pick the
 place from a list.
 
-**Where things get lost.** The **Lost and found** layer colours the plan by your finished searches. **Turned up here** counts
-the searches that ended with a find in that place; **Looked, not there** counts the times you looked in vain. Four steps
+**Where things get lost.** The **Lost and found** layer colours the plan by your finished searches. **Found here** counts
+the searches that ended with a find in that place; **Not there** counts the times you looked in vain. Four steps
 (1, 2–3, 4–6, 7 or more), each box also carries its number, so colour is never the only sign. Pick the last 30 days, 90 days, a year or
 everything. Below the plan the same thing in words, busiest first: "Key bowl, Entry table: 4 times (House keys 3, Wallet)".
 It says so when there are fewer than five searches to go on.

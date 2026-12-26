@@ -661,9 +661,10 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
           const text = clip(held.thing.name, 22), w = m(text.length * 7.4 + 28);
           return (
             <g className="plan-held" pointerEvents="none" aria-hidden="true">
-              <rect x={held.x - w / 2} y={held.y - m(PILL_H + 14)} width={w} height={m(PILL_H)} rx={m(PILL_H / 2)} />
-              <circle cx={held.x} cy={held.y} r={m(4)} />
-              <text x={held.x} y={held.y - m(PILL_H / 2 + 14)} fontSize={m(PILL_PX)} textAnchor="middle" dominantBaseline="central">{text}</text>
+              {/* over an open list only the dot: the label would cover the row above */}
+              {!listZone && <rect x={held.x - w / 2} y={held.y - m(PILL_H + 14)} width={w} height={m(PILL_H)} rx={m(PILL_H / 2)} />}
+              <circle cx={held.x} cy={held.y} r={m(listZone ? 7 : 4)} />
+              {!listZone && <text x={held.x} y={held.y - m(PILL_H / 2 + 14)} fontSize={m(PILL_PX)} textAnchor="middle" dominantBaseline="central">{text}</text>}
             </g>
           );
         })()}
@@ -752,6 +753,7 @@ function Labels({ things, box, view, m, page, onPage, onGrab, onPick }: {
       {more && (
         <g className="plan-pill more" role="button" tabIndex={0} aria-label={`Show more of the ${things.length} things here`}
           onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onPage(page + 1); }} onKeyDown={press(() => onPage(page + 1))}>
+          <rect x={at[rows.length - 1].x} y={at[rows.length - 1].y} width={w} height={at[rows.length - 1].d} className="plan-hit" />
           <rect {...pill(rows.length - 1)} />{label(rows.length - 1)}
         </g>
       )}
