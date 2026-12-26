@@ -4,7 +4,7 @@ import { useApp, type UndoSpec } from "../app-context";
 import { Async, Button, Chip, ConfirmDialog, Count, EmptyState, ErrorState, Pill, Segmented, Skeleton, TabPanel, Tabs } from "../components/ui";
 import { GarmentPicture } from "../components/GarmentPicture";
 import { daysAgo, money } from "../format";
-import { ALL, closetLine, filterClothes, groupClothes, WASH } from "../lib/closet";
+import { ALL, closetLine, filterClothes, firstClothes, groupClothes, WASH } from "../lib/closet";
 import { archivedDone, washedDone, woreDone } from "../lib/copy";
 import { setParam, useTitle } from "../lib/route";
 import { undoArchive, undoCommit, useGate } from "../lib/undo";
@@ -18,6 +18,8 @@ const OCCASIONS = ["", "work", "casual", "sport", "formal"];
 /** a search box earns its place once there's more than a screen of clothes */
 const SEARCH_FROM = 13;
 const NONE: Garment[] = [];
+/** Plates drawn at first, and added each time the end comes near: a big closet opens as fast as a small one. */
+const FIRST = 36, MORE = 72;
 
 /** Undo for a wear or a wash: the server retracts what that commit logged (spec 028). */
 const byCommit = (r: unknown): UndoSpec | undefined =>
@@ -30,6 +32,7 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
   const [show, setShow] = useState(ALL);
   const [query, setQuery] = useState("");
   const [turn, setTurn] = useState(0);
+  const [room, setRoom] = useState(FIRST);
   const [tab, setTabState] = useState<TabId>(() => (TABS.includes(params.get("tab") as TabId) ? params.get("tab") as TabId : "clothes"));
   const [occasion, setOccasion] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -47,6 +50,12 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
   const looking = useDeferredValue(query);
   const kinds = useMemo(() => groupClothes(garments), [garments]);
   const groups = useMemo(() => groupClothes(filterClothes(garments, show, looking)), [garments, show, looking]);
+  const end = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    const io = new IntersectionObserver((seen) => { if (seen.some((s) => s.isIntersecting)) setRoom((n) => n + MORE); }, { rootMargin: "1600px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
   const toggle = useCallback((id: string) => setPicked((p) => {
     const n = new Set(p);
     if (n.has(id)) n.delete(id); else n.add(id);
@@ -90,6 +99,7 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
       .then(() => { setNaming(false); setOutfitName(""); })).catch(() => undefined);   // a refused name stays typed
   };
 
+  const { shelves, more } = firstClothes(groups, room);
   const value = Object.entries(w.totals.value).map(([c, v]) => money(v, c)).join(" + ") || "–";
 
   return (
@@ -141,15 +151,16 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
 
               {groups.length === 0 && (
                 <EmptyState inline title="Nothing matches." actions={<Button size="sm" onClick={() => { setShow(ALL); setQuery(""); }}>Show everything</Button>} />)}
-              {groups.map((g) => (
+              {shelves.map((g) => (
                 <section key={g.id} className="closet-group" aria-label={g.name}
                   style={{ "--n": g.garments.length } as React.CSSProperties}>
-                  <h2 className="closet-kind">{g.name} <Count n={g.garments.length} /></h2>
+                  <h2 className="closet-kind">{g.name} <Count n={g.total} /></h2>
                   <ul className="closet-shelf">
                     {g.garments.map((x) => <GarmentPlate key={x.item.id} g={x} picked={picked.has(x.item.id)} onToggle={toggle} />)}
                   </ul>
                 </section>
               ))}
+              {more && <div key={room} ref={end} className="closet-end" role="status">Laying out the rest…</div>}
             </div>
           )}
         </TabPanel>

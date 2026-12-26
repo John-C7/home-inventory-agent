@@ -52,6 +52,7 @@ Location: Top shelf of the desk, Room 1 · Last seen: Tue 29 Sep 2026, 21:40 · 
 | ✅ | [043 Drag and lost heat](specs/043-plan-drag-and-heat/spec.md) | **Move things**: tap furniture on the map, then drag a thing to its new room, furniture or shelf, with Undo (or pick the place from a list). **Lost and found** colours the plan by your finished searches: where things turned up, and where you looked in vain |
 | ✅ | [039 Contents report](specs/039-contents-report/spec.md) | **Contents report** adds up what you own and what you paid, by room or category, with serials, warranties and receipt photos, today or as it was on any past day (read from that day's commit). Print it, save it as PDF or CSV, or run `lastseen report` ([ADR-0023](docs/adr/0023-a-report-as-of-a-day-reads-git.md)) |
 | ✅ | [037 QR labels](specs/037-qr-labels/spec.md) | **Labels** prints QR stickers for boxes and places on common A4 sheets; your phone's camera opens the page of the box or shelf. The codes are drawn in the browser with no library, and hold only an address and an id ([ADR-0024](docs/adr/0024-qr-labels-hold-an-address-and-an-id.md)) |
+| ✅ | [053 Digital closet](specs/053-digital-closet/spec.md) | **Add from photos**: small models on your own computer cut each garment out, name it and spot the ones you already have. The wardrobe is a drawer of clean pictures by shelf, each with a short tag. The app lost its blur, fades and glides, and loads pages as you open them ([ADR-0025](docs/adr/0025-the-closets-ai-runs-on-this-computer.md)) |
 | 🗺️ | [024 Google Timeline](specs/024-google-timeline/spec.md) · [025 Google Calendar](specs/025-google-calendar/spec.md) · [026 Phone & assistants](specs/026-phone-and-assistants/spec.md) | Planned: see the [roadmap](docs/roadmap.md). Timeline exports become suggested events; your events go to a "lastseen" calendar; a local MCP server (which could serve the 046 pack live), and a phone PWA over your tailnet |
 | 🗺️ | Iteration 6: [038, 042, 044+](docs/roadmap.md#iteration-6-planned) | Planned: maintenance and consumables, trips, and more. Each has a ready prompt in [PROMPTS.md](PROMPTS.md#iteration-6) |
 | 📝 | 007–013 | Photo ingest, item enrolment and re-ID, detection, coverage-based negative evidence, place recognition, splats, gatehouse login. See [PROMPTS-perception.md](PROMPTS-perception.md) |
@@ -77,6 +78,7 @@ Needs Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node 20+, and git.
 ```bash
 make install      # backend (uv) + web (npm)
 make build        # build the dashboard into web/dist
+make models       # optional: the two small models that name clothes in photos (66 MB, checked)
 make seed         # optional: a sample home with four weeks of invented history (a steady week), clothes, lists and trips
 make api          # http://127.0.0.1:8000 serves the API and the dashboard
 ```
@@ -108,6 +110,7 @@ data/
 │                  #   outfits, lists, routines, and append-only JSONL logs: sightings/, checks/, uses/,
 │                  #   laundry/, events/, searches/ (finished lost-mode searches), loans/ (lent, borrowed,
 │                  #   returned); an undo appends a retraction to the same log. (scans/, in older homes, is the
+├── models/        # only after `make models`: the two closet models, not in backups
 │                  #   retired photo map's history: kept, no longer read)
 ├── blobs/         # photos by sha256, EXIF stripped
 ├── config/        # local settings: sample.json marks the sample home (spec 047), labels.json is the address on QR labels (037)

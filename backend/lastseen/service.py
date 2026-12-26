@@ -19,6 +19,7 @@ from . import locator, search, taxonomy
 from .belongings import BelongingsMixin, check_person_name
 from .bulk import BulkMixin
 from .cache import WorldCache
+from .closet import garment_tag
 from .context import ContextMixin
 from .digitise import DigitiseMixin
 from .errors import DomainError
@@ -1545,6 +1546,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         contents_count = (ev.get("contents_counts") or {}).get(doc["id"], 0) if doc.get("is_container") else 0
         return {
             **item_doc(doc),
+            "tag": garment_tag(doc["id"]) if self.is_garment(doc["category"]) else None,
             "category_path": self.category_path(doc["category"]),
             "garment": self.is_garment(doc["category"]),
             "location": self.location_view(last["location"]) if last else None,

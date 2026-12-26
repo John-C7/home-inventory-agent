@@ -22,7 +22,15 @@ sha256. Everything a model says is a suggestion in a field you can change.
 ## Consequences
 - One more dependency, onnxruntime, and what it needs. It's imported only when a photo is looked at.
 - Changing a word in `closet_labels.json` means working the vectors out again; a test fails until they match in number.
-- @RESULTS@
+- Measured on a GitHub runner's processor, with 304 shop photos of clothes that the models' authors also test on, so expect less
+  on your own photos: the category was right for 99% and the type for 85% (99% within its first three). About 0.25 s to cut a
+  garment out and 0.1 s to name it. Its colour word matched the shop's for 59%; most misses are neighbours, like grey for light grey.
+- Pasted on made-up walls, sheets, wood and a chequered bedspread, 432 of 440 cut-outs overlapped the true shape by 85% or
+  more. The method without a model refuses the bedspread, and gets about one in five of the others wrong.
+- "Looks the same" (cosine 0.94, same colour word) catches 89% of repeats and also flags about 6% of different garments of one
+  colour. That's why it only asks, and never merges by itself.
+- Not measured: real phone photos of clothes at home, and pictures from Google Photos' Wardrobe.
+- In a photo of someone wearing it, the person stays in the cut-out.
 - Intel Macs have no current onnxruntime wheel, so there the closet uses option 3.
 
 ## Revisit when

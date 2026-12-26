@@ -76,6 +76,8 @@ export interface Item {
   category: string;
   category_source: string;
   category_path: string[];
+  /** a garment's short id (spec 053) */
+  tag?: string | null;
   tags: string[];
   aliases: string[];
   color: string;

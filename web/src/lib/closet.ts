@@ -52,6 +52,18 @@ export function filterClothes(garments: Garment[], show: string, query: string):
   });
 }
 
+/** The first `room` garments, still on their shelves; `total` is what each shelf holds in all. */
+export function firstClothes(groups: Group[], room: number): { shelves: (Group & { total: number })[]; more: boolean } {
+  const shelves: (Group & { total: number })[] = [];
+  let left = room;
+  for (const g of groups) {
+    if (left <= 0) return { shelves, more: true };
+    shelves.push({ ...g, total: g.garments.length, garments: g.garments.length > left ? g.garments.slice(0, left) : g.garments });
+    left -= g.garments.length;
+  }
+  return { shelves, more: left < 0 };
+}
+
 /** "15 pieces, 2 need a wash": the closet in one line. */
 export function closetLine(total: number, wash: number): string {
   if (!total) return "Nothing here yet.";

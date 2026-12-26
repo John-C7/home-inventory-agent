@@ -34,6 +34,8 @@ still cut out, and you type the words.
 **A lighter app**: no blur behind the bars, no fades, slides or shimmer, no zoom glide on the map, small shadows, and each
 page's code loads when you open it. The map, the lost layer and labels work as before.
 
+**A garment's own page** shows its cut-out and tag, and a photo added there is cut out the same way.
+
 ## Storage
 | What | Where |
 |---|---|
@@ -89,7 +91,7 @@ Then  without them the status says what to run, a download with another sha256 i
 Then  there's a vector per word, every category exists inside Clothing, and a picture that is a polo is called one
 
 ### SC-053-12 The closet groups, filters and finds
-Then  shelves go top to toe, a chip shows one shelf or what needs a wash, and the search box takes a name, a colour or a tag
+Then  shelves go top to toe, a big closet draws its first plates before the rest, a chip shows one shelf or what needs a wash, and the search box takes a name, a colour or a tag
 
 ### SC-053-13 Every garment has a drawing
 Then  names in the sample home and common Indian and Western clothes each get a fitting one, and an unknown one gets a hanger
@@ -100,7 +102,8 @@ Then  the web's colour table is the server's
 ### SC-053-15 Nothing moves that needn't
 Then  the styles hold no blur, no transition and no animation but the saving spinner
 
-### SC-053-16 Add from photos, in the browser (Playwright)
+### SC-053-16 Add from photos, in the browser (manual)
+Run by `web/e2e/closet.spec.ts`.
 On desktop and phone: two photos in, names checked, added, seen on the shelf, found by tag, and undone; no sideways scroll
 
 ## Non-goals

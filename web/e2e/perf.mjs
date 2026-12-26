@@ -63,6 +63,8 @@ async function round(url) {
     await page.waitForLoadState("networkidle");
     out.code_kB = bytes / 1000;
 
+    await page.waitForTimeout(6000);                              // someone looks at Find for a moment before going on
+
     let c = cpuMs(pid);
     t = Date.now();
     await page.evaluate(() => { location.hash = "#/wardrobe"; });

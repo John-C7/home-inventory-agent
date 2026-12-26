@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Garment } from "../types";
-import { ALL, closetLine, colourHex, filterClothes, groupClothes, isDark, pooled, WASH } from "./closet";
+import { ALL, closetLine, colourHex, filterClothes, firstClothes, groupClothes, isDark, pooled, WASH } from "./closet";
 import { ART_KINDS, artFor, garmentArt } from "./garmentArt";
 
 const g = (name: string, category: string, color = "", tag = "aaaaaaa", state = "clean") => ({
@@ -19,6 +19,9 @@ describe("the closet", () => {
     expect(names(ALL, "NAVY po")).toEqual(["Navy polo"]);
     expect(names(ALL, "#4b1f")).toEqual(["White tee"]);
     expect(names(ALL, "4b1")).toEqual([]);
+    const first = firstClothes(groupClothes(some), 1);
+    expect([first.more, first.shelves.length, first.shelves[0].garments.length, first.shelves[0].total]).toEqual([true, 1, 1, 2]);
+    expect(firstClothes(groupClothes(some), 4).more).toBe(false);
     expect(closetLine(15, 2)).toBe("15 pieces, 2 need a wash");
     expect(closetLine(1, 0)).toBe("1 piece, all clean enough to wear");
   });

@@ -57,7 +57,17 @@ const PlacesPage = page(() => import("./pages/Places").then((m) => m.PlacesPage)
 const ReportPage = page(() => import("./pages/Report").then((m) => m.ReportPage));
 const SettingsPage = page(() => import("./pages/Settings").then((m) => m.SettingsPage));
 const TodayPage = page(() => import("./pages/Today").then((m) => m.TodayPage));
-const WardrobePage = page(() => import("./pages/Wardrobe").then((m) => m.WardrobePage));
+const wardrobe = () => import("./pages/Wardrobe");
+const WardrobePage = page(() => wardrobe().then((m) => m.WardrobePage));
+
+/** Once Find has settled, fetch the pages people open next, one at a time, so opening them doesn't wait. */
+function warmUp(): () => void {
+  const next: (() => Promise<unknown>)[] = [() => import("./pages/Today"), wardrobe, () => import("./pages/Map"), () => import("./pages/Items"), () => import("./pages/ItemPage")];
+  let timer = 0;
+  const step = () => { const load = next.shift(); if (load) void load().catch(() => undefined).then(() => { timer = window.setTimeout(step, 150); }); };
+  timer = window.setTimeout(step, 1500);
+  return () => { next.length = 0; window.clearTimeout(timer); };
+}
 
 type LogState = { open: boolean; itemId?: string; itemName?: string; mode?: "seen" | "moved"; opts?: LogOptions };
 type CheckState = { open: boolean; itemId: string; itemName: string; candidates: { location: string; phrase: string }[] };
@@ -105,6 +115,7 @@ export function App() {
 function Shell({ bumpScopes }: { bumpScopes: (scopes?: Scope[]) => void }) {
   const route = useRoute();
   useNavigationEffects(route);
+  useEffect(warmUp, []);
   const { add: addToast, undoNewest, ...toastView } = useToasts();
   const [log, setLog] = useState<LogState>({ open: false });
   const [check, setCheck] = useState<CheckState>({ open: false, itemId: "", itemName: "", candidates: [] });

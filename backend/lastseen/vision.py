@@ -79,7 +79,7 @@ def embed(sess, img: Image.Image) -> np.ndarray:
 
 class Vision:
     """The two models in `data/models`, opened the first time they're needed."""
-    SAME_LOOK = 0.93          # cosine above which two cut-outs of one colour are probably one garment
+    SAME_LOOK = 0.94          # cosine above which two cut-outs of one colour are probably one garment (ADR-0025)
 
     def __init__(self, folder: Path):
         self.folder = Path(folder)
