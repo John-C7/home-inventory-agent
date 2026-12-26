@@ -353,6 +353,24 @@ export interface PlanNode {
   proposed: boolean;
   heat: number;
   items: string[];
+  /** the same things with their ids, to drag them (spec 043) */
+  things: PlanThing[];
+}
+
+export interface PlanThing { id: string; name: string }
+
+/** `GET /api/plan/lost` (spec 043): finds and misses of finished searches, per place. */
+export interface LostPlace {
+  id: string; name: string; kind: PlanNode["kind"]; phrase: string; room: string | null; found: number; missed: number;
+  items: { id: string; name: string; found: number; missed: number }[];
+}
+export interface LostPlaces {
+  days: number | null; searches: number; found: number; gave_up: number;
+  /** false while there are too few searches to read much into */
+  enough: boolean;
+  places: LostPlace[];
+  /** stops at places deleted since */
+  unplaced: number;
 }
 
 export interface PlanRoom extends PlanNode {

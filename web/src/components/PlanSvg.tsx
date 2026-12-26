@@ -4,6 +4,7 @@ import {
   resizeBox, toMetres as viewToMetres, viewBoxOf, withAspect, zoomAt, type Handle, type View,
 } from "../lib/planEdit";
 import { rubberBand, sizeText, snapLines, snapPoint, type DrawKind, type Rect, type Snapped } from "../lib/planDraw";
+import { dropAt, edgePan, lostStep, rowsBeside, thingsAt, type CarriedThing } from "../lib/planMove";
 import type { Box, Plan, PlanRoom } from "../types";
 import { Button, heatStep } from "./ui";
 
@@ -16,6 +17,8 @@ Modes:
   to resize. 5 cm snap. A box over another one, or sticking out of its room, is outlined red.
 - draw (spec 041): drag anywhere to draw a room or a piece of furniture. Corners snap to walls and furniture within
   a finger's width, else to 5 cm. Two fingers still zoom and pan.
+- move (spec 043): tap furniture and what's on it fans out as labels; drag one onto another place. Resting on
+  furniture with spots opens them as a list to drop on.
 
 Text, handles and hit areas are sized in screen pixels, so they stay readable and tappable at any zoom.
 */
@@ -25,12 +28,15 @@ const PAD = 0.45;
 /** room to draw a new room beside the ones there are */
 const DRAW_PAD = 2.5;
 const SNAP_PX = 10;
+/** labels in move mode: a 44 px row holding a 36 px label */
+const PILL_ROW = 44, PILL_H = 36, PILL_PX = 13, PILLS = 5, REST_MS = 380;
 const ROOM_PX = 14, ZONE_PX = 12, COUNT_PX = 11, HIT_PX = 44, HANDLE_PX = 12, TAP_SLOP = 6;
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 type Zone = PlanRoom["zones"][number];
 type Drag = { id: string; kind: "move" | "resize"; handle?: Handle; start: { x: number; y: number }; boxes: Drafts };
 type Gesture =
   | { kind: "draw"; a: Snapped; sx: number; sy: number; moved: boolean; pointer: number }
+  | { kind: "carry"; thing: CarriedThing; sx: number; sy: number; moved: boolean; pointer: number }
   | { kind: "pan"; start: View; sx: number; sy: number; moved: boolean; pointer: number }
   | { kind: "pinch"; start: View; ids: [number, number]; a0: { x: number; y: number }; b0: { x: number; y: number } };
 
@@ -38,9 +44,10 @@ const CURSOR: Record<Handle, string> = { nw: "nwse-resize", se: "nwse-resize", n
   n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize" };
 
 export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart, onDragEnd, focusRoom,
-  onSelect, selected, flash, searchOrder, current, drawKind = "room", onDrawn, drawn, fresh }: {
+  onSelect, selected, flash, searchOrder, current, drawKind = "room", onDrawn, drawn, fresh,
+  onDrop, onPickPlace, onCarry, layer }: {
   plan: Plan;
-  mode?: "view" | "edit" | "draw";
+  mode?: "view" | "edit" | "draw" | "move";
   drafts?: Drafts;
   onDraft?: (changes: Drafts) => void;
   /** a drag of a box or a handle is about to change drafts / has finished (the editor's undo, spec 031) */
@@ -63,6 +70,13 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
   drawn?: Rect | null;
   /** places that were just added, outlined for a moment */
   fresh?: ReadonlySet<string>;
+  /** move mode: a thing was dropped on a place; a tap or Enter on its label asks for the place instead */
+  onDrop?: (thing: CarriedThing, to: string) => void;
+  onPickPlace?: (thing: CarriedThing) => void;
+  /** what's being carried and what it's over, as it changes (null when it's let go) */
+  onCarry?: (carry: { thing: CarriedThing; over: string | null } | null) => void;
+  /** the lost-and-found layer: a count per place, coloured in four steps and written on the box */
+  layer?: ReadonlyMap<string, number> | null;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -176,20 +190,46 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
   const swallowClick = useRef(false);
   const [band, setBand] = useState<{ rect: Rect; lines: Snapped["lines"] } | null>(null);
   const targets = useMemo(() => (mode === "draw" ? snapLines(plan, drawKind) : []), [mode, plan, drawKind]);
-  useEffect(() => { if (mode !== "draw") { setBand(null); gesture.current = null; } }, [mode]);
+  // Moving things (spec 043): what's held, where, over which place, and the list of spots that opened under it.
+  const [held, setHeld] = useState<{ thing: CarriedThing; x: number; y: number; over: string | null } | null>(null);
+  const listBoxes = useRef<{ id: string; rect: Rect }[]>([]);
+  const lastOver = useRef<string | null | undefined>(undefined);
+  const onCarryRef = useRef(onCarry);
+  onCarryRef.current = onCarry;
+  const [list, setList] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const rest = useRef(0);
+  const edge = useRef(0);
+  const finger = useRef({ x: 0, y: 0, cx: 0, cy: 0 });
+  useEffect(() => { setPage(0); }, [selected, mode]);
+  const letGo = useCallback(() => {
+    window.clearTimeout(rest.current);
+    cancelAnimationFrame(edge.current);
+    rest.current = 0;
+    edge.current = 0;
+    if (gesture.current?.kind === "carry") gesture.current = null;
+    setHeld(null);
+    setList(null);
+    onCarry?.(null);
+  }, [onCarry]);
+  const letGoRef = useRef(letGo);
+  letGoRef.current = letGo;
+  useEffect(() => () => { window.clearTimeout(rest.current); cancelAnimationFrame(edge.current); }, []);
+  useEffect(() => { setBand(null); gesture.current = null; if (mode !== "move") letGoRef.current(); }, [mode]);
   // Esc drops the box you're drawing (a second Esc leaves draw mode, on the map).
   useEffect(() => {
-    if (!band) return;
+    if (!band && !held) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopImmediatePropagation();
       gesture.current = null;
       setBand(null);
+      if (held) { swallowClick.current = true; letGoRef.current(); }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [band]);
+  }, [band, held]);
 
   function rel(e: React.PointerEvent): { x: number; y: number } {
     const r = svg.current!.getBoundingClientRect();
@@ -243,9 +283,58 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
       stopGlide();
       endDrag();
       setBand(null);
+      if (gesture.current?.kind === "carry") letGo();
       gesture.current = { kind: "pinch", start: live.current.shown, ids: [ia, ib], a0, b0 };
       swallowClick.current = true;
     }
+  }
+
+  // ── carrying a thing (move mode) ──────────────────────────────────────────
+  function grab(e: React.PointerEvent, thing: CarriedThing) {
+    if (e.button > 0 || pointers.current.size > 1) return;
+    e.stopPropagation();
+    stopGlide();
+    const p = rel(e);
+    svg.current?.setPointerCapture?.(e.pointerId);
+    gesture.current = { kind: "carry", thing, sx: p.x, sy: p.y, moved: false, pointer: e.pointerId };
+  }
+
+  /** What's under the finger now. Outside the plan, anything on the page marked with `data-drop` (the away places). */
+  function carryTo(thing: CarriedThing) {
+    const { x, y, cx, cy } = finger.current;
+    const { shown: v, size: sz } = live.current;
+    const p = viewToMetres(v, sz.w, sz.h, x, y);
+    const onIt = x >= 0 && y >= 0 && x <= sz.w && y <= sz.h;
+    const over = onIt ? dropAt(p, listBoxes.current, zoneBoxes, roomBoxes, HIT_PX / live.current.k)
+      : document.elementFromPoint(cx, cy)?.closest<HTMLElement>("[data-drop]")?.dataset.drop ?? null;
+    setHeld((h) => {
+      if (h?.over !== over) onCarryRef.current?.({ thing, over });
+      return { thing, x: p.x, y: p.y, over };
+    });
+    // resting on furniture with spots opens them; leaving for other furniture closes them again
+    const inList = listBoxes.current.some((b) => b.id === over);
+    if (inList || over === lastOver.current) return;
+    lastOver.current = over;
+    window.clearTimeout(rest.current);
+    const zone = plan.rooms.flatMap((r) => r.zones).find((z) => z.id === over);
+    if (zone && zone.id !== list) {
+      setList(null);
+      if (zone.spots.length) rest.current = window.setTimeout(() => setList(zone.id), REST_MS);
+    }
+  }
+
+  /** Holding a thing near the edge of a zoomed plan scrolls it. */
+  function scrollAtEdge(thing: CarriedThing) {
+    if (edge.current) return;
+    const step = () => {
+      const { shown: v, home: h, size: sz, k: kk } = live.current;
+      const by = v.w < h.w - 1e-6 ? edgePan(finger.current, sz.w, sz.h) : { x: 0, y: 0 };
+      if (gesture.current?.kind !== "carry" || (!by.x && !by.y)) { edge.current = 0; return; }
+      setView(settle(panBy(v, by.x / kk, by.y / kk)));
+      carryTo(thing);
+      edge.current = requestAnimationFrame(step);
+    };
+    edge.current = requestAnimationFrame(step);
   }
 
   function onDown(e: React.PointerEvent) {
@@ -282,6 +371,15 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
       setBand({ rect: rubberBand(g.a, b), lines: [...g.a.lines, ...b.lines] });
       return;
     }
+    if (g?.kind === "carry" && g.pointer === e.pointerId) {
+      const p = rel(e);
+      if (!g.moved && Math.hypot(p.x - g.sx, p.y - g.sy) <= TAP_SLOP) return;
+      if (!g.moved) { g.moved = true; swallowClick.current = true; lastOver.current = undefined; }
+      finger.current = { ...p, cx: e.clientX, cy: e.clientY };
+      carryTo(g.thing);
+      scrollAtEdge(g.thing);
+      return;
+    }
     if (g?.kind === "pan" && g.pointer === e.pointerId) {
       const p = rel(e);
       const dx = p.x - g.sx, dy = p.y - g.sy;
@@ -309,6 +407,15 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
     const g = gesture.current;
     if (g?.kind === "pinch" && pointers.current.size < 2) gesture.current = null;
     if (g?.kind === "pan" && g.pointer === e.pointerId) gesture.current = null;
+    if (g?.kind === "carry" && g.pointer === e.pointerId) {
+      const over = held?.over;
+      const { moved, thing } = g;
+      letGo();
+      if (e.type !== "pointerup") return;
+      if (!moved) { swallowClick.current = true; onPickPlace?.(thing); }
+      else if (over && over !== thing.from) onDrop?.(thing, over);
+      return;
+    }
     if (g?.kind === "draw" && g.pointer === e.pointerId) {
       gesture.current = null;
       if (band && e.type === "pointerup") onDrawn?.(band.rect);
@@ -374,10 +481,14 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
   }) || g.y - roomFont * 1.5 < home.y);
   const count = (z: Zone) => z.items.length + z.spots.reduce((n, s) => n + s.items.length, 0);
   const roomCount = (r: PlanRoom) => r.items.length + r.zones.reduce((n, z) => n + count(z), 0);
+  const openZone = mode === "move" && selected ? plan.rooms.flatMap((r): { id: string; g: Box }[] => [{ id: r.id, g: box(r.id, r.geometry) },
+    ...r.zones.map((z) => ({ id: z.id, g: box(z.id, z.geometry) }))]).find((x) => x.id === selected) : undefined;
+  const onIt = openZone ? thingsAt(plan, openZone.id) : [];
   const things = (n: number) => (n === 1 ? "1 thing" : `${n} things`);
 
   function activate(id: string, isRoom: boolean) {
     if (mode === "draw") return;
+    if (mode === "move") { onSelect?.(id); return; }
     // A room on a whole home shown small (a phone) only comes close: the sheet would cover the plan before you
     // could tap its furniture. Tapped again, once close, it opens (spec 031).
     if (isRoom && mode === "view" && zoomable && !zoomed && k < 45) { zoomToPlace(id); return; }
@@ -403,6 +514,15 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
   const selZone = selected ? plan.rooms.flatMap((r) => r.zones.map((z) => ({ r, z }))).find((x) => x.z.id === selected) : undefined;
   const selBox = mode === "edit" ? (selRoom ? box(selRoom.id, selRoom.geometry) : selZone ? box(selZone.z.id, selZone.z.geometry) : null) : null;
   const touch = zoomable && mode === "view" && !zoomed ? "pan-y" : mode === "view" && !zoomable ? "pan-y" : "none";
+  // Where a drop can land, and the open list, in metres at this zoom.
+  const zoneBoxes = mode === "move" ? rooms.flatMap((r) => r.zones.map((z) => ({ id: z.id, rect: box(z.id, z.geometry) }))) : [];
+  const roomBoxes = mode === "move" ? rooms.map((r) => ({ id: r.id, rect: box(r.id, r.geometry) })) : [];
+  const listZone = held && list ? rooms.flatMap((r) => r.zones).find((z) => z.id === list) : undefined;
+  const listRows = listZone ? [{ id: listZone.id, name: `${listZone.name} itself` }, ...listZone.spots.map((s) => ({ id: s.id, name: s.name }))] : [];
+  const listAt = listZone ? rowsBeside(box(listZone.id, listZone.geometry), listRows.length,
+    m(Math.min(220, Math.max(...listRows.map((r) => r.name.length)) * 7.4 + 28)), m(PILL_H), m(2), shown) : [];
+  listBoxes.current = listRows.map((r, i) => ({ id: r.id, rect: listAt[i] }));
+
   const shownBand = band ?? (drawn && mode === "draw" ? { rect: drawn, lines: [] } : null);
   const tab = mode === "draw" ? -1 : 0;                    // nothing on the plan opens while drawing
   const label = plan.item ? `Floor plan shaded by where ${plan.item.name} probably is` : "Floor plan";
@@ -410,7 +530,7 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
   return (
     <div className={zoomable ? "plan-stage zoomable" : "plan-stage"}>
       <svg ref={svg} className={`plan-svg mode-${mode}${zoomed ? " zoomed" : ""}`} viewBox={viewBoxOf(shown)}
-        role="group" aria-label={mode === "edit" ? `${label}, editing` : mode === "draw" ? `${label}, drawing` : label}
+        role="group" aria-label={mode === "edit" ? `${label}, editing` : mode === "draw" ? `${label}, drawing` : mode === "move" ? `${label}, moving things` : label}
         style={{ touchAction: touch }}
         onPointerDownCapture={onDownCapture} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
         onPointerCancel={onUp} onClickCapture={onClickCapture}>
@@ -429,7 +549,7 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
             <g key={room.id} role="button" tabIndex={tab}
               aria-label={`${room.name}${room.proposed ? ", suggested spot" : ""}${plan.item && room.heat > 0.005 ? `, ${pct(room.heat)}` : n ? `, ${things(n)}` : ""}`}
               aria-pressed={mode === "edit" ? selected === room.id : undefined}
-              className={`plan-room${suggested(room) ? " proposed" : ""}${selected === room.id ? " selected" : ""}${flash === room.id ? " flash" : ""}${fresh?.has(room.id) ? " fresh" : ""}${flagged.has(room.id) ? " overlap" : ""}`}
+              className={`plan-room${suggested(room) ? " proposed" : ""}${selected === room.id ? " selected" : ""}${flash === room.id ? " flash" : ""}${fresh?.has(room.id) ? " fresh" : ""}${held?.over === room.id ? " over" : ""}${flagged.has(room.id) ? " overlap" : ""}`}
               onKeyDown={keyActivate(room.id, true)} onFocus={() => reveal(rg, room.id)}
               onClick={() => mode !== "edit" && activate(room.id, true)}>
               <rect x={rg.x} y={rg.y} width={rg.w} height={rg.d} className="plan-room-rect"
@@ -444,7 +564,7 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
             return (
               <text key={room.id} x={rg.x + (inside ? m(8) : m(2))} y={inside ? rg.y + rg.d - m(8) : rg.y - m(6)}
                 className="plan-room-label" fontSize={roomFont}>
-                {room.name}{plan.item && room.heat > 0.005 ? ` · ${pct(room.heat)}` : ""}
+                {room.name}{plan.item && room.heat > 0.005 ? ` · ${pct(room.heat)}` : layer?.get(room.id) ? ` · ${layer.get(room.id)}` : ""}
               </text>
             );
           })}
@@ -472,14 +592,15 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
           const n = count(z);
           const stops = [z.id, ...z.spots.map((s) => s.id)].map((id) => orderOf.get(id)).filter((x): x is number => x !== undefined);
           const stopWords = searchOrder ? (isTop ? ", look here now" : stops.length ? `, stop ${stops.join(" and ")}` : "") : "";
-          const step = plan.item ? heatStep(z.heat, maxHeat) : 0;
+          const step = layer ? lostStep(layer.get(z.id) ?? 0) : plan.item ? heatStep(z.heat, maxHeat) : 0;
+          const badge = layer ? layer.get(z.id) ?? 0 : n;
           const text = zoneText(z);
           const where = labelAt.get(z.id) ?? null;
           return (
-            <g key={z.id} role="button" tabIndex={tab} data-heat={plan.item ? step : undefined}
-              aria-label={`${z.name}, ${room.name}${plan.item ? `, ${pct(z.heat)}${searchOrder ? stopWords : isTop ? ", check first" : ""}` : n ? `, ${things(n)}` : ", nothing here"}`}
+            <g key={z.id} role="button" tabIndex={tab} data-heat={layer || plan.item ? step : undefined}
+              aria-label={`${z.name}, ${room.name}${plan.item ? `, ${pct(z.heat)}${searchOrder ? stopWords : isTop ? ", check first" : ""}` : layer ? `, ${badge === 1 ? "once" : `${badge} times`}` : n ? `, ${things(n)}` : ", nothing here"}`}
               aria-pressed={mode === "edit" ? selected === z.id : undefined}
-              className={`plan-zone${isTop ? " top" : ""}${selected === z.id ? " selected" : ""}${z.proposed && !drafts[z.id] ? " proposed" : ""}${flash === z.id ? " flash" : ""}${fresh?.has(z.id) ? " fresh" : ""}${flagged.has(z.id) ? " overlap" : ""}`}
+              className={`plan-zone${isTop ? " top" : ""}${selected === z.id ? " selected" : ""}${z.proposed && !drafts[z.id] ? " proposed" : ""}${flash === z.id ? " flash" : ""}${fresh?.has(z.id) ? " fresh" : ""}${held && (held.over === z.id || z.spots.some((s) => s.id === held.over)) ? " over" : ""}${flagged.has(z.id) ? " overlap" : ""}`}
               onKeyDown={keyActivate(z.id, false)} onFocus={() => reveal(zg, z.id)}
               onClick={(e) => { e.stopPropagation(); if (mode !== "edit") activate(z.id, false); }}>
               <rect x={zg.x} y={zg.y} width={zg.w} height={zg.d} className="plan-zone-rect"
@@ -490,10 +611,10 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
                 <text x={zg.x + zg.w / 2} y={where === "inside" ? zg.y + zg.d / 2 : zg.y + zg.d + zoneFont * 0.75}
                   className="plan-zone-label" fontSize={zoneFont} textAnchor="middle" dominantBaseline="middle">{text}</text>
               )}
-              {!plan.item && mode === "view" && n > 0 && (
+              {!plan.item && (mode === "view" || mode === "move") && badge > 0 && (
                 <g className="plan-count" aria-hidden="true">
                   <circle cx={zg.x + zg.w} cy={zg.y} r={m(9)} />
-                  <text x={zg.x + zg.w} y={zg.y} fontSize={m(COUNT_PX)} textAnchor="middle" dominantBaseline="central">{n}</text>
+                  <text x={zg.x + zg.w} y={zg.y} fontSize={m(COUNT_PX)} textAnchor="middle" dominantBaseline="central">{badge}</text>
                 </g>
               )}
             </g>
@@ -523,6 +644,27 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
             })}
           </g>
         )}
+
+        {/* moving things: labels of what's on the open place, the list a drop can land on, and what's held */}
+        {mode === "move" && openZone && !held && (
+          <Labels things={onIt} box={openZone.g} view={shown} m={m} page={page} onPage={setPage} onGrab={grab} onPick={(t) => onPickPlace?.(t)} />
+        )}
+        {held && listRows.map((row, i) => (
+          <g key={row.id} className={`plan-row${held.over === row.id ? " over" : ""}`} pointerEvents="none" aria-hidden="true">
+            <rect x={listAt[i].x} y={listAt[i].y + m(1)} width={listAt[i].w} height={listAt[i].d - m(2)} rx={m(8)} />
+            <text x={listAt[i].x + m(12)} y={listAt[i].y + listAt[i].d / 2} fontSize={m(PILL_PX)} dominantBaseline="central">{clip(row.name, 26)}</text>
+          </g>
+        ))}
+        {held && (() => {
+          const text = clip(held.thing.name, 22), w = m(text.length * 7.4 + 28);
+          return (
+            <g className="plan-held" pointerEvents="none" aria-hidden="true">
+              <rect x={held.x - w / 2} y={held.y - m(PILL_H + 14)} width={w} height={m(PILL_H)} rx={m(PILL_H / 2)} />
+              <circle cx={held.x} cy={held.y} r={m(4)} />
+              <text x={held.x} y={held.y - m(PILL_H / 2 + 14)} fontSize={m(PILL_PX)} textAnchor="middle" dominantBaseline="central">{text}</text>
+            </g>
+          );
+        })()}
 
         {shownBand && <Band band={shownBand} view={shown} m={m} />}
 
@@ -577,6 +719,43 @@ function SearchPins({ rooms, order, current, box, r, font }: {
   );
 }
 
+
+const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1).trimEnd()}…` : text);
+
+/** What's on the open place, as labels beside it: drag one, or press it to pick a place from a list. Five at a time. */
+function Labels({ things, box, view, m, page, onPage, onGrab, onPick }: {
+  things: CarriedThing[]; box: Box; view: View; m: (px: number) => number; page: number; onPage: (p: number) => void;
+  onGrab: (e: React.PointerEvent, t: CarriedThing) => void; onPick: (t: CarriedThing) => void;
+}) {
+  const pages = Math.max(1, Math.ceil(things.length / PILLS));
+  const here = things.slice((page % pages) * PILLS, (page % pages) * PILLS + PILLS);
+  const names = here.map((t) => clip(t.name, 22));
+  const more = pages > 1 ? `More (${things.length})` : null;
+  const rows = [...names, ...(more ? [more] : []), ...(things.length ? [] : ["Nothing here"])];
+  const w = m(Math.max(...rows.map((n) => n.length)) * 7.4 + 34);
+  const at = rowsBeside(box, rows.length, w, m(PILL_ROW), m(10), view);
+  const inset = m((PILL_ROW - PILL_H) / 2);
+  const pill = (i: number) => ({ x: at[i].x, y: at[i].y + inset, width: w, height: m(PILL_H), rx: m(PILL_H / 2) });
+  const label = (i: number) => <text x={at[i].x + w / 2} y={at[i].y + at[i].d / 2} fontSize={m(PILL_PX)} textAnchor="middle" dominantBaseline="central">{rows[i]}</text>;
+  const press = (run: () => void) => (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); run(); } };
+  if (!things.length) return <g className="plan-pill empty" pointerEvents="none"><rect {...pill(0)} />{label(0)}</g>;
+  return (
+    <g>
+      {here.map((t, i) => (
+        <g key={t.id} className="plan-pill" role="button" tabIndex={0} aria-label={`Move ${t.name}`} onPointerDown={(e) => onGrab(e, t)}
+          onClick={(e) => e.stopPropagation()} onKeyDown={press(() => onPick(t))}>
+          <rect x={at[i].x} y={at[i].y} width={w} height={at[i].d} className="plan-hit" /><rect {...pill(i)} />{label(i)}
+        </g>
+      ))}
+      {more && (
+        <g className="plan-pill more" role="button" tabIndex={0} aria-label={`Show more of the ${things.length} things here`}
+          onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onPage(page + 1); }} onKeyDown={press(() => onPage(page + 1))}>
+          <rect {...pill(rows.length - 1)} />{label(rows.length - 1)}
+        </g>
+      )}
+    </g>
+  );
+}
 
 /** The box being drawn, the edges it snapped to, and its size in a badge above it (a finger covers what's below).
  * Near the top of the view the badge goes inside. */
