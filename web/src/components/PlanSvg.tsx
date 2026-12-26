@@ -3,6 +3,7 @@ import {
   between, clampView, fitView, HANDLES, handlePoint, moveBoxes, panBy, pinchView, planProblems, pxPerMetre,
   resizeBox, toMetres as viewToMetres, viewBoxOf, withAspect, zoomAt, type Handle, type View,
 } from "../lib/planEdit";
+import { rubberBand, sizeText, snapLines, snapPoint, type DrawKind, type Rect, type Snapped } from "../lib/planDraw";
 import type { Box, Plan, PlanRoom } from "../types";
 import { Button, heatStep } from "./ui";
 
@@ -13,17 +14,23 @@ Modes:
   to it and open it, tap furniture to open it. Pinch, Ctrl/⌘ + scroll or +/− zoom; a drag pans once zoomed.
 - edit: tap a box to select it, drag it to move it (a room carries its furniture), drag one of its 8 handles
   to resize. 5 cm snap. A box over another one, or sticking out of its room, is outlined red.
+- draw (spec 041): drag anywhere to draw a room or a piece of furniture. Corners snap to walls and furniture within
+  a finger's width, else to 5 cm. Two fingers still zoom and pan.
 
 Text, handles and hit areas are sized in screen pixels, so they stay readable and tappable at any zoom.
 */
 export type Drafts = Record<string, Box>;
 
 const PAD = 0.45;
+/** room to draw a new room beside the ones there are */
+const DRAW_PAD = 2.5;
+const SNAP_PX = 10;
 const ROOM_PX = 14, ZONE_PX = 12, COUNT_PX = 11, HIT_PX = 44, HANDLE_PX = 12, TAP_SLOP = 6;
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 type Zone = PlanRoom["zones"][number];
 type Drag = { id: string; kind: "move" | "resize"; handle?: Handle; start: { x: number; y: number }; boxes: Drafts };
 type Gesture =
+  | { kind: "draw"; a: Snapped; sx: number; sy: number; moved: boolean; pointer: number }
   | { kind: "pan"; start: View; sx: number; sy: number; moved: boolean; pointer: number }
   | { kind: "pinch"; start: View; ids: [number, number]; a0: { x: number; y: number }; b0: { x: number; y: number } };
 
@@ -31,9 +38,9 @@ const CURSOR: Record<Handle, string> = { nw: "nwse-resize", se: "nwse-resize", n
   n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize" };
 
 export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart, onDragEnd, focusRoom,
-  onSelect, selected, flash, searchOrder, current }: {
+  onSelect, selected, flash, searchOrder, current, drawKind = "room", onDrawn, drawn, fresh }: {
   plan: Plan;
-  mode?: "view" | "edit";
+  mode?: "view" | "edit" | "draw";
   drafts?: Drafts;
   onDraft?: (changes: Drafts) => void;
   /** a drag of a box or a handle is about to change drafts / has finished (the editor's undo, spec 031) */
@@ -49,6 +56,13 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
    * guess, which may be a place you just ruled out) gets the outline. */
   searchOrder?: { location: string; n: number }[];
   current?: string | null;
+  /** draw mode: what's being drawn, and what to do with the finished box (metres, snapped) */
+  drawKind?: DrawKind;
+  onDrawn?: (rect: Rect) => void;
+  /** a finished box that's still being named: it stays on the plan */
+  drawn?: Rect | null;
+  /** places that were just added, outlined for a moment */
+  fresh?: ReadonlySet<string>;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -77,8 +91,9 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
     return () => ro.disconnect();
   }, []);
   const aspect = zoomable && size.w > 0 && size.h > 0 ? size.w / size.h : NaN;
-  const home = useMemo(() => fitView({ x: frame.x, y: frame.y, w: frame.w, d: frame.d }, PAD, aspect),
-    [frame.x, frame.y, frame.w, frame.d, aspect]);
+  const pad = mode === "draw" && drawKind === "room" ? DRAW_PAD : PAD;
+  const home = useMemo(() => fitView({ x: frame.x, y: frame.y, w: frame.w, d: frame.d }, pad, aspect),
+    [frame.x, frame.y, frame.w, frame.d, pad, aspect]);
   const [view, setView] = useState<View | null>(null);
   const shown = view && zoomable ? (Number.isFinite(aspect) && Math.abs(view.w / view.h - aspect) > 1e-3 ? withAspect(view, aspect) : view) : home;
   const zoomed = !!view && shown.w < home.w - 1e-6;
@@ -159,6 +174,22 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<Gesture | null>(null);
   const swallowClick = useRef(false);
+  const [band, setBand] = useState<{ rect: Rect; lines: Snapped["lines"] } | null>(null);
+  const targets = useMemo(() => (mode === "draw" ? snapLines(plan, drawKind) : []), [mode, plan, drawKind]);
+  useEffect(() => { if (mode !== "draw") { setBand(null); gesture.current = null; } }, [mode]);
+  // Esc drops the box you're drawing (a second Esc leaves draw mode, on the map).
+  useEffect(() => {
+    if (!band) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      gesture.current = null;
+      setBand(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [band]);
 
   function rel(e: React.PointerEvent): { x: number; y: number } {
     const r = svg.current!.getBoundingClientRect();
@@ -211,12 +242,21 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
       const [[ia, a0], [ib, b0]] = [...pointers.current.entries()];
       stopGlide();
       endDrag();
+      setBand(null);
       gesture.current = { kind: "pinch", start: live.current.shown, ids: [ia, ib], a0, b0 };
       swallowClick.current = true;
     }
   }
 
   function onDown(e: React.PointerEvent) {
+    if (mode === "draw") {
+      if (pointers.current.size !== 1 || e.button > 0) return;
+      stopGlide();
+      const p = rel(e);
+      svg.current?.setPointerCapture?.(e.pointerId);
+      gesture.current = { kind: "draw", a: snapPoint(toMetres(e), targets, m(SNAP_PX)), sx: p.x, sy: p.y, moved: false, pointer: e.pointerId };
+      return;
+    }
     // Reached only when no box took the pointer (in edit mode boxes do): a drag pans the plan.
     if (zoomable && pointers.current.size === 1 && e.button <= 0) {
       stopGlide();
@@ -232,6 +272,14 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
     if (g?.kind === "pinch") {
       const a1 = pointers.current.get(g.ids[0]), b1 = pointers.current.get(g.ids[1]);
       if (a1 && b1) setView(settle(pinchView(g.start, sz.w, sz.h, g.a0, g.b0, a1, b1)));
+      return;
+    }
+    if (g?.kind === "draw" && g.pointer === e.pointerId) {
+      const p = rel(e);
+      if (!g.moved && Math.hypot(p.x - g.sx, p.y - g.sy) <= TAP_SLOP) return;
+      g.moved = true;
+      const b = snapPoint(toMetres(e), targets, m(SNAP_PX));
+      setBand({ rect: rubberBand(g.a, b), lines: [...g.a.lines, ...b.lines] });
       return;
     }
     if (g?.kind === "pan" && g.pointer === e.pointerId) {
@@ -261,6 +309,11 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
     const g = gesture.current;
     if (g?.kind === "pinch" && pointers.current.size < 2) gesture.current = null;
     if (g?.kind === "pan" && g.pointer === e.pointerId) gesture.current = null;
+    if (g?.kind === "draw" && g.pointer === e.pointerId) {
+      gesture.current = null;
+      if (band && e.type === "pointerup") onDrawn?.(band.rect);
+      setBand(null);
+    }
     endDrag();
   }
 
@@ -324,6 +377,7 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
   const things = (n: number) => (n === 1 ? "1 thing" : `${n} things`);
 
   function activate(id: string, isRoom: boolean) {
+    if (mode === "draw") return;
     // A room on a whole home shown small (a phone) only comes close: the sheet would cover the plan before you
     // could tap its furniture. Tapped again, once close, it opens (spec 031).
     if (isRoom && mode === "view" && zoomable && !zoomed && k < 45) { zoomToPlace(id); return; }
@@ -349,12 +403,14 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
   const selZone = selected ? plan.rooms.flatMap((r) => r.zones.map((z) => ({ r, z }))).find((x) => x.z.id === selected) : undefined;
   const selBox = mode === "edit" ? (selRoom ? box(selRoom.id, selRoom.geometry) : selZone ? box(selZone.z.id, selZone.z.geometry) : null) : null;
   const touch = zoomable && mode === "view" && !zoomed ? "pan-y" : mode === "view" && !zoomable ? "pan-y" : "none";
+  const shownBand = band ?? (drawn && mode === "draw" ? { rect: drawn, lines: [] } : null);
+  const tab = mode === "draw" ? -1 : 0;                    // nothing on the plan opens while drawing
   const label = plan.item ? `Floor plan shaded by where ${plan.item.name} probably is` : "Floor plan";
 
   return (
     <div className={zoomable ? "plan-stage zoomable" : "plan-stage"}>
       <svg ref={svg} className={`plan-svg mode-${mode}${zoomed ? " zoomed" : ""}`} viewBox={viewBoxOf(shown)}
-        role="group" aria-label={mode === "edit" ? `${label}, editing` : label}
+        role="group" aria-label={mode === "edit" ? `${label}, editing` : mode === "draw" ? `${label}, drawing` : label}
         style={{ touchAction: touch }}
         onPointerDownCapture={onDownCapture} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
         onPointerCancel={onUp} onClickCapture={onClickCapture}>
@@ -370,10 +426,10 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
           const rg = box(room.id, room.geometry);
           const n = roomCount(room);
           return (
-            <g key={room.id} role="button" tabIndex={0}
+            <g key={room.id} role="button" tabIndex={tab}
               aria-label={`${room.name}${room.proposed ? ", suggested spot" : ""}${plan.item && room.heat > 0.005 ? `, ${pct(room.heat)}` : n ? `, ${things(n)}` : ""}`}
               aria-pressed={mode === "edit" ? selected === room.id : undefined}
-              className={`plan-room${suggested(room) ? " proposed" : ""}${selected === room.id ? " selected" : ""}${flash === room.id ? " flash" : ""}${flagged.has(room.id) ? " overlap" : ""}`}
+              className={`plan-room${suggested(room) ? " proposed" : ""}${selected === room.id ? " selected" : ""}${flash === room.id ? " flash" : ""}${fresh?.has(room.id) ? " fresh" : ""}${flagged.has(room.id) ? " overlap" : ""}`}
               onKeyDown={keyActivate(room.id, true)} onFocus={() => reveal(rg, room.id)}
               onClick={() => mode !== "edit" && activate(room.id, true)}>
               <rect x={rg.x} y={rg.y} width={rg.w} height={rg.d} className="plan-room-rect"
@@ -420,10 +476,10 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
           const text = zoneText(z);
           const where = labelAt.get(z.id) ?? null;
           return (
-            <g key={z.id} role="button" tabIndex={0} data-heat={plan.item ? step : undefined}
+            <g key={z.id} role="button" tabIndex={tab} data-heat={plan.item ? step : undefined}
               aria-label={`${z.name}, ${room.name}${plan.item ? `, ${pct(z.heat)}${searchOrder ? stopWords : isTop ? ", check first" : ""}` : n ? `, ${things(n)}` : ", nothing here"}`}
               aria-pressed={mode === "edit" ? selected === z.id : undefined}
-              className={`plan-zone${isTop ? " top" : ""}${selected === z.id ? " selected" : ""}${z.proposed && !drafts[z.id] ? " proposed" : ""}${flash === z.id ? " flash" : ""}${flagged.has(z.id) ? " overlap" : ""}`}
+              className={`plan-zone${isTop ? " top" : ""}${selected === z.id ? " selected" : ""}${z.proposed && !drafts[z.id] ? " proposed" : ""}${flash === z.id ? " flash" : ""}${fresh?.has(z.id) ? " fresh" : ""}${flagged.has(z.id) ? " overlap" : ""}`}
               onKeyDown={keyActivate(z.id, false)} onFocus={() => reveal(zg, z.id)}
               onClick={(e) => { e.stopPropagation(); if (mode !== "edit") activate(z.id, false); }}>
               <rect x={zg.x} y={zg.y} width={zg.w} height={zg.d} className="plan-zone-rect"
@@ -434,7 +490,7 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
                 <text x={zg.x + zg.w / 2} y={where === "inside" ? zg.y + zg.d / 2 : zg.y + zg.d + zoneFont * 0.75}
                   className="plan-zone-label" fontSize={zoneFont} textAnchor="middle" dominantBaseline="middle">{text}</text>
               )}
-              {!plan.item && mode !== "edit" && n > 0 && (
+              {!plan.item && mode === "view" && n > 0 && (
                 <g className="plan-count" aria-hidden="true">
                   <circle cx={zg.x + zg.w} cy={zg.y} r={m(9)} />
                   <text x={zg.x + zg.w} y={zg.y} fontSize={m(COUNT_PX)} textAnchor="middle" dominantBaseline="central">{n}</text>
@@ -467,6 +523,8 @@ export function PlanSvg({ plan, mode = "view", drafts = {}, onDraft, onDragStart
             })}
           </g>
         )}
+
+        {shownBand && <Band band={shownBand} view={shown} m={m} />}
 
         <ScaleBar x={shown.x + m(14)} y={shown.y + shown.h - m(12)} font={m(11)} />
       </svg>
@@ -519,6 +577,27 @@ function SearchPins({ rooms, order, current, box, r, font }: {
   );
 }
 
+
+/** The box being drawn, the edges it snapped to, and its size in a badge above it (a finger covers what's below).
+ * Near the top of the view the badge goes inside. */
+function Band({ band, view, m }: { band: { rect: Rect; lines: Snapped["lines"] }; view: View; m: (px: number) => number }) {
+  const { rect: r, lines } = band;
+  const text = sizeText(r);
+  const w = m(text.length * 7.2 + 16), h = m(24);
+  const above = r.y - h - m(8);
+  const x = Math.min(Math.max(r.x + r.w / 2 - w / 2, view.x + m(4)), view.x + view.w - w - m(4));
+  const y = above > view.y + m(4) ? above : r.y + m(8);
+  return (
+    <g className="plan-band" pointerEvents="none" aria-hidden="true">
+      <rect x={r.x} y={r.y} width={r.w} height={r.d} className="plan-band-rect" />
+      {lines.map((l, i) => (l.axis === "x"
+        ? <line key={i} x1={l.at} x2={l.at} y1={Math.min(l.from, r.y)} y2={Math.max(l.to, r.y + r.d)} className="plan-snap" />
+        : <line key={i} y1={l.at} y2={l.at} x1={Math.min(l.from, r.x)} x2={Math.max(l.to, r.x + r.w)} className="plan-snap" />))}
+      <rect x={x} y={y} width={w} height={h} rx={h / 2} className="plan-badge" />
+      <text x={x + w / 2} y={y + h / 2} fontSize={m(13)} textAnchor="middle" dominantBaseline="central" className="plan-badge-text">{text}</text>
+    </g>
+  );
+}
 
 /** One metre, drawn in the plan's own units, so a screenshot still says how big things are. */
 function ScaleBar({ x, y, font }: { x: number; y: number; font: number }) {

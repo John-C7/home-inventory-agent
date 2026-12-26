@@ -2,16 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, useApi } from "../api";
 import { useApp } from "../app-context";
 import { ItemPicker } from "../components/ItemPicker";
+import { NameDrawing, TemplatePicker, type Drawing } from "../components/PlanAdd";
 import { PlaceSheet } from "../components/PlaceSheet";
 import { findSelection, groupOf, PlanInspector } from "../components/PlanInspector";
 import { PlanSvg, type Drafts } from "../components/PlanSvg";
-import { Async, Button, Chip, IconButton, Skeleton } from "../components/ui";
+import { Async, Button, Chip, IconButton, Segmented, Skeleton } from "../components/ui";
 import { pct } from "../format";
 import { mapOrder } from "../lib/lost";
+import { bigEnough, roomFor, type DrawKind, type Rect } from "../lib/planDraw";
 import { emptyStack, moveBoxes, planProblems, record, redoStep, undoStep, type EditStack } from "../lib/planEdit";
 import { parseHash, pushedHere, pushParam, replaceParam, setParam, useTitle } from "../lib/route";
 import { isTypingTarget } from "../lib/shortcuts";
-import type { Box, Item, Plan, PlanSaved, PlanWarning } from "../types";
+import { undoCommit } from "../lib/undo";
+import type { Box, Item, Plan, PlanPlacesAdded, PlanSaved, PlanWarning } from "../types";
 
 /** The map is the 2D floor plan (spec 048 retired the 3D view and the photo map). Old links with
  * `?tab=3d` or `?tab=photos` open the plan. */
@@ -111,6 +114,12 @@ function PlanTab({ plan, place, onPlace }: { plan: Plan; place: string | null; o
   const [warnings, setWarnings] = useState<PlanWarning[]>([]);
   const [flash, setFlash] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Add to plan (spec 041): what you're drawing, the box waiting for its name, and what was just added
+  const [adding, setAdding] = useState<DrawKind | null>(null);
+  const [drawing, setDrawing] = useState<Drawing | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [slip, setSlip] = useState<string | null>(null);
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const editor = useRef<HTMLDivElement>(null);
   const nameOf = (id: string) => plan.rooms.find((r) => r.id === id)?.name ?? id;
   const summary = place ? placeSummary(plan, place) : null;
@@ -157,6 +166,48 @@ function PlanTab({ plan, place, onPlace }: { plan: Plan; place: string | null; o
     const t = window.setTimeout(() => setFlash(null), 2600);
     return () => window.clearTimeout(t);
   }, [flash]);
+
+  useEffect(() => {
+    if (!fresh.size) return;
+    const t = window.setTimeout(() => setFresh(new Set()), 3000);
+    return () => window.clearTimeout(t);
+  }, [fresh]);
+
+  useEffect(() => {
+    if (!adding) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.querySelector("dialog[open]") && !isTypingTarget(e.target as HTMLElement | null)) setAdding(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [adding]);
+
+  function startAdding() {
+    onPlace(null);
+    setSlip(null);
+    setAdding(plan.rooms.length ? adding ?? "zone" : "room");
+  }
+
+  function onDrawn(rect: Rect) {
+    if (!adding) return;
+    const hit = adding === "zone" ? roomFor(plan, rect) : null;
+    if (adding === "zone" && !hit) { setSlip("Draw furniture inside a room."); return; }
+    const box = hit?.rect ?? rect;
+    if (!bigEnough(box, adding)) { setSlip(adding === "room" ? "That's too small for a room. Drag from corner to corner." : "That's too small. Drag from corner to corner."); return; }
+    setSlip(null);
+    setDrawing({ kind: adding, rect: box, room: hit?.room ?? null });
+  }
+
+  function added(res: PlanPlacesAdded) {
+    setDrawing(null);
+    setPicking(false);
+    setWarnings(res.warnings);
+    setFresh(new Set(res.created.map((c) => c.id)));
+    const first = res.created[0];
+    const name = res.created.filter((c) => c.kind === first.kind).length === 1 ? first.name : res.label;
+    changed(`Added ${name}${res.spots ? ` with ${res.spots} ${res.spots === 1 ? "spot" : "spots"}` : ""}`,
+      { scopes: ["places"], undo: undoCommit(res.commit, ["places"]) });
+  }
 
   // Keys while editing: ⌘/Ctrl+Z and Shift+⌘/Ctrl+Z (or Ctrl+Y) step through unsaved edits, before the app's own
   // Undo (which takes back the last saved change) hears them; arrows nudge the selected box.
@@ -229,7 +280,11 @@ function PlanTab({ plan, place, onPlace }: { plan: Plan; place: string | null; o
     }
   }
 
-  const hint = editing
+  const hint = adding ? slip ?? (adding === "room"
+    ? "Drag from one corner of the room to the other. It snaps to the walls you've drawn."
+    : "Drag inside a room, from one corner of the furniture to the other. It snaps to walls and other furniture.")
+    : plan.rooms.length === 0 ? "Nothing's on the plan yet. Draw your first room, or start from a template."
+    : editing
     ? "Tap a box to select it. Drag it to move it, drag its handles to resize it. Snaps to 5 cm."
     : plan.unsaved ? `${plan.unsaved} places aren't drawn yet, so they're shown in a suggested spot (dashed).`
     : "Metres, from above. Tap a room to zoom in, tap a piece of furniture to open it. Pinch or Ctrl/⌘ + scroll to zoom.";
@@ -238,9 +293,9 @@ function PlanTab({ plan, place, onPlace }: { plan: Plan; place: string | null; o
     <div className={place && !editing ? "map-with-place has-place" : "map-with-place"}>
     <section className="panel plan-panel">
       <div className="row between">
-        <p className="muted small">{hint}</p>
+        <p className={slip && adding ? "small" : "muted small"} role={adding ? "status" : undefined}>{hint}</p>
         <div className="row">
-          {!editing && plan.unsaved > 0 && <Button size="sm" onClick={() => save(true)}>Keep suggested layout</Button>}
+          {!editing && !adding && plan.unsaved > 0 && <Button size="sm" onClick={() => save(true)}>Keep suggested layout</Button>}
           {editing ? (
             <>
               <Button size="sm" variant="ghost" onClick={stopEditing}>Discard</Button>
@@ -248,13 +303,27 @@ function PlanTab({ plan, place, onPlace }: { plan: Plan; place: string | null; o
                 hint={blocking.length ? "Move it back inside its room first" : undefined}
                 onClick={() => save(false)}>{dirty ? `Save ${dirty} ${dirty === 1 ? "change" : "changes"}` : "Save"}</Button>
             </>
-          ) : <Button size="sm" icon="edit" onClick={() => { setEditing(true); onPlace(null); }}>Edit layout</Button>}
+          ) : !adding && (
+            <>
+              <Button size="sm" icon="plus" onClick={startAdding}>Add to plan</Button>
+              {plan.rooms.length > 0 && <Button size="sm" icon="edit" onClick={() => { setEditing(true); onPlace(null); }}>Edit layout</Button>}
+            </>
+          )}
         </div>
       </div>
+      {adding && (
+        <div className="plan-bar" role="group" aria-label="Add to the plan">
+          <Segmented options={[{ id: "room", label: "Room" }, { id: "zone", label: "Furniture" }]} value={adding} label="What to draw"
+            onChange={(k) => { setAdding(k); setSlip(null); }} />
+          <Button size="sm" icon="box" onClick={() => setPicking(true)}>Templates</Button>
+          <Button size="sm" variant="primary" className="push" onClick={() => setAdding(null)}>Done</Button>
+        </div>
+      )}
       <div className={editing ? "plan-editor editing" : "plan-editor"} ref={editor}>
         <div className="plan-wrap">
-          <PlanSvg plan={plan} mode={editing ? "edit" : "view"} drafts={live}
-            selected={editing ? editSel : place} flash={flash} searchOrder={pins} current={pins?.[0]?.location ?? null}
+          <PlanSvg plan={plan} mode={editing ? "edit" : adding ? "draw" : "view"} drafts={live}
+            drawKind={adding ?? undefined} onDrawn={onDrawn} drawn={drawing?.rect ?? null} fresh={fresh}
+            selected={editing ? editSel : place} flash={flash} searchOrder={adding ? undefined : pins} current={pins?.[0]?.location ?? null}
             onSelect={editing ? setEditSel : (id) => onPlace(id === place ? null : id)}
             onDragStart={() => { state.current.dragBefore = state.current.drafts; state.current.dragRecorded = false; }}
             onDragEnd={() => { state.current.dragBefore = null; }}
@@ -289,6 +358,8 @@ function PlanTab({ plan, place, onPlace }: { plan: Plan; place: string | null; o
           </div>
         </div>
       )}
+      <NameDrawing drawing={drawing} onClose={() => setDrawing(null)} onSaved={added} />
+      <TemplatePicker open={picking} plan={plan} near={place} onClose={() => setPicking(false)} onSaved={added} />
       {plan.away.length > 0 && (
         <div className="away-strip">
           <span className="eyebrow">Away from home</span>
