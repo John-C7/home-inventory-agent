@@ -1,6 +1,6 @@
 # 041: Draw your home, and start from templates
 
-**Repo:** lastseen   **Status:** in progress   **Date:** 2026-12-26
+**Repo:** lastseen   **Status:** done   **Date:** 2026-12-26
 **Depends on:** 014 (plan), 028 (undo), 031 (zoom, editor), 040 (B-17 to B-19), 047 (`create_places`)
 **Decisions:** ADR-0022
 

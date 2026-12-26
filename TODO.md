@@ -22,7 +22,7 @@ Follow-up items for **home-inventory-agent** (`lastseen`), covering git storage/
 ---
 
 ## 3. Visuals & Graphics *(Deferred)*
-- [ ] **Interactive plan drawing & templates (Spec 041):** Rubber-band room drawing, wall snapping, and furniture/home templates.
+- [x] **Interactive plan drawing & templates (Spec 041):** Rubber-band room and furniture drawing, wall snapping with a size badge, furniture/room/home templates in one undoable commit.
 - [ ] **Plan drag-and-drop & heat layer (Spec 043):** Drag items between places directly on the 2D plan and visualize a "where things get lost" heat layer from `searches/` history.
 - [ ] **Future graphics pass:** Any additional 2D/visual polish after core inventory and agent workflows are complete.
 

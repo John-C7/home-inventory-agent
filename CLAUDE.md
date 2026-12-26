@@ -3,8 +3,8 @@
 Home object memory: catalogue + places + git-versioned sightings + search + a probabilistic locator,
 plus a 2D floor plan, a usage tracker, a wardrobe, checklists, events, a browsable commit history, habits learnt from
 history and an assistant pack (one file for a phone's AI chat, and its journal imported back), with a React dashboard.
-Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 040, and 046–052 are built;
-015, 019 and 022 were retired by 048; 024–026 are planned, and iteration 6 reserves 036–039 and 041–045 with no spec folder
+Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 040, 041, and 046–052 are built;
+015, 019 and 022 were retired by 048; 024–026 are planned, and iteration 6 reserves 036–039 and 042–045 with no spec folder
 yet: see `docs/roadmap.md`). `docs/architecture.md` explains the modules iteration by iteration; read its "Iteration 5"
 section before changing undo, lost mode, loans, bulk add or the web shell, and "Iteration 6, first slice" before changing
 patterns, the pack, the journal import or Get started.
@@ -55,6 +55,9 @@ patterns, the pack, the journal import or Get started.
 - Storage compaction & hot cache (050, ADR-0020): `WorldRepo.compact()` runs lossless `repack -a -d` + `commit-graph write --changed-paths`; `WorldCache` (`cache.py`) is strictly in-memory and keyed by `HEAD`, never writing files into `data/` on read.
 - Containers, stock & reminders (051, ADR-0021): `is_container`, `container`, and `inventory` are in `OPTIONAL_ITEM_KEYS`. Moving a container writes materialised sightings for its nested non-loaned descendants in one undoable commit; `locator.py` stays untouched (`[HAND]`).
 - AI Agent Bridge (052, ADR-0010): `agent_tools.py` + `mcp_server.py` expose read-only tools and two-step `preview_inventory_action` → `apply_inventory_action` writes attributed with `Via: mcp` or `Via: agent`.
+- Drawing and templates (041, ADR-0022): `add_places` writes places *with their boxes* in one `place: add …` commit and never
+  reuses a name (that's `create_places`, 047). Undoing a `place: add` writes `locations.yaml` without what it made, and
+  refuses while anything uses one of them. Drawing maths is pure in `lib/planDraw.ts`; a new template is data in `lib/planTemplates.ts`.
 - Get started (047): `create_places` is one commit and reuses same-named places; the sample is marked by
   `data/config/sample.json`, and `leave_sample()` only ever moves a repo carrying that marker to `data/set-aside/`.
 
@@ -67,5 +70,5 @@ patterns, the pack, the journal import or Get started.
 - Tests use real git and real SQLite in temp dirs (see `tests/conftest.py`). No mocks of the world repo.
 - **Never commit `data/`, real photos of a home, or anything personal.** Screenshots only show the sample home.
 - Learner-owned code: `backend/lastseen/locator.py` is the owner's exercise to rewrite (spec 010). Don't rewrite it unless asked. Propose changes as a diff with reasoning. Tasks tagged [HAND] in `specs/*/tasks.md` are the owner's too.
-- Record non-obvious decisions as ADRs in `docs/adr/` (context, options, decision, consequences, revisit-when). The next free number is 0020; 0008 is reserved for merging duplicates (PROMPTS.md §3). Check the folder before naming one in a plan: the iteration-5 drafts guessed numbers that were taken.
+- Record non-obvious decisions as ADRs in `docs/adr/` (context, options, decision, consequences, revisit-when). The next free number is 0023; 0008 is reserved for merging duplicates (PROMPTS.md §3). Check the folder before naming one in a plan: the iteration-5 drafts guessed numbers that were taken.
 - Finishing a spec: set its status line to done, record anything that differs from the plan under "Deviations" in its plan.md, add its row to the README table and `docs/roadmap.md`, its modules, data and verbs to `docs/architecture.md`, and any new rule here. Run the full `uv run pytest -q`, `npx tsc -b && npm run build` in `web/`, and `scripts/check-scenarios.sh`.
