@@ -35,6 +35,27 @@ sequenceDiagram
 - One save runs git 5 times and took 0.12 to 0.16 s in a test. That's fine for a home.
 - **Still slow at times:** packing runs inside every 250th save. That's [weak point 3](../design-note.md#weak-points-in-todays-code).
 
+## Photos and settings
+
+These live outside git, so each is written beside its place and moved over it (spec 056, ADR-0028).
+
+```mermaid
+flowchart LR
+  subgraph photo["A photo"]
+    up["Upload"] --> shrink["Shrink it,<br/>off the main thread"] --> plock["Photo lock"] --> whole{"Same file<br/>there already?"}
+    whole -- "yes" --> touch["Mark it new"]
+    whole -- "no, or cut off" --> pwrite["Write beside,<br/>move into place"]
+    clean["Clean-up"] --> old{"Unused and older<br/>than a day?"} -- "yes" --> plock2["Photo lock,<br/>remove"]
+  end
+  subgraph setting["A setting"]
+    change["A change"] --> slock["Settings lock"] --> read["Read"] --> swrite["Write beside,<br/>move into place"]
+    slow["Send a reminder,<br/>push a backup"] -- "when it's done" --> slock
+  end
+
+  classDef app fill:#dbeafe,stroke:#2563eb,color:#0f172a
+  class up,shrink,plock,whole,touch,pwrite,clean,old,plock2,change,slock,read,swrite,slow app
+```
+
 ## Reading: "where are my keys?"
 
 ```mermaid

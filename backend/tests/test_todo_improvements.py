@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from lastseen import integrations as integrations_module
 from lastseen import reminders as reminders_module
 from lastseen import sync as sync_module
 from lastseen.api import create_app
-from lastseen.photos import store_photo
+from lastseen.photos import blob_files, store_photo
 from lastseen.service import World
 from lastseen.util import now
 
@@ -123,6 +124,9 @@ def test_prune_orphan_blobs_dry_run_and_apply(world):
     keep = store_photo(world.blobs, make_jpg((10, 20, 30)))
     orphan = store_photo(world.blobs, make_jpg((200, 100, 50)))
     world.create_item({"name": "Camera", "location": ids["shelf"], "photo": keep["sha"]})
+    two_days_ago = time.time() - 2 * 24 * 3600
+    for p in blob_files(world.blobs):
+        os.utime(p, (two_days_ago, two_days_ago))             # clean-up leaves newer ones (spec 056)
 
     dry = world.prune_orphan_blobs(dry_run=True)
     assert dry["dry_run"] is True

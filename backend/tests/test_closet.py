@@ -2,7 +2,9 @@
 import hashlib
 import io
 import json
+import os
 import re
+import time
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +16,7 @@ from .conftest import git
 from lastseen import closet, vision
 from lastseen.backup import export_archive, restore_archive
 from lastseen.errors import DomainError
+from lastseen.photos import blob_files
 from lastseen.service import World
 
 SHIRT = [(36, 15), (15, 26), (8, 45), (23, 50), (27, 43), (27, 87), (73, 87), (73, 43), (77, 50), (92, 45), (85, 26), (64, 15)]
@@ -193,6 +196,9 @@ def test_backups_carry_the_pictures(world, tmp_path):
     world.rebuild()
     assert world.store.snapshot() == before
     left_out = world.digitise(data(scene(closet.COLOURS["pink"])))
+    two_days_ago = time.time() - 2 * 24 * 3600
+    for p in blob_files(world.blobs):
+        os.utime(p, (two_days_ago, two_days_ago))             # clean-up leaves newer ones (spec 056)
     orphans = {o["sha"] for o in world.prune_orphan_blobs()["orphans"]}
     assert orphans == {left_out["photo"], left_out["picture"]}
     m = export_archive(world.data_dir, tmp_path / "b.tar.gz")

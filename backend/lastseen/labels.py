@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from .errors import DomainError
 from .guard import LOOPBACK, name_allowed
+from .safefile import read_text, write_atomic
 
 MAX_BASE = 100
 
@@ -53,7 +54,7 @@ def reach(base: str | None, allowed: tuple[str, ...]) -> str | None:
 
 def load(data_dir: Path, allowed: tuple[str, ...]) -> dict:
     try:
-        raw = json.loads(_path(data_dir).read_text(encoding="utf-8"))
+        raw = json.loads(read_text(_path(data_dir)))
         base = clean_base(raw.get("base")) if isinstance(raw, dict) else None
     except (OSError, ValueError, AttributeError, DomainError):
         base = None
@@ -62,7 +63,5 @@ def load(data_dir: Path, allowed: tuple[str, ...]) -> dict:
 
 def save(data_dir: Path, value: str | None, allowed: tuple[str, ...]) -> dict:
     base = clean_base(value)
-    path = _path(data_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"base": base}) + "\n", encoding="utf-8")
+    write_atomic(_path(data_dir), (json.dumps({"base": base}) + "\n").encode("utf-8"))
     return load(data_dir, allowed)

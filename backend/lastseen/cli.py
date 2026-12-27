@@ -203,7 +203,8 @@ def main(argv: list[str] | None = None) -> None:
         res = world.prune_orphan_blobs(dry_run=not args.apply)
         verb = "Removed" if not res["dry_run"] else "Found"
         print(f"{verb} {_plural(res['orphan_count'], 'orphan photo', 'orphan photos')} "
-              f"({res['reclaimed_bytes']:,} B; {res['referenced_count']} referenced).")
+              f"({res['reclaimed_bytes']:,} B; {res['referenced_count']} referenced; "
+              f"{res['recent_count']} newer than a day left alone).")
         return
     if args.cmd == "models":
         from .vision import ModelError

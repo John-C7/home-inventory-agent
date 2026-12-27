@@ -12,6 +12,8 @@ from collections import Counter, OrderedDict
 from pathlib import Path
 from typing import Any, Callable
 
+from .safefile import write_atomic
+
 
 class WorldCache:
     """Thread-safe multi-tier cache keyed by the world repo's `HEAD` commit sha."""
@@ -119,10 +121,7 @@ class WorldCache:
         """Atomically persist LFU counters to `path` (called explicitly, never during GET reads)."""
         path = Path(path)
         data = self.export_frequencies(max_entries=max_entries)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
-        tmp.replace(path)
+        write_atomic(path, (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8"))
         return data
 
     def load_from_file(self, path: Path) -> bool:

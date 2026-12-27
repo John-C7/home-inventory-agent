@@ -8,15 +8,17 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import os
 import secrets
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
 from .errors import DomainError
+from .safefile import locked, read_text, read_to_change, settings_lock, write_atomic
+from .worldrepo import WorldWriteError
 
 COOKIE = "lastseen_device"
 COOKIE_AGE = 400 * 24 * 3600                              # the longest Chrome keeps a cookie
@@ -43,25 +45,51 @@ class Devices:
         self._lock = threading.Lock()
         self._code: tuple[str, float] | None = None
         self._tries = 0
-        self._devices = self._read()
+        self._devices: list[dict] = []
+        self._seen: tuple | None = None                  # which version of the file `_devices` came from
+        self._refresh()
 
-    def _read(self) -> list[dict]:
+    @staticmethod
+    def _valid(raw) -> list[dict]:
+        rows = raw.get("devices") if isinstance(raw, dict) else None
+        return [d for d in rows if isinstance(d, dict) and all(isinstance(d.get(k), str) for k in ("id", "name", "hash"))] \
+            if isinstance(rows, list) else []
+
+    def _stamp(self) -> tuple | None:
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))["devices"]
-            return [d for d in raw if isinstance(d, dict) and all(isinstance(d.get(k), str) for k in ("id", "name", "hash"))]
-        except (OSError, ValueError, KeyError, TypeError):
-            return []                                      # unreadable: nobody is paired, never everybody
+            s = self.path.stat()
+        except FileNotFoundError:
+            return None
+        return (s.st_mtime_ns, s.st_size, s.st_ino)
 
-    def _write(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps({"devices": self._devices}, indent=1) + "\n")
-        os.replace(tmp, self.path)
+    def _refresh(self) -> None:
+        """Pick up what another program wrote, so a phone removed there stays removed here. Never waits: it runs on every
+        request a phone makes."""
+        try:
+            stamp = self._stamp()
+            if stamp == self._seen:
+                return
+            raw = None if stamp is None else json.loads(read_text(self.path, patience=0))
+        except ValueError:
+            raw = None                                     # unreadable: nobody is paired, never everybody
+        except OSError:
+            return                                         # in use just now: the next request looks again
+        self._devices, self._seen = self._valid(raw), stamp
+
+    @contextmanager
+    def _changing(self) -> Iterator[None]:
+        """Read the file, change it, write it, with no other program in between."""
+        with settings_lock(self.path.parent.parent):
+            self._devices = self._valid(read_to_change(self.path))
+            yield
+
+    def _write(self, **how) -> None:
+        write_atomic(self.path, (json.dumps({"devices": self._devices}, indent=1) + "\n").encode("utf-8"), mode=0o600, **how)
+        self._seen = self._stamp()
 
     def list(self) -> list[dict]:
         with self._lock:
+            self._refresh()
             return [{k: d.get(k) for k in ("id", "name", "paired_at", "last_used")} for d in self._devices]
 
     def new_code(self) -> str:
@@ -83,15 +111,16 @@ class Devices:
                 if self._tries >= MAX_TRIES:
                     self._code = None
                 raise DomainError(403, "bad_code", BAD_CODE)
-            before = self._find(old_key)
-            kept = [d for d in self._devices if d is not before]
-            if len(kept) >= MAX_DEVICES:
-                raise DomainError(409, "too_many_devices", f"lastseen knows {MAX_DEVICES} phones already. Remove one first.")
-            self._code = None
-            key, today = secrets.token_urlsafe(32), date.today().isoformat()
-            device = {"id": secrets.token_hex(4), "name": name, "hash": _hash(key), "paired_at": today, "last_used": today}
-            self._devices = [*kept, device]
-            self._write()
+            with self._changing():
+                before = self._find(old_key)
+                kept = [d for d in self._devices if d is not before]
+                if len(kept) >= MAX_DEVICES:
+                    raise DomainError(409, "too_many_devices", f"lastseen knows {MAX_DEVICES} phones already. Remove one first.")
+                self._code = None
+                key, today = secrets.token_urlsafe(32), date.today().isoformat()
+                device = {"id": secrets.token_hex(4), "name": name, "hash": _hash(key), "paired_at": today, "last_used": today}
+                self._devices = [*kept, device]
+                self._write()
         return {"id": device["id"], "name": name}, key
 
     def _find(self, key: str | None) -> dict | None:
@@ -102,17 +131,27 @@ class Devices:
 
     def knows(self, key: str | None) -> bool:
         with self._lock:
+            self._refresh()
             d = self._find(key)
             if d and d.get("last_used") != date.today().isoformat():
-                d["last_used"] = date.today().isoformat()
-                try:
-                    self._write()
-                except OSError:
-                    pass                                   # only the "last used" day; the phone is still paired
+                self._note_use(d["id"])
             return d is not None
 
+    def _note_use(self, device_id: str) -> None:
+        """Only the "last used" day, so it is skipped rather than waited for: the phone is paired either way."""
+        try:
+            with locked(self.path.parent / ".settings.lock", wait=0):
+                devices = self._valid(json.loads(read_text(self.path, patience=0)))
+                for d in devices:
+                    if d["id"] == device_id:
+                        d["last_used"] = date.today().isoformat()
+                        self._devices = devices
+                        self._write(patience=0)
+        except (OSError, ValueError, WorldWriteError):
+            pass
+
     def remove(self, device_id: str) -> None:
-        with self._lock:
+        with self._lock, self._changing():
             kept = [d for d in self._devices if d["id"] != device_id]
             if len(kept) == len(self._devices):
                 raise DomainError(404, "not_found", "That phone isn't paired any more.")

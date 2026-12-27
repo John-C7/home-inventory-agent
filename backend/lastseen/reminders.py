@@ -21,7 +21,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .errors import DomainError
+from .safefile import read_text, read_to_change, settings_lock, write_atomic
 from .util import iso, now, parse_dt
+from .worldrepo import WorldWriteError
 
 log = logging.getLogger("lastseen.reminders")
 WEBHOOK_MASK = "•••"
@@ -170,7 +172,7 @@ def load_config(data_dir: Path) -> dict[str, Any]:
     if not path.is_file():
         return base
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(read_text(path))
         if isinstance(raw, dict):
             base.update(raw)
     except (OSError, ValueError):
@@ -178,33 +180,40 @@ def load_config(data_dir: Path) -> dict[str, Any]:
     return base
 
 
+def _load_to_change(data_dir: Path) -> dict[str, Any]:
+    """Call with `settings_lock` held."""
+    return default_config() | (read_to_change(reminders_config_path(data_dir)) or {})
+
+
 def save_config(data_dir: Path, patch: dict[str, Any]) -> dict[str, Any]:
-    cfg = load_config(data_dir)
+    changes: dict[str, Any] = {}
     if "enabled" in patch and patch["enabled"] is not None:
-        cfg["enabled"] = bool(patch["enabled"])
+        changes["enabled"] = bool(patch["enabled"])
     if "interval_minutes" in patch and patch["interval_minutes"] is not None:
         val = int(patch["interval_minutes"])
         if not 5 <= val <= 10_080:
             raise DomainError(422, "validation_error", "interval_minutes must be between 5 and 10080.")
-        cfg["interval_minutes"] = val
+        changes["interval_minutes"] = val
     if "min_priority" in patch and patch["min_priority"] is not None:
         val = int(patch["min_priority"])
         if not 1 <= val <= 6:
             raise DomainError(422, "validation_error", "min_priority must be between 1 (urgent) and 6 (all).")
-        cfg["min_priority"] = val
+        changes["min_priority"] = val
     if "webhook_url" in patch:
         raw_patch = (patch["webhook_url"] or "").strip()
         if WEBHOOK_MASK in raw_patch:
             pass  # keep existing URL when the masked placeholder is echoed back
         elif not raw_patch:
-            cfg["webhook_url"] = None
+            changes["webhook_url"] = None
         else:
             validate_webhook_url(raw_patch, resolve_dns=True, fail_on_dns_error=False)
-            cfg["webhook_url"] = raw_patch
+            changes["webhook_url"] = raw_patch
     if "muted_kinds" in patch and patch["muted_kinds"] is not None:
-        cfg["muted_kinds"] = _normalize_muted_kinds(patch["muted_kinds"])
-    cfg["snoozed"] = active_snoozes(cfg.get("snoozed"))
-    _write_config(data_dir, cfg)
+        changes["muted_kinds"] = _normalize_muted_kinds(patch["muted_kinds"])
+    with settings_lock(data_dir):
+        cfg = _load_to_change(data_dir) | changes
+        cfg["snoozed"] = active_snoozes(cfg.get("snoozed"))
+        _write_config(data_dir, cfg)
     return cfg
 
 
@@ -223,27 +232,25 @@ def set_snooze(
     clean_id = (item_id or "").strip()
     if not clean_id or len(clean_id) > 120:
         raise DomainError(422, "validation_error", "item_id must be a non-empty string (at most 120 characters).")
+    if not clear and (isinstance(hours, bool) or not isinstance(hours, int) or not 1 <= hours <= MAX_SNOOZE_HOURS):
+        raise DomainError(422, "validation_error", f"hours must be a whole number between 1 and {MAX_SNOOZE_HOURS}.")
     ref = at or now()
-    cfg = load_config(data_dir)
-    snoozed = active_snoozes(cfg.get("snoozed"), at=ref)
-    key = f"{kind}:{clean_id}"
-    if clear:
-        snoozed.pop(key, None)
-    else:
-        if isinstance(hours, bool) or not isinstance(hours, int) or not 1 <= hours <= MAX_SNOOZE_HOURS:
-            raise DomainError(422, "validation_error", f"hours must be a whole number between 1 and {MAX_SNOOZE_HOURS}.")
-        snoozed[key] = iso(ref + timedelta(hours=hours))
-    cfg["snoozed"] = snoozed
-    _write_config(data_dir, cfg)
+    with settings_lock(data_dir):
+        cfg = _load_to_change(data_dir)
+        snoozed = active_snoozes(cfg.get("snoozed"), at=ref)
+        key = f"{kind}:{clean_id}"
+        if clear:
+            snoozed.pop(key, None)
+        else:
+            snoozed[key] = iso(ref + timedelta(hours=hours))
+        cfg["snoozed"] = snoozed
+        _write_config(data_dir, cfg)
     return cfg
 
 
 def _write_config(data_dir: Path, cfg: dict[str, Any]) -> None:
-    path = reminders_config_path(data_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(cfg, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
-    tmp.replace(path)
+    """Call with `settings_lock` held."""
+    write_atomic(reminders_config_path(data_dir), (json.dumps(cfg, indent=2, sort_keys=True) + "\n").encode("utf-8"))
 
 
 def build_digest(world, min_priority: int = 3, at: datetime | None = None) -> dict[str, Any]:
@@ -332,19 +339,27 @@ def dispatch_reminders(
         raise DomainError(502, "webhook_failed", f"Reminder webhook delivery failed: {exc}") from None
 
     sent_at = iso(now())
-    cfg["last_sent_at"] = sent_at
-    cfg["last_digest_hash"] = digest["digest_hash"]
-    history = list(cfg.get("history") or [])
-    history.insert(0, {
-        "sent_at": sent_at,
-        "count": digest["count"],
-        "digest_hash": digest["digest_hash"],
-        "status_code": status_code,
-    })
-    cfg["history"] = history[:25]
-    _write_config(world.data_dir, cfg)
+    recorded = True
+    try:
+        with settings_lock(world.data_dir):
+            cfg = _load_to_change(world.data_dir)    # read again: you may have snoozed something while it was on its way
+            cfg["last_sent_at"] = sent_at
+            cfg["last_digest_hash"] = digest["digest_hash"]
+            history = list(cfg.get("history") or [])
+            history.insert(0, {
+                "sent_at": sent_at,
+                "count": digest["count"],
+                "digest_hash": digest["digest_hash"],
+                "status_code": status_code,
+            })
+            cfg["history"] = history[:25]
+            _write_config(world.data_dir, cfg)
+    except (OSError, WorldWriteError) as exc:       # it was delivered: don't answer as if nothing happened
+        log.warning("Reminder was delivered but couldn't be noted, so it may be sent again: %s", exc)
+        recorded = False
     return digest | {
         "delivered": True,
+        "recorded": recorded,
         "status_code": status_code,
         "sent_at": sent_at,
         "webhook_url": target_url,
