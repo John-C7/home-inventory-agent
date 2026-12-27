@@ -222,7 +222,8 @@ def test_a_preview_writes_nothing_and_says_what_each_line_would_do(sample):
 
 @sc("SC-046-08")
 def test_applying_makes_one_attributed_commit_per_line_at_its_time(sample):
-    t = (now() - timedelta(hours=2)).replace(second=0)
+    # Recent, so the journal is newer than what the sample home did today. Two hours back wasn't, at some times of day.
+    t = (now() - timedelta(minutes=6)).replace(second=0)
     text = _lines((t, "put water bottle in the car"), (t + timedelta(minutes=5), "used steve madden watch"))
     before = int(git(sample, "rev-list", "--count", "HEAD"))
     out = sample.journal_apply(text)
