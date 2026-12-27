@@ -63,8 +63,4 @@ The checking half exists already: `lastseen export` rebuilds its own copy and co
 
 ## Photos and settings, made safe
 
-| Today | Improved |
-|---|---|
-| A photo is written straight to its final name. If that's cut off, uploading it again doesn't repair it | Write to a temporary name, then rename. Replace a file that doesn't match its hash |
-| Clean-up removes any photo nothing refers to, even one you uploaded a moment ago | Leave photos younger than a day. Uploading a photo again counts as new |
-| Two changes to a settings file at once: the last one wins | Read, change and write under one lock |
+Built (spec 056): see [how it works today](../as-built/3-saving-and-reading.md#photos-and-settings).

@@ -1088,6 +1088,7 @@ export interface BlobPruneResult {
   dry_run: boolean;
   referenced_count: number;
   orphan_count: number;
+  recent_count: number;
   reclaimed_bytes: number;
   orphans: { sha: string; bytes: number }[];
 }

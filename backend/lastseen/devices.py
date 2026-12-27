@@ -8,7 +8,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import os
 import secrets
 import threading
 import time
@@ -17,6 +16,7 @@ from datetime import date
 from pathlib import Path
 
 from .errors import DomainError
+from .safefile import read_text, write_atomic
 
 COOKIE = "lastseen_device"
 COOKIE_AGE = 400 * 24 * 3600                              # the longest Chrome keeps a cookie
@@ -47,18 +47,13 @@ class Devices:
 
     def _read(self) -> list[dict]:
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))["devices"]
+            raw = json.loads(read_text(self.path))["devices"]
             return [d for d in raw if isinstance(d, dict) and all(isinstance(d.get(k), str) for k in ("id", "name", "hash"))]
         except (OSError, ValueError, KeyError, TypeError):
             return []                                      # unreadable: nobody is paired, never everybody
 
     def _write(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps({"devices": self._devices}, indent=1) + "\n")
-        os.replace(tmp, self.path)
+        write_atomic(self.path, (json.dumps({"devices": self._devices}, indent=1) + "\n").encode("utf-8"), mode=0o600)
 
     def list(self) -> list[dict]:
         with self._lock:

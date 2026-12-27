@@ -174,7 +174,7 @@ function StorageAndCacheSection() {
 
       <div className="settings-subgroup">
         <h3 className="sub-title">Orphan photo blobs</h3>
-        <p className="small muted">Find photo files in <code>data/blobs/</code> that are no longer referenced by any item or sighting.</p>
+        <p className="small muted">Find photo files in <code>data/blobs/</code> that are no longer referenced by any item or sighting. Anything uploaded in the last day is left alone.</p>
         <div className="row wrap">
           <Button size="sm" busy={gate.busy("prune-scan")} onClick={() => void runPrune(false)}>Scan orphan blobs</Button>
           {pruneResult && pruneResult.dry_run && pruneResult.orphan_count > 0 && (
@@ -186,7 +186,7 @@ function StorageAndCacheSection() {
         {pruneResult && (
           <p className="small muted" role="status">
             {pruneResult.orphan_count === 0
-              ? `No orphan blobs found (${pruneResult.referenced_count} referenced).`
+              ? `No orphan blobs to clean up (${pruneResult.referenced_count} referenced${pruneResult.recent_count ? `, ${pruneResult.recent_count} newer than a day` : ""}).`
               : pruneResult.dry_run
                 ? `Found ${pruneResult.orphan_count} orphan ${pruneResult.orphan_count === 1 ? "blob" : "blobs"} using ${formatBytes(pruneResult.reclaimed_bytes)} (${pruneResult.referenced_count} referenced).`
                 : `Deleted ${pruneResult.orphan_count} orphan ${pruneResult.orphan_count === 1 ? "blob" : "blobs"}, reclaiming ${formatBytes(pruneResult.reclaimed_bytes)}.`}

@@ -939,9 +939,9 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
         return world.create_event(data, save_routine=save)       # one commit, routine included (SC-040-10)
 
     @app.post("/api/events/photo", status_code=201)
-    async def event_photo(file: UploadFile = File(...)):
-        data = await file.read(MAX_BYTES + 1)
-        return world.event_photo(data)
+    def event_photo(file: UploadFile = File(...)):
+        # A plain `def`, here and on /api/photos: shrinking a picture takes a moment (spec 056).
+        return world.event_photo(file.file.read(MAX_BYTES + 1))
 
     @app.get("/api/events/suggest")
     def event_suggest(at: str | None = None):
@@ -1177,10 +1177,9 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
 
     # ── photos ──────────────────────────────────────────────────────────────
     @app.post("/api/photos", status_code=201)
-    async def upload_photo(file: UploadFile = File(...)):
-        data = await file.read(MAX_BYTES + 1)
+    def upload_photo(file: UploadFile = File(...)):
         try:
-            info = store_photo(world.blobs, data)
+            info = store_photo(world.blobs, file.file.read(MAX_BYTES + 1))
         except PhotoError as exc:
             raise DomainError(exc.status, exc.code, exc.detail) from exc
         return info | {"url": f"/api/photos/{info['sha']}"}

@@ -376,6 +376,14 @@ command line ─ cli.py ─────┘            └───────�
 - `data/.starting.lock` lets one program at a time open or set up the folder (`worldrepo.starting`).
 - `store.py`: `writing()` makes one SQLite transaction of everything a save copies.
 
+## Safe photo and settings files (056, ADR-0028)
+
+- `safefile.py`: `write_atomic` (write beside, sync, move over), `locked`, and `settings_lock` for `data/config/.settings.lock`,
+  held from reading a settings file to writing it back.
+- `photos.py`: `data/.photos.lock` around writing and removing a blob; a blob that doesn't match is rewritten; clean-up leaves
+  blobs younger than `GRACE_S` (a day) and removes old temporary files.
+- `POST /api/photos` and `/api/events/photo` are plain `def`s, so shrinking a picture doesn't hold up other requests.
+
 ## Iteration 6, phone slice (054, ADR-0026)
 
 ```

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import DomainError
+from .safefile import read_text, settings_lock, write_atomic
 from .util import iso, now
 
 REMOTE_NAME = "backup"
@@ -44,7 +45,7 @@ def load_sync_config(data_dir: Path) -> dict[str, Any]:
             "last_synced_head": None,
         }
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(read_text(path))
     except (OSError, ValueError):
         raw = {}
     return {
@@ -58,11 +59,8 @@ def load_sync_config(data_dir: Path) -> dict[str, Any]:
 
 
 def _save_sync_config(data_dir: Path, cfg: dict[str, Any]) -> None:
-    path = sync_config_path(data_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(cfg, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
-    tmp.replace(path)
+    """Call with `settings_lock` held."""
+    write_atomic(sync_config_path(data_dir), (json.dumps(cfg, indent=2, sort_keys=True) + "\n").encode("utf-8"))
 
 
 def configure_sync(
@@ -86,7 +84,7 @@ def configure_sync(
     branch = (branch or "main").strip()
     if not branch or any(c.isspace() for c in branch):
         raise DomainError(422, "validation_error", "branch must be a valid git branch name.")
-    with world._lock:
+    with world._lock, settings_lock(world.data_dir):
         remotes = world.repo.git("remote", check=False).splitlines()
         if REMOTE_NAME in remotes:
             world.repo.git("remote", "set-url", REMOTE_NAME, url)
@@ -135,7 +133,10 @@ def sync_push(world, dry_run: bool = False) -> dict[str, Any]:
         if not dry_run:
             cfg["last_synced_at"] = iso(now())
             cfg["last_synced_head"] = head
-            _save_sync_config(world.data_dir, cfg)
+            with settings_lock(world.data_dir):
+                current = load_sync_config(world.data_dir)        # the remote may have been changed during the push
+                if (current["remote_url"], current["branch"]) == (cfg["remote_url"], cfg["branch"]):
+                    _save_sync_config(world.data_dir, current | {k: cfg[k] for k in ("last_synced_at", "last_synced_head")})
     return cfg | {"head": head, "dry_run": dry_run, "up_to_date": True}
 
 

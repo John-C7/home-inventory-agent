@@ -30,7 +30,7 @@ from .history import HistoryMixin
 from .inventory import InventoryMixin, validate_inventory
 from .lists import ListsMixin
 from .lostmode import LostModeMixin, check_session
-from .photos import blob_files, photo_exists
+from .photos import blob_files, is_recent, photo_exists, remove_if_old, remove_leftovers
 from .placeview import PlaceViewMixin
 from .plan import PlanMixin, carry_box
 from .quick import QuickMixin
@@ -1865,24 +1865,29 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             return res | {"storage": self.storage_stats()}
 
     def prune_orphan_blobs(self, dry_run: bool = True) -> dict:
-        """Find (and optionally delete) photo blobs in `data/blobs/` no longer referenced by `data/world`."""
+        """Find (and optionally delete) photo blobs in `data/blobs/` no longer referenced by `data/world`.
+        One uploaded in the last day is left alone: it may be waiting to be saved (spec 056)."""
         from .backup import referenced_blobs
         with self._lock if dry_run else self.saving():      # no photo goes that a save is about to use
             referenced = referenced_blobs(self.repo.root)
             orphans: list[dict] = []
-            reclaimed = 0
+            reclaimed = recent = 0
             for path in blob_files(self.blobs):
                 sha = path.stem
                 if sha not in referenced:
                     size = path.stat().st_size
+                    if is_recent(path) or (not dry_run and not remove_if_old(self.blobs, path)):
+                        recent += 1
+                        continue
                     orphans.append({"sha": sha, "bytes": size})
                     reclaimed += size
-                    if not dry_run:
-                        path.unlink(missing_ok=True)
+            if not dry_run:
+                remove_leftovers(self.blobs)
             return {
                 "dry_run": dry_run,
                 "referenced_count": len(referenced),
                 "orphan_count": len(orphans),
+                "recent_count": recent,
                 "reclaimed_bytes": reclaimed,
                 "orphans": orphans,
             }
