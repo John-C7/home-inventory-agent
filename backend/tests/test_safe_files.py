@@ -7,13 +7,15 @@ import io
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
-from lastseen import api, events, reminders, sync
+from lastseen import api, events, reminders, safefile, sync
+from lastseen.devices import Devices
 from lastseen.photos import blob_path, store_photo
 
 from .conftest import build_room
@@ -46,7 +48,6 @@ def test_uploading_again_repairs_a_cut_off_photo(tmp_path):
 
 @sc("SC-056-02")
 def test_a_write_that_fails_partway_leaves_the_old_file(tmp_path, monkeypatch):
-    from lastseen import safefile
     path = tmp_path / "config" / "labels.json"
     safefile.write_atomic(path, b"old")
 
@@ -98,6 +99,64 @@ def test_programs_snoozing_at_once_keep_every_snooze(tmp_path):
         _, err = p.communicate(timeout=120)
         assert p.returncode == 0, err
     assert len(reminders.load_config(data)["snoozed"]) == 100
+
+
+@sc("SC-056-04")
+def test_a_phone_removed_by_one_program_stays_removed(tmp_path):
+    first = Devices(tmp_path)
+    _, key = first.pair(first.new_code(), "Old phone")
+    second = Devices(tmp_path)                               # a second server on the same folder
+    second.remove(second.list()[0]["id"])
+    assert not first.knows(key)
+    first.pair(first.new_code(), "New phone")
+    assert [d["name"] for d in Devices(tmp_path).list()] == ["New phone"]
+
+
+@sc("SC-056-08")
+def test_settings_that_cannot_be_read_are_not_replaced_by_defaults(tmp_path, monkeypatch):
+    path = reminders.reminders_config_path(tmp_path)
+    reminders.save_config(tmp_path, {"interval_minutes": 77})
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())    # saved by hand in Windows PowerShell
+    assert reminders.set_snooze(tmp_path, "low_stock", "a")["interval_minutes"] == 77
+
+    real = Path.read_text
+
+    def held(self, *args, **kwargs):
+        if self == path:
+            raise OSError("held by another program")
+        return real(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "read_text", held)
+    with pytest.raises(OSError):
+        reminders.set_snooze(tmp_path, "low_stock", "b")
+    monkeypatch.undo()
+    assert reminders.load_config(tmp_path)["interval_minutes"] == 77
+
+    path.write_text("{half", encoding="utf-8")
+    reminders.set_snooze(tmp_path, "low_stock", "c")
+    assert [p.read_text(encoding="utf-8") for p in path.parent.glob("reminders.json.broken-*")] == ["{half"]
+
+
+@sc("SC-056-02")
+@pytest.mark.skipif(os.name != "nt", reason="only Windows refuses to move a file over an open one")
+def test_a_write_waits_for_a_file_that_is_open(tmp_path):
+    path = tmp_path / "labels.json"
+    safefile.write_atomic(path, b"old")
+    held = open(path, "rb")
+    threading.Timer(0.3, held.close).start()
+    safefile.write_atomic(path, b"new")
+    assert path.read_bytes() == b"new"
+
+
+@sc("SC-056-06")
+def test_a_new_remote_is_not_up_to_date(world, tmp_path, monkeypatch):
+    build_room(world)
+    sync.configure_sync(world, str(tmp_path / "first.git"))
+    real = world.repo.git
+    monkeypatch.setattr(world.repo, "git", lambda *a, **k: "" if a[0] == "push" else real(*a, **k))
+    sync.sync_push(world)
+    assert sync.sync_status(world)["up_to_date"]
+    sync.configure_sync(world, str(tmp_path / "second.git"))
+    assert not sync.sync_status(world)["up_to_date"]
 
 
 @sc("SC-056-05")

@@ -20,6 +20,9 @@ Option 3, `safefile.py`.
   learnt is added to the settings as they are by then, not as they were before it.
 - `data/.photos.lock` is held while a photo is written or removed. Clean-up leaves photos younger than a day, and uploading
   one again counts as new. A file that doesn't match what's uploaded is replaced.
+- A settings file that can't be read is never replaced by defaults: the change fails, and a file that isn't settings any more
+  is kept beside its place as `<name>.broken-<time>`.
+- `devices.json` is read again before every change and when it has changed on disk, so a removal holds in every server.
 - Windows won't move a file that another program has open, so the move is tried again for up to 5 seconds.
 
 ## Consequences

@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from .safefile import locked, write_atomic
+from .safefile import locked, patiently, write_atomic
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_EDGE = 2560
@@ -114,8 +114,8 @@ def store_image(root: Path, img: Image.Image) -> dict:
     sha = hashlib.sha256(out).hexdigest()
     path = blob_path(root, sha, suffix)
     with photo_lock(root):
-        if path.is_file() and path.read_bytes() == out:
-            os.utime(path)                                   # uploaded again: new, as far as clean-up goes
+        if path.is_file() and patiently(path.read_bytes) == out:
+            patiently(lambda: os.utime(path))                # uploaded again: new, as far as clean-up goes
         else:
             write_atomic(path, out)                          # missing, or cut off: write it whole
     return {"sha": sha, "width": img.width, "height": img.height, "bytes": len(out)}
@@ -134,7 +134,7 @@ def remove_if_old(root: Path, path: Path) -> bool:
     with photo_lock(root):
         if not path.is_file() or is_recent(path):
             return False
-        path.unlink()
+        patiently(path.unlink, patience=0.5)        # short: clean-up holds the save gate
         return True
 
 

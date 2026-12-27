@@ -35,6 +35,7 @@ Then  only those older than a day go, and one uploaded again today stays
 ### SC-056-04 Programs changing settings at once keep every change
 Given several programs snoozing different reminders at the same moment
 Then  every snooze is there
+And   a phone removed by one program stays removed in another
 
 ### SC-056-05 A snooze pressed while a reminder is being sent stays
 Given a reminder is on its way to the webhook
@@ -49,3 +50,9 @@ Then  the new place is kept
 ### SC-056-07 Picture work happens off the main thread
 Given an upload of a photo, on its own or with an event
 Then  the picture is shrunk off the thread that answers everyone
+
+### SC-056-08 Settings that can't be read are never replaced by defaults
+Given a settings file that another program holds, or that was saved with a mark at its start
+When  you change a setting
+Then  the settings already there are kept, or nothing is changed
+And   a file that isn't settings any more is kept beside its place

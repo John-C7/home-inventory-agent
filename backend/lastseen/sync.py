@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import DomainError
-from .safefile import read_text, settings_lock, write_atomic
+from .safefile import read_text, read_to_change, settings_lock, write_atomic
 from .util import iso, now
 
 REMOTE_NAME = "backup"
@@ -90,14 +90,16 @@ def configure_sync(
             world.repo.git("remote", "set-url", REMOTE_NAME, url)
         else:
             world.repo.git("remote", "add", REMOTE_NAME, url)
-        prev = load_sync_config(world.data_dir)
+        prev = read_to_change(sync_config_path(world.data_dir)) or {}
+        # A new remote has nothing yet, so what was last sent to the old one says nothing about it.
+        same = (prev.get("remote_url"), prev.get("branch") or "main") == (url, branch)
         cfg = {
             "configured": True,
             "remote_url": url,
             "branch": branch,
             "auto_push_on_compact": bool(auto_push_on_compact),
-            "last_synced_at": prev.get("last_synced_at"),
-            "last_synced_head": prev.get("last_synced_head"),
+            "last_synced_at": prev.get("last_synced_at") if same else None,
+            "last_synced_head": prev.get("last_synced_head") if same else None,
         }
         _save_sync_config(world.data_dir, cfg)
         return cfg
@@ -219,7 +221,7 @@ def export_encrypted_bundle(world, out_path: Path, passphrase: str) -> dict[str,
         raw_bundle = Path(tmp) / "world.bundle"
         world.repo.bundle(raw_bundle)
         enc = encrypt_bytes(raw_bundle.read_bytes(), passphrase)
-        out_path.write_bytes(enc)
+        write_atomic(out_path, enc)
     return {
         "out": str(out_path.resolve()),
         "bytes": len(enc),

@@ -1876,13 +1876,17 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                 sha = path.stem
                 if sha not in referenced:
                     size = path.stat().st_size
-                    if is_recent(path) or (not dry_run and not remove_if_old(self.blobs, path)):
-                        recent += 1
-                        continue
+                    try:
+                        if is_recent(path) or (not dry_run and not remove_if_old(self.blobs, path)):
+                            recent += 1
+                            continue
+                    except OSError:
+                        continue                                   # open in another program: the next clean-up gets it
                     orphans.append({"sha": sha, "bytes": size})
                     reclaimed += size
             if not dry_run:
                 remove_leftovers(self.blobs)
+                remove_leftovers(self.data_dir / "config")
             return {
                 "dry_run": dry_run,
                 "referenced_count": len(referenced),
