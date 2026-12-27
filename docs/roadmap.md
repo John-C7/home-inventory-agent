@@ -20,6 +20,7 @@ and iteration 6 (specs 036–039, 041+) can run alongside phases 6–7, because 
 | **Iteration 6, paper slice** | **037, 039** | **A contents and value report as of any day, and QR labels for boxes and places** | ✅ **built** (2026-12-26) |
 | **Iteration 6, wardrobe slice** | **053** | **A digital closet from photos, named on this computer, and a lighter app** | ✅ **built** (2026-12-27) |
 | **Iteration 6, phone slice** | **054** | **lastseen on your phone: pairing, an installed app that opens without the computer, and the camera (026 part B)** | ✅ **built** (2026-12-27) |
+| **Before the phone app** | **055** | **One path for every save, so programs can't erase each other's changes: change 1 of the [design note](../diagrams/design-note.md)** | ✅ **built** (2026-12-27) |
 | **Iteration 6** | **036, 038, 042, 044, 045** | **Containers, maintenance and consumables, trips, moving house, a seasonal swap** (see [below](#iteration-6-planned)) | **planned** (PROMPTS.md §11–19) |
 | 8 | 007–012 | Photo ingest, re-ID, detection, negative evidence, place recognition, splats | specified (PROMPTS-perception.md) |
 | 9 | 013 | gatehouse login: households, then OAuth for devices and a possible remote MCP | specified |

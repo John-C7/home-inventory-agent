@@ -30,6 +30,6 @@ projection never saw them (it is updated after the commit), so nothing else need
 - `rebuild()` still reads the working tree; after recovery the tree *is* HEAD, so that is safe.
 
 ## Revisit when
-- Writes become multi-process (two servers on one data directory): start-up recovery could then reset
-  another process's in-flight write, and a lock file would be needed first.
+- ~~Writes become multi-process.~~ They did: since spec 055 (ADR-0027) recovery holds the shared lock, and also runs before the
+  next save by any program.
 - `rebuild()` moves to reading HEAD directly (`ls-tree` + `cat-file --batch`).

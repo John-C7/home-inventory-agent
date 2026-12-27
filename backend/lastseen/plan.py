@@ -15,6 +15,7 @@ import math
 from collections import defaultdict
 
 from .errors import DomainError
+from .savegate import saves
 from .util import slugify
 
 GEOMETRY_KEYS = ("x", "y", "w", "d", "h", "z")
@@ -213,12 +214,12 @@ class PlanMixin:
                 "unsaved": sum(r["proposed"] + sum(z["proposed"] for z in r["zones"]) for r in out_rooms)}
 
     # ══ writing ═════════════════════════════════════════════════════════════
+    @saves
     def save_plan(self, places: dict[str, dict | None], when=None) -> dict:
         """Set or clear geometry on many places in one commit (SC-014-02)."""
         if not places:
             raise DomainError(422, "validation_error", "Send at least one place.")
-        with self._lock:                         # read, check and write as one step (B-02)
-            sha, changed, warnings = self._save_plan_locked(places, when)
+        sha, changed, warnings = self._save_plan_locked(places, when)
         return {"changed": len(changed), "commit": sha, "warnings": warnings}
 
     def _save_plan_locked(self, places: dict[str, dict | None], when=None):
@@ -246,6 +247,7 @@ class PlanMixin:
         self._reload()
         return tx.sha, changed, warnings
 
+    @saves
     def add_places(self, label: str, batch: list[dict], when=None) -> dict:
         """Rooms, furniture and their spots with their boxes, in one commit (spec 041): something you drew, or a
         template. Rows are `create_places`' plus `geometry`. A name already used beside it gets a number, because a
@@ -263,35 +265,33 @@ class PlanMixin:
             elif r["kind"] != "spot":
                 raise DomainError(422, "validation_error", f"Row {r['n']}: {r['name']} needs a box on the plan.", row=r["n"])
         spots = sum(r["kind"] == "spot" for r in rows)
-        with self._lock:
-            self.sync_if_stale()
-            layout = room_layout(self.locations)
-            locs = {lid: dict(loc) for lid, loc in self.locations.items()}
-            ids: dict[str, str] = {}
-            created = []
-            for r in rows:
-                parent = ids.get(r["parent"]) or (r["parent"] if r["parent"] in locs else None)
-                if parent is None or locs[parent]["kind"] != PARENT_KIND[r["kind"]]:
-                    raise DomainError(422, "invalid_parent",
-                                      f"Row {r['n']}: a {r['kind']} goes inside a {PARENT_KIND[r['kind']]}.", row=r["n"])
-                if r["kind"] == "zone" and not locs[parent].get("geometry"):
-                    locs[parent]["geometry"] = layout[parent][0]        # it was only suggested: keep it where it's shown
-                beside = {l["name"].casefold() for l in locs.values() if l.get("parent") == parent}
-                name, n = r["name"], 2
-                while name.casefold() in beside:
-                    name, n = f"{r['name'][:56]} {n}", n + 1
-                base = slugify(name, "place")
-                loc = {"id": self._unique(base if parent == "home" else f"{parent}-{base}", set(locs)), "name": name,
-                       "kind": r["kind"], "parent": parent, "phrase": r["phrase"], "search_cost_s": r["cost"], "notes": ""}
-                if r["geometry"]:
-                    loc["geometry"] = r["geometry"]
-                locs[loc["id"]] = loc
-                ids[r["key"]] = loc["id"]
-                created.append({"key": r["key"], "id": loc["id"], "name": name, "kind": r["kind"]})
-            self._validate_plan(locs)
-            made = [c["id"] for c in created]
-            sha = self._write_locations(list(locs.values()), f"place: add {label}" + (
-                f" with {spots} spot{'s' if spots != 1 else ''}" if spots else ""), when)
+        layout = room_layout(self.locations)
+        locs = {lid: dict(loc) for lid, loc in self.locations.items()}
+        ids: dict[str, str] = {}
+        created = []
+        for r in rows:
+            parent = ids.get(r["parent"]) or (r["parent"] if r["parent"] in locs else None)
+            if parent is None or locs[parent]["kind"] != PARENT_KIND[r["kind"]]:
+                raise DomainError(422, "invalid_parent",
+                                  f"Row {r['n']}: a {r['kind']} goes inside a {PARENT_KIND[r['kind']]}.", row=r["n"])
+            if r["kind"] == "zone" and not locs[parent].get("geometry"):
+                locs[parent]["geometry"] = layout[parent][0]        # it was only suggested: keep it where it's shown
+            beside = {l["name"].casefold() for l in locs.values() if l.get("parent") == parent}
+            name, n = r["name"], 2
+            while name.casefold() in beside:
+                name, n = f"{r['name'][:56]} {n}", n + 1
+            base = slugify(name, "place")
+            loc = {"id": self._unique(base if parent == "home" else f"{parent}-{base}", set(locs)), "name": name,
+                   "kind": r["kind"], "parent": parent, "phrase": r["phrase"], "search_cost_s": r["cost"], "notes": ""}
+            if r["geometry"]:
+                loc["geometry"] = r["geometry"]
+            locs[loc["id"]] = loc
+            ids[r["key"]] = loc["id"]
+            created.append({"key": r["key"], "id": loc["id"], "name": name, "kind": r["kind"]})
+        self._validate_plan(locs)
+        made = [c["id"] for c in created]
+        sha = self._write_locations(list(locs.values()), f"place: add {label}" + (
+            f" with {spots} spot{'s' if spots != 1 else ''}" if spots else ""), when)
         return {"commit": sha, "label": label, "created": created, "ids": ids, "spots": spots,
                 "warnings": room_overlaps(locs, made)}
 

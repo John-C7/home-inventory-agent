@@ -21,11 +21,13 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from datetime import datetime, timedelta
 
 from . import patterns
 from .errors import DomainError
 from .util import ago_words, fold, iso, now, parse_dt
+from .worldrepo import WorldBusyError, WorldWriteError
 
 FORMAT = "lastseen.context"
 VERSION = 1
@@ -587,14 +589,28 @@ class ContextMixin:
                               preview=preview)
         applied, stopped = [], None
         for row in todo:
+            if applied:
+                time.sleep(0.01)                    # let a save that's waiting in this program go first
             try:
-                with self.repo.via(f"journal {row['ref']}"):
+                via = f"journal {row['ref']}"
+                with self.repo.via(via), self.saving():         # a line at a time, so other programs' saves fit between
+                    if self.store.commits_via([via]):           # another program imported it since the preview
+                        continue
                     result = self.quick(row["text"], apply=True, when=parse_dt(row["at"]))
             except DomainError as exc:
                 stopped = row | {"status": "problem", "problems": [exc.detail]}
                 break
+            except WorldWriteError as exc:
+                if not applied:
+                    raise
+                stopped = row | {"status": "problem", "problems": ["This line couldn't be saved. " + (
+                    "lastseen was busy with another save." if isinstance(exc, WorldBusyError) else str(exc))]}
+                break
             applied.append(row | {"status": "done", "commit": result.get("commit"),
                                   "summary": result.get("done") or row["summary"]})
+        if not applied and not stopped:
+            raise DomainError(422, "nothing_to_import", "Nothing to import: every line is already in.",
+                              preview=self.journal_preview(text, when))
         if not applied:
             raise DomainError(422, "not_imported", f"Line {stopped['line']}: {stopped['problems'][0]}", line=stopped)
         n = len(applied)

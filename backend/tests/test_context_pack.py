@@ -248,6 +248,8 @@ def test_applying_makes_one_attributed_commit_per_line_at_its_time(sample):
 
 @sc("SC-046-09")
 def test_not_in_is_a_check_never_a_sighting(sample):
+    # "keys" means the ones seen last. The sample sees them at 07:50 today, which the seed skips before 07:50.
+    sample.record_sighting({"item": "house-keys", "location": "hall-entry-table-key-bowl"})
     parsed = sample.quick_parse("keys not in the bag")
     assert (parsed["intent"], parsed["item_ids"], parsed["place"]["id"]) == ("check", ["house-keys"], "bag")
     assert parsed["summary"] == "House keys: not in your bag"

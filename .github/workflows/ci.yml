@@ -81,6 +81,30 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The programs that save share one folder through the operating system's locks, and Windows has its own kind (spec 055).
+  windows:
+    name: Saving from several programs, on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # This repository uses SHA-256 object ids, which actions/checkout (v5) can't fetch: it always makes a SHA-1 clone.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - name: Git identity for the tests
+        run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      - run: cd backend && uv sync --locked && uv run pytest -q tests/test_save_gate.py
+
   # The same pictures on a branch of their own (screenshots/pr-N, one commit, replaced every run), so a pull request can
   # show them. Only for pull requests from this repository: a fork's token can't write, and shouldn't.
   pictures:

@@ -13,7 +13,7 @@ flowchart TB
     api["API server<br/>(FastAPI)"]
     mcp["MCP server<br/>(own process)"]
     cli["Command line<br/>(own process)"]
-    world["World service<br/>every rule, every read and write"]
+    world["World service<br/>every rule and every read,<br/>one save gate for every write"]
     closet["Closet models<br/>name clothes in photos<br/>(optional)"]
 
     git[("World repo<br/>git, the source of truth")]
@@ -47,7 +47,7 @@ flowchart TB
 ```
 
 - **Every change is a git commit.** SQLite can be deleted at any time and rebuilt from git.
-- **Three programs can write:** the API server, the MCP server and the command line. Each runs its own copy of the World service on the same folder.
+- **Three programs can write:** the API server, the MCP server and the command line. Each runs its own copy of the World service on the same folder, and they save [one at a time](3-saving-and-reading.md).
 - **The phone is only a browser.** It needs the computer to be awake, and there's no offline mode.
 - **The two dotted lines out** (reminders to a webhook, a git remote for backup) are off until you set them up.
 

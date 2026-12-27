@@ -34,6 +34,7 @@ from PIL import ExifTags, Image
 
 from .errors import DomainError
 from .photos import PhotoError, normalise_upload, store_photo
+from .savegate import saves
 from .util import ago_words, iso, new_id, now, parse_dt, parse_when, slugify
 
 EVENT_KINDS = ("trip", "sport", "errand", "tidy", "other")
@@ -97,6 +98,7 @@ def exif_taken_at(data: bytes) -> datetime | None:
 
 class EventsMixin:
     # ══ writing ═════════════════════════════════════════════════════════════
+    @saves
     def create_event(self, data: dict, when: datetime | None = None, save_routine: bool = False) -> dict:
         """With `save_routine`, the routine is checked first and `routines.yaml` is written in the
         event's own commit, so a refused routine never leaves an event behind (B-07, SC-040-10)."""
@@ -161,19 +163,18 @@ class EventsMixin:
         routines: list[dict] = []
 
         def extra(tx):
-            if routine:                         # under the world lock: the id sees every routine
+            if routine:                         # inside the save gate: the id sees every routine
                 routine["id"] = self._unique(slugify(routine["name"], "routine"), set(self.routines))
                 routines.extend([*self.store.get_list("routines"), routine])
                 tx.write_yaml("routines.yaml", routines)
                 doc["routine"] = doc["routine"] or routine["id"]      # this event is its first run
             tx.append_jsonl(f"events/{at.astimezone():%Y/%m/%d}.jsonl", [doc])
 
-        with self._lock:
-            sha = self._write_sightings(pairs, f"event: {title} ({len(moves)} {noun})", when, event=eid, extra=extra)
-            self.store.add_event(doc, sha)
-            if routine:
-                self.store.put_list("routines", routines, sha)
-                self._reload()
+        sha = self._write_sightings(pairs, f"event: {title} ({len(moves)} {noun})", when, event=eid, extra=extra)
+        self.store.add_event(doc, sha)
+        if routine:
+            self.store.put_list("routines", routines, sha)
+            self._reload()
         # The message after a run says "Gym: 2 moved, 1 already there" (spec 028).
         out = self.event_view(self.store.event(eid)) | {"commit": sha, "moved": len(moves) - already,
                                                          "already_there": already}
@@ -194,13 +195,10 @@ class EventsMixin:
             raise DomainError(422, "use_loans", f"To say {loc['name']} has something, use Lend… on its page.")
         return loc
 
+    @saves
     def return_event(self, eid: str, data: dict | None = None, when: datetime | None = None) -> dict:
-        """Everything still where this event put it goes back to where it was before. Checked and
-        written under the world lock, so a double tap on "Bring back" records one way back."""
-        with self._lock:
-            return self._return_event(eid, data, when)
-
-    def _return_event(self, eid: str, data: dict | None = None, when: datetime | None = None) -> dict:
+        """Everything still where this event put it goes back to where it was before. A double tap on "Bring back"
+        records one way back."""
         ev = self._event(eid)
         if ev.get("returns"):
             raise DomainError(409, "is_a_return", "That event was already the way back.")
@@ -277,12 +275,13 @@ class EventsMixin:
             out["notes"] = " ".join(str(data["notes"] or "").split())[:200]
         return out
 
+    @saves
     def create_routine(self, data: dict, when: datetime | None = None) -> dict:
         base = {"id": "", "name": "", "kind": "other", "place": None, "items": [], "notes": "",
                 "created_at": iso(when or now())}
         doc = self._routine_fields(data, base)
 
-        def change(docs):                       # under the world lock (B-02)
+        def change(docs):                       # inside the save gate (B-02)
             doc["id"] = self._unique(slugify(doc["name"], "routine"), {d["id"] for d in docs})
             return docs + [doc], doc
 
@@ -290,6 +289,7 @@ class EventsMixin:
                                       f"routine: add {doc['name']} ({len(doc['items'])} items)", when)
         return self.routine_view(doc["id"]) | {"commit": commit}
 
+    @saves
     def update_routine(self, rid: str, patch: dict) -> dict:
         def change(docs):
             doc = self._routine_fields(patch, self._routine(rid))
@@ -298,6 +298,7 @@ class EventsMixin:
         commit, _ = self._mutate_list("routines", change, lambda d: f"routine: edit {d['name']}")
         return self.routine_view(rid) | {"commit": commit}
 
+    @saves
     def delete_routine(self, rid: str) -> None:
         def change(docs):
             doc = self._routine(rid)
@@ -348,6 +349,9 @@ class EventsMixin:
                     dry: bool = False) -> dict:
         """Run a routine as one event. `skip`: things that stay where they are; `add`: things that come on this
         run only (to the routine's place). `dry` answers what would happen and writes nothing (spec 032)."""
+        if not dry and not self._in_gate():
+            with self.saving():
+                return self.run_routine(rid, data, when)
         data = data or {}
         doc = self._routine(rid)
         skip = set(data.get("skip") or [])

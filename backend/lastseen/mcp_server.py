@@ -14,7 +14,7 @@ from typing import Any
 from . import agent_tools
 from .errors import DomainError
 from .service import World
-from .worldrepo import WorldWriteError
+from .worldrepo import WorldBusyError, WorldWriteError
 
 SERVER_INFO = {"name": "lastseen-inventory", "version": "0.2.0"}
 PROTOCOL_VERSION = "2025-03-26"
@@ -160,7 +160,7 @@ def handle_request(world: World, req: dict[str, Any]) -> dict[str, Any] | None:
                 "isError": True,
             })
         except (ValueError, TypeError, KeyError, WorldWriteError) as exc:
-            err_body = {"error": type(exc).__name__, "detail": str(exc)}
+            err_body = {"error": "busy" if isinstance(exc, WorldBusyError) else type(exc).__name__, "detail": str(exc)}
             return _ok(req_id, {
                 "content": [{"type": "text", "text": json.dumps(err_body, ensure_ascii=False)}],
                 "structuredContent": err_body,

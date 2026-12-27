@@ -120,8 +120,12 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     from .seed import seed
-    from .service import DomainError, World
-    world = World(data)
+    from .service import DomainError, World, WorldWriteError
+    try:
+        world = World(data)
+    except WorldWriteError as exc:
+        print(f"lastseen: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
     if args.cmd == "context":
         from .context import estimate_tokens, render_markdown
         pack = world.context_pack(days=args.days, people=args.people, notes=not args.no_notes)
@@ -178,7 +182,7 @@ def main(argv: list[str] | None = None) -> None:
                     why = "; ".join(r["problems"]) if r["problems"] else r["summary"]
                     print(f"  {mark[r['status']]} line {r['line']} {r['text']!r}: {why}")
                 print(preview["summary"] + (" Run again with --apply to import." if preview["ready"] else ""))
-        except (DomainError, OSError) as exc:
+        except (DomainError, OSError, WorldWriteError) as exc:
             print(f"lastseen journal: {getattr(exc, 'detail', exc)}", file=sys.stderr)
             raise SystemExit(1) from None
         return

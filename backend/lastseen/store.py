@@ -8,7 +8,9 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -115,6 +117,7 @@ class Store:
     def __init__(self, path: Path):
         self.path = Path(path)
         self._lock = threading.RLock()
+        self._conns_lock = threading.Lock()     # its own lock: a new reader never waits for a save
         self._local = threading.local()
         self._conns: list[sqlite3.Connection] = []
         self.conn.execute("PRAGMA journal_mode=WAL")
@@ -135,7 +138,7 @@ class Store:
             version = row["value"] if row else None
         if version == SCHEMA_VERSION:
             return
-        with self._lock, self.conn:
+        with self.writing():
             for name in tables:
                 if name != "meta":
                     self.conn.execute(f'DROP TABLE IF EXISTS "{name}"')
@@ -149,13 +152,29 @@ class Store:
             conn = sqlite3.connect(self.path, timeout=10)
             conn.row_factory = sqlite3.Row
             self._local.conn = conn
-            with self._lock:
+            with self._conns_lock:
                 self._conns.append(conn)
         return conn
 
+    @contextmanager
+    def writing(self) -> Iterator[None]:
+        """One SQLite transaction: all of it, or none of it. Nested uses join the outer one, so a whole save
+        (`World.saving`) reaches SQLite in one step, and a program that dies halfway leaves SQLite at the commit before,
+        to be caught up from git (SC-055-04)."""
+        with self._lock:
+            if getattr(self._local, "writing", False):
+                yield
+                return
+            self._local.writing = True
+            try:
+                with self.conn:
+                    yield
+            finally:
+                self._local.writing = False
+
     def close(self) -> None:
         """Close all thread-local SQLite connections (needed on Windows before moving/deleting data_dir)."""
-        with self._lock:
+        with self._conns_lock:
             for c in self._conns:
                 try:
                     c.close()
@@ -174,7 +193,7 @@ class Store:
         return self.get_meta("head")
 
     def set_meta(self, key: str, value: str | None) -> None:
-        with self._lock, self.conn:
+        with self.writing():
             self.conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", (key, value))
 
     def apply_incremental(
@@ -197,7 +216,7 @@ class Store:
             "searches": self._put_search,
             "loans": self._put_loan,
         }
-        with self._lock, self.conn:
+        with self.writing():
             for table, docs in lists.items():
                 self._put_list(table, docs)
             for doc, commit, blob in items:
@@ -222,7 +241,7 @@ class Store:
         put = {"sightings": self._put_sighting, "checks": self._put_check, "uses": self._put_use,
                "laundry": self._put_wash, "events": self._put_event, "searches": self._put_search,
                "loans": self._put_loan}
-        with self._lock, self.conn:
+        with self.writing():
             for table in (*LIST_TABLES, "items", "sightings", "checks", "uses", "laundry", "events",
                           "searches", "loans", "commits", "retractions"):
                 self.conn.execute(f"DELETE FROM {table}")
@@ -250,7 +269,7 @@ class Store:
                               [(d["id"], i, json.dumps(d)) for i, d in enumerate(docs)])
 
     def put_list(self, table: str, docs: list[dict], head: str | None) -> None:
-        with self._lock, self.conn:
+        with self.writing():
             self._put_list(table, docs)
             self._set_head(head)
 
@@ -269,7 +288,7 @@ class Store:
         )
 
     def put_items(self, items: list[tuple[dict, str | None, str | None]], head: str | None) -> None:
-        with self._lock, self.conn:
+        with self.writing():
             for doc, commit, blob in items:
                 self._put_item(doc, commit, blob)
             self._set_head(head)
@@ -328,7 +347,7 @@ class Store:
             (rec["id"], rec["item"], rec["location"], rec["checked_at"], json.dumps(rec), commit))
 
     def add_sightings(self, recs: list[dict], commit: str | None, items, head: str | None) -> None:
-        with self._lock, self.conn:
+        with self.writing():
             for rec in recs:
                 self._put_sighting(rec, commit)
             for doc, c, blob in items:
@@ -336,7 +355,7 @@ class Store:
             self._set_head(head)
 
     def add_check(self, rec: dict, commit: str | None, head: str | None) -> None:
-        with self._lock, self.conn:
+        with self.writing():
             self._put_check(rec, commit)
             self._set_head(head)
 
@@ -401,7 +420,7 @@ class Store:
             (rec["id"], rec["item"], rec["used_at"], local_day(rec["used_at"]), json.dumps(rec), commit))
 
     def add_uses(self, recs: list[dict], commit: str | None) -> None:
-        with self._lock, self.conn:
+        with self.writing():
             for rec in recs:
                 self._put_use(rec, commit)
             self._set_head(commit)
@@ -437,7 +456,7 @@ class Store:
             (rec["id"], rec["item"], rec["washed_at"], json.dumps(rec), commit))
 
     def add_washes(self, recs: list[dict], commit: str | None) -> None:
-        with self._lock, self.conn:
+        with self.writing():
             for rec in recs:
                 self._put_wash(rec, commit)
             self._set_head(commit)
@@ -456,7 +475,7 @@ class Store:
                           (rec["id"], rec["at"], rec.get("returns"), json.dumps(rec), commit))
 
     def add_event(self, rec: dict, commit: str | None) -> None:
-        with self._lock, self.conn:
+        with self.writing():
             self._put_event(rec, commit)
             self._set_head(commit)
 
@@ -489,7 +508,7 @@ class Store:
              commit))
 
     def add_search(self, rec: dict, commit: str | None) -> None:
-        with self._lock, self.conn:
+        with self.writing():
             self._put_search(rec, commit)
             self._set_head(commit)
 
@@ -518,7 +537,7 @@ class Store:
 
     def add_loans(self, recs: list[dict], commit: str | None) -> None:
         """Loan and close records of a commit whose sightings and item files are already projected."""
-        with self._lock, self.conn:
+        with self.writing():
             for rec in recs:
                 self._put_loan(rec, commit)
             self._set_head(commit)
@@ -570,7 +589,7 @@ class Store:
 
     def add_retractions(self, recs: list[tuple[str, dict]], commit: str | None, items, head: str | None) -> None:
         """`recs`: (log, retraction record); `items`: rewritten item rows, as for `put_items`."""
-        with self._lock, self.conn:
+        with self.writing():
             for log, rec in recs:
                 self._put_retraction(log, rec, commit)
             for doc, c, blob in items:
@@ -640,7 +659,7 @@ class Store:
              row.get("routine"), row.get("returns"), json.dumps(row.get("moves") or [])))
 
     def add_commit(self, row: dict) -> None:
-        with self._lock, self.conn:
+        with self.writing():
             if not self.conn.execute("SELECT 1 FROM commits WHERE sha=?", (row["sha"],)).fetchone():
                 self._put_commit(row)
 
@@ -744,6 +763,11 @@ class Store:
                          json.dumps(c["moves"], sort_keys=True), c["by"])
                         for c in self.commits(limit=1_000_000)],
         }
+
+    def forget_head(self) -> None:
+        """SQLite misses something: whoever looks next catches it up from git."""
+        with self.writing():
+            self.conn.execute("DELETE FROM meta WHERE key='head'")
 
     def _set_head(self, head: str | None) -> None:
         if head:

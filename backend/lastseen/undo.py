@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 import yaml
 
 from .errors import DomainError
+from .savegate import saves
 from .usage import names_line
 from .util import human_time, iso, new_id, now, parse_dt
 from .worldrepo import SAFE_REV, UNDOABLE_KINDS, commit_verb
@@ -101,110 +102,111 @@ class UndoMixin:
                                    return_event=back, return_commit=ret.get("commit"))
         return None
 
+    @saves
     def undo_commit(self, sha: str, when: datetime | None = None) -> dict:
+        """Checked and written inside the save gate: a double tap, or two programs, undo once."""
         if not SAFE_REV.fullmatch(sha or ""):
             raise DomainError(422, "validation_error",
                               "A change is named by its commit id: 7 to 40 characters, 0–9 and a–f.", field="sha")
         from .service import item_doc, item_yaml       # service imports this module
         recorded = when or now()
-        with self._lock:                       # checked and written under the lock: a double tap undoes once
-            row = self._commit(sha)
-            problem = self._undo_problem(row, at=recorded)
-            if problem:
-                raise problem
-            if is_place_add(row):
-                return self._undo_places(row, when)
-            done_ids = {r["id"] for r in self.store.records_of(row["sha"]) if r["retracted"]}
-            targets = [(path, rec) for path, rec in self.repo.added_records(row["sha"])
-                       if isinstance(rec.get("id"), str) and "retracts" not in rec and rec["id"] not in done_ids]
-            add = is_add(row)
-            created, edited = self.repo.added_and_changed(row["sha"], "items") if add else ([], [])
-            if not targets and not created and not edited:
-                raise DomainError(409, "already_undone", "That change was already undone.")
-            gone = {rec["id"] for _, rec in targets}
-            by_path: dict[str, list[dict]] = {}
-            projected: list[tuple[str, dict]] = []
-            for path, rec in targets:
-                rx = {"id": new_id("x", recorded), "retracts": rec["id"], "recorded_at": iso(recorded)}
-                if isinstance(rec.get("item"), str):
-                    rx["item"] = rec["item"]
-                by_path.setdefault(path, []).append(rx)
-                projected.append((path.split("/", 1)[0], rx))
+        row = self._commit(sha)
+        problem = self._undo_problem(row, at=recorded)
+        if problem:
+            raise problem
+        if is_place_add(row):
+            return self._undo_places(row, when)
+        done_ids = {r["id"] for r in self.store.records_of(row["sha"]) if r["retracted"]}
+        targets = [(path, rec) for path, rec in self.repo.added_records(row["sha"])
+                   if isinstance(rec.get("id"), str) and "retracts" not in rec and rec["id"] not in done_ids]
+        add = is_add(row)
+        created, edited = self.repo.added_and_changed(row["sha"], "items") if add else ([], [])
+        if not targets and not created and not edited:
+            raise DomainError(409, "already_undone", "That change was already undone.")
+        gone = {rec["id"] for _, rec in targets}
+        by_path: dict[str, list[dict]] = {}
+        projected: list[tuple[str, dict]] = []
+        for path, rec in targets:
+            rx = {"id": new_id("x", recorded), "retracts": rec["id"], "recorded_at": iso(recorded)}
+            if isinstance(rec.get("item"), str):
+                rx["item"] = rec["item"]
+            by_path.setdefault(path, []).append(rx)
+            projected.append((path.split("/", 1)[0], rx))
 
-            # Items whose place came from a retracted sighting go back to the newest one left.
-            sighted = list(dict.fromkeys(rec["item"] for path, rec in targets if path.startswith("sightings/")))
-            changed: list[dict] = []
-            body: list[str] = []
-            restored: dict[str, dict | None] = {}
-            for iid in sighted:
-                doc = self.store.item(iid)
-                if not doc:
-                    continue
-                doc = self._item(iid, allow_archived=True)
-                last = doc.get("last_seen")
-                if not last or last.get("sighting") not in gone:
-                    body.append(f"- {doc['name']}: a sighting taken back, still {self.short_path(last['location'])}"
-                                if last else f"- {doc['name']}: a sighting taken back")
-                    continue
-                left = [s for s in self.store.sightings_for(iid) if s["id"] not in gone]
-                newest = newest_sighting(left)
-                block = last_seen_block(newest) if newest else None
-                changed.append({**doc, "last_seen": block})
-                restored[iid] = block
-                to = f"{self.short_path(block['location'])} (restored)" if block else "never seen (restored)"
-                if iid not in created:                 # an added thing gets one line below: it's archived
-                    body.append(f"- {doc['name']}: {self.short_path(last['location'])} → {to}")
-            for path, rec in targets:
-                log = path.split("/", 1)[0]
-                name = (self.store.item(rec.get("item") or "") or {}).get("name", rec.get("item"))
-                if log == "checks":
-                    body.append(f"- {name}: not at {self.short_path(rec['location'])} (taken back)")
-                elif log == "uses":
-                    body.append(f"- {name}: {'wear' if row['kind'] == 'wear' else 'use'} taken back")
-                elif log == "laundry":
-                    body.append(f"- {name}: wash taken back")
-                elif log == "searches":
-                    body.append(f"- {name}: the search taken back")
-                elif log == "loans":
-                    who = self.locations.get(rec.get("person") or "", {}).get("name", "someone")
-                    if rec.get("closes"):
-                        body.append(f"- {name}: back from {who} (taken back, the loan is open again)")
-                    else:
-                        body.append(f"- {name}: {'lent to' if rec.get('direction') == 'out' else 'borrowed from'} "
-                                    f"{who} (taken back)")
+        # Items whose place came from a retracted sighting go back to the newest one left.
+        sighted = list(dict.fromkeys(rec["item"] for path, rec in targets if path.startswith("sightings/")))
+        changed: list[dict] = []
+        body: list[str] = []
+        restored: dict[str, dict | None] = {}
+        for iid in sighted:
+            doc = self.store.item(iid)
+            if not doc:
+                continue
+            doc = self._item(iid, allow_archived=True)
+            last = doc.get("last_seen")
+            if not last or last.get("sighting") not in gone:
+                body.append(f"- {doc['name']}: a sighting taken back, still {self.short_path(last['location'])}"
+                            if last else f"- {doc['name']}: a sighting taken back")
+                continue
+            left = [s for s in self.store.sightings_for(iid) if s["id"] not in gone]
+            newest = newest_sighting(left)
+            block = last_seen_block(newest) if newest else None
+            changed.append({**doc, "last_seen": block})
+            restored[iid] = block
+            to = f"{self.short_path(block['location'])} (restored)" if block else "never seen (restored)"
+            if iid not in created:                 # an added thing gets one line below: it's archived
+                body.append(f"- {doc['name']}: {self.short_path(last['location'])} → {to}")
+        for path, rec in targets:
+            log = path.split("/", 1)[0]
+            name = (self.store.item(rec.get("item") or "") or {}).get("name", rec.get("item"))
+            if log == "checks":
+                body.append(f"- {name}: not at {self.short_path(rec['location'])} (taken back)")
+            elif log == "uses":
+                body.append(f"- {name}: {'wear' if row['kind'] == 'wear' else 'use'} taken back")
+            elif log == "laundry":
+                body.append(f"- {name}: wash taken back")
+            elif log == "searches":
+                body.append(f"- {name}: the search taken back")
+            elif log == "loans":
+                who = self.locations.get(rec.get("person") or "", {}).get("name", "someone")
+                if rec.get("closes"):
+                    body.append(f"- {name}: back from {who} (taken back, the loan is open again)")
+                else:
+                    body.append(f"- {name}: {'lent to' if rec.get('direction') == 'out' else 'borrowed from'} "
+                                f"{who} (taken back)")
 
-            # A borrowed thing's owner came with the loan (spec 034): put back what its file said before.
-            borrowed = [rec["item"] for path, rec in targets if path.startswith("loans/") and rec.get("direction") == "in"
-                        and isinstance(rec.get("item"), str)]
-            parent = self.repo.parent(row["sha"])
-            for iid in dict.fromkeys(borrowed):
-                if not self.store.item(iid):
-                    continue
-                before = self.repo.cat_many([f"{parent}:items/{iid}.yaml"])[0][1] if parent else None
-                owner = ((yaml.safe_load(before) or {}).get("owner") if before else None)
-                current = next((d for d in changed if d["id"] == iid), None) or self._item(iid, allow_archived=True)
-                if current.get("owner") != owner:
-                    changed = [d for d in changed if d["id"] != iid] + [{**current, "owner": owner}]
+        # A borrowed thing's owner came with the loan (spec 034): put back what its file said before.
+        borrowed = [rec["item"] for path, rec in targets if path.startswith("loans/") and rec.get("direction") == "in"
+                    and isinstance(rec.get("item"), str)]
+        parent = self.repo.parent(row["sha"])
+        for iid in dict.fromkeys(borrowed):
+            if not self.store.item(iid):
+                continue
+            before = self.repo.cat_many([f"{parent}:items/{iid}.yaml"])[0][1] if parent else None
+            owner = ((yaml.safe_load(before) or {}).get("owner") if before else None)
+            current = next((d for d in changed if d["id"] == iid), None) or self._item(iid, allow_archived=True)
+            if current.get("owner") != owner:
+                changed = [d for d in changed if d["id"] != iid] + [{**current, "owner": owner}]
 
-            if add:
-                changed, _archived = self._undo_add(row["sha"], created, edited, changed, body)
-                if not by_path and not changed:
-                    raise DomainError(409, "already_undone", "That change was already undone: those things are archived.")
+        if add:
+            changed, _archived = self._undo_add(row["sha"], created, edited, changed, body)
+            if not by_path and not changed:
+                raise DomainError(409, "already_undone", "That change was already undone: those things are archived.")
 
-            with self.repo.transaction(undo_subject(row["subject"]), when) as tx:
-                tx.undoes = row["sha"]
-                tx.event = row.get("event")
-                tx.body.extend(body)
-                for path, recs in by_path.items():
-                    tx.append_jsonl(path, recs)
-                for doc in changed:
-                    tx.write_yaml(f"items/{doc['id']}.yaml", item_yaml(doc))
-            rows = []
-            if changed:
-                blobs = self.repo.rev_parse_many([f"{tx.sha}:items/{d['id']}.yaml" for d in changed])
-                rows = [(item_doc(d), tx.sha, b) for d, b in zip(changed, blobs)]
-            self.store.add_retractions(projected, tx.sha, rows, tx.sha)
-            self._search_index = None
+        with self.repo.transaction(undo_subject(row["subject"]), when) as tx:
+            tx.undoes = row["sha"]
+            tx.event = row.get("event")
+            tx.body.extend(body)
+            for path, recs in by_path.items():
+                tx.append_jsonl(path, recs)
+            for doc in changed:
+                tx.write_yaml(f"items/{doc['id']}.yaml", item_yaml(doc))
+        rows = []
+        if changed:
+            blobs = self.repo.rev_parse_many([f"{tx.sha}:items/{d['id']}.yaml" for d in changed])
+            rows = [(item_doc(d), tx.sha, b) for d, b in zip(changed, blobs)]
+        self.store.add_retractions(projected, tx.sha, rows, tx.sha)
+        self._search_index = None
 
         items = []
         touched = [rec.get("item") for _, rec in targets if isinstance(rec.get("item"), str)]
@@ -218,7 +220,7 @@ class UndoMixin:
 
     def _undo_places(self, row: dict, when: datetime | None) -> dict:
         """Undoing a `place: add` (spec 041, ADR-0022): `locations.yaml` without the places that commit made. Refused
-        while anything needs one of them, like deleting a place. Runs under the lock."""
+        while anything needs one of them, like deleting a place. Runs inside the save gate."""
         parent = self.repo.parent(row["sha"])
         before, after = ({l["id"]: l for l in yaml.safe_load(text or "[]") or []} for _, text in
                          self.repo.cat_many([f"{parent}:locations.yaml", f"{row['sha']}:locations.yaml"]))

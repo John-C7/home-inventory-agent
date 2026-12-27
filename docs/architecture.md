@@ -106,8 +106,8 @@ needed new append-only logs. Built in this order: 040, then 027 to 035.
 
 ### Hardening (040)
 
-- **Locks and checks.** Read-modify-write happens under `World._lock` (`_mutate_list` for whole-list files, item
-  re-reads inside the lock). PATCH bodies are typed, timestamps go through `parse_when`, and every error is JSON.
+- **Locks and checks.** Read-modify-write happens under a lock (since 055 in the save gate, below; `_mutate_list` for
+  whole-list files). PATCH bodies are typed, timestamps go through `parse_when`, and every error is JSON.
 - **Crash recovery** (ADR-0011): anything uncommitted in the world repo is copied to `data/recovered/<time>/` on
   start (with a README.txt listing it), and the tree is reset to HEAD.
 - **Local only** (ADR-0012): `guard.LocalOnly`, a pure ASGI middleware in front of everything, refuses other `Host`
@@ -350,16 +350,31 @@ and the sample (`plan`, `move`, `report` and `labels.spec.ts`, desktop and phone
 
 ## Known limits
 
-- Single process, single writer (an in-process lock). Fine for one household.
+- One save at a time, across all programs (055). Fine for one household.
 - The sample seed makes ~200 commits (~20 s) because every write is a real commit.
 - The assistant pack is a snapshot: an assistant answers from it until you import its journal and download a fresh one.
   Habits are counted, not modelled: shares and medians over 30/90/365 days (046).
 - Search scores every item in memory. That's fine below ~10k items (SC-004-09 budget: 150 ms for 2k).
 - Undo works for a day and only for everyday changes (and adds). Catalogue edits are undone by editing them back
   (the browser's Undo PATCHes the old values); a server-side undo for `item: edit` is 028 T9 ([HAND]).
-- `rebuild()` reads the working tree, which is safe because start-up sets anything uncommitted aside first
-  (ADR-0011); reading from HEAD instead is 040 T13.
+- `rebuild()` reads the working tree, which is safe because it holds the shared lock and sets a cut-off save aside first
+  (ADR-0011, ADR-0027); reading from HEAD instead is 040 T13.
 - The *(manual)* scenarios of 027–035 are checked by hand until the Playwright pass (roadmap phase 5).
+
+## One save gate (055, ADR-0027)
+
+```
+dashboard, phone ─ api.py ─┐            ┌ lock (this program, then all) ─ set aside a cut-off save ─ catch up ┐
+assistant ─ mcp_server.py ─┼─ @saves ──>│ read, check ─ files + commit ─ SQLite, in one transaction          │─> unlock
+command line ─ cli.py ─────┘            └────────────────────────────────────────────────────────────────────┘
+```
+
+- `savegate.py`: `World.saving()` and `@saves`. A save that calls another is already inside. `quick(apply=True)`, `run_routine` and the
+  assistant's `apply_inventory_action` enter it too, so what they understood or previewed still holds when they save.
+- `worldrepo.py`: the shared lock (`.git/lastseen.lock`), whose turn is next (`lastseen.turn`), and the mark of a save under way
+  (`lastseen.saving`). `transaction()` refuses a `World`'s commit from outside the gate.
+- `data/.starting.lock` lets one program at a time open or set up the folder (`worldrepo.starting`).
+- `store.py`: `writing()` makes one SQLite transaction of everything a save copies.
 
 ## Iteration 6, phone slice (054, ADR-0026)
 

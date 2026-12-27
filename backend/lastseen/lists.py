@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from .errors import DomainError
+from .savegate import saves
 from .usage import names_line
 from .util import iso, now, parse_dt, slugify
 
@@ -56,18 +57,20 @@ class ListsMixin:
             out["notes"] = " ".join(str(data["notes"] or "").split())[:200]
         return out
 
+    @saves
     def create_list(self, data: dict, when: datetime | None = None) -> dict:
         base = {"id": "", "name": "", "items": [], "target": None, "notes": "",
                 "created_at": iso(when or now())}
         doc = self._list_fields(data, base)
 
-        def change(docs):                       # under the world lock (B-02)
+        def change(docs):                       # inside the save gate (B-02)
             doc["id"] = self._unique(slugify(doc["name"], "list"), {d["id"] for d in docs})
             return docs + [doc], doc
 
         commit, _ = self._mutate_list("lists", change, f"list: add {doc['name']} ({len(doc['items'])} items)", when)
         return self.list_view(doc["id"]) | {"commit": commit}
 
+    @saves
     def update_list(self, lid: str, patch: dict) -> dict:
         def change(docs):
             doc = self._list_fields(patch, self._list(lid))
@@ -76,6 +79,7 @@ class ListsMixin:
         commit, _ = self._mutate_list("lists", change, lambda d: f"list: edit {d['name']}")
         return self.list_view(lid) | {"commit": commit}
 
+    @saves
     def delete_list(self, lid: str) -> None:
         def change(docs):
             doc = self._list(lid)
@@ -114,6 +118,7 @@ class ListsMixin:
     def all_lists(self) -> list[dict]:
         return [self.list_view(lid) for lid in self.lists]
 
+    @saves
     def pack(self, lid: str, data: dict, when: datetime | None = None, everything: bool = False) -> dict:
         """Pack the ticked `items`, or with `everything` every row that isn't there yet (spec 032)."""
         doc = self._list(lid)
@@ -150,6 +155,7 @@ class ListsMixin:
                 return loc
         return None
 
+    @saves
     def unpack(self, lid: str, data: dict, when: datetime | None = None) -> dict:
         """Take things out of the list's place (spec 032): each goes to `to`, or back to where it was before.
         One sighting commit, "unpacked: Passport ← Bag", so Undo and History need nothing new."""
@@ -169,22 +175,21 @@ class ListsMixin:
             if target in self.ancestors(to):
                 raise DomainError(422, "validation_error", f"That's still {where[:1].lower() + where[1:]}. "
                                   "Pick where it went instead.", field="to")
-        with self._lock:                         # checked and written under the lock: a double tap unpacks once
-            pairs, moves = [], []
-            for iid in ids:
-                if iid not in doc["items"]:
-                    raise DomainError(422, "not_on_list", f"'{iid}' isn't on {doc['name']}.", item=iid)
-                item = self._item(iid)
-                last = item.get("last_seen")
-                if not last or last["location"] not in self.locations or target not in self.ancestors(last["location"]):
-                    raise DomainError(422, "not_packed", f"{item['name']} isn't {where[:1].lower() + where[1:]}, "
-                                      "so there's nothing to unpack.", item=iid)
-                dest = to or self._before(iid, target)
-                if not dest:
-                    raise DomainError(422, "no_earlier_place", f"Say where {item['name']} went: it wasn't seen "
-                                      "anywhere else before.", item=iid)
-                pairs.append(self._sighting_record({"item": iid, "location": dest, "source": "placed"}, when))
-                moves.append({"item": iid, "name": item["name"], "to": dest, "to_phrase": self.phrase(dest)})
-            what = moves[0]["name"] if len(moves) == 1 else f"{len(moves)} items"
-            sha = self._write_sightings(pairs, f"unpacked: {what} ← {self.locations[target]['name']}", when)
+        pairs, moves = [], []
+        for iid in ids:
+            if iid not in doc["items"]:
+                raise DomainError(422, "not_on_list", f"'{iid}' isn't on {doc['name']}.", item=iid)
+            item = self._item(iid)
+            last = item.get("last_seen")
+            if not last or last["location"] not in self.locations or target not in self.ancestors(last["location"]):
+                raise DomainError(422, "not_packed", f"{item['name']} isn't {where[:1].lower() + where[1:]}, "
+                                  "so there's nothing to unpack.", item=iid)
+            dest = to or self._before(iid, target)
+            if not dest:
+                raise DomainError(422, "no_earlier_place", f"Say where {item['name']} went: it wasn't seen "
+                                  "anywhere else before.", item=iid)
+            pairs.append(self._sighting_record({"item": iid, "location": dest, "source": "placed"}, when))
+            moves.append({"item": iid, "name": item["name"], "to": dest, "to_phrase": self.phrase(dest)})
+        what = moves[0]["name"] if len(moves) == 1 else f"{len(moves)} items"
+        sha = self._write_sightings(pairs, f"unpacked: {what} ← {self.locations[target]['name']}", when)
         return {"count": len(moves), "commit": sha, "moves": moves, "list": self.list_view(lid)}

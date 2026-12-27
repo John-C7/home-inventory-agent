@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import secrets
+from contextlib import nullcontext
 from datetime import timedelta
 from typing import Any
 from urllib.parse import unquote
@@ -17,7 +18,7 @@ from urllib.parse import unquote
 from . import belongings, context as context_module, integrations
 from .errors import DomainError
 from .util import iso, now
-from .worldrepo import SAFE_REV
+from .worldrepo import SAFE_REV, WorldBusyError
 
 PREVIEW_TTL_SECONDS = 600
 MAX_PREVIEWS = 100
@@ -439,6 +440,7 @@ def _inspect_target(world, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _preview_action(world, args: dict[str, Any]) -> dict[str, Any]:
+    base_head = world.store.head()      # what this preview was read from, which can be behind git (SC-055-05)
     action = args.get("action") or "quick"
     plan: dict[str, Any]
     summary: str
@@ -599,7 +601,6 @@ def _preview_action(world, args: dict[str, Any]) -> dict[str, Any]:
 
     token = f"agp_{secrets.token_hex(12)}"
     t = now()
-    base_head = world.repo.fast_head()
     _preview_store(world)[token] = {
         "plan": plan,
         "summary": summary,
@@ -625,9 +626,6 @@ def _apply_action(world, args: dict[str, Any], via_prefix: str = "mcp") -> dict[
         raise DomainError(404, "invalid_token", "Preview token not found or already used. Preview again.")
     if entry["expires_at"] <= now():
         raise DomainError(410, "expired_token", "Preview token expired. Preview again.")
-    if world.repo.fast_head() != entry.get("base_head"):
-        raise DomainError(409, "stale_preview", "Inventory changed since preview; please preview again.")
-
     client_raw = str(args.get("client_name") or "assistant").lower()
     client_slug = re.sub(r"[^a-z0-9_-]+", "-", client_raw).strip("-")[:24] or "assistant"
     prefix = via_prefix if via_prefix in ("mcp", "agent") else "agent"
@@ -636,7 +634,10 @@ def _apply_action(world, args: dict[str, Any], via_prefix: str = "mcp") -> dict[
 
     plan = entry["plan"]
     act = plan["action"]
-    with world.repo.via(via_val):
+    # Checked and applied in one save (spec 055). A journal is one save per line, each checked again on its own.
+    with world.repo.via(via_val), nullcontext() if act == "import_journal" else world.saving():
+        if world.repo.fast_head() != entry.get("base_head"):
+            raise DomainError(409, "stale_preview", "Inventory changed since preview; please preview again.")
         if act == "quick":
             res = world.quick(plan["sentence"], apply=True)
             commit = res.get("commit")
@@ -734,7 +735,14 @@ def execute_tool(world, name: str, arguments: dict[str, Any] | None = None, *, v
     if name == "preview_inventory_action":
         return _preview_action(world, args)
     if name == "apply_inventory_action":
-        return _apply_action(world, args, via_prefix=via_prefix)
+        previews, token = getattr(world, "_agent_previews", None) or {}, str(args.get("token") or "").strip()
+        entry = previews.get(token)
+        try:
+            return _apply_action(world, args, via_prefix=via_prefix)
+        except WorldBusyError:
+            if entry:                    # nothing was changed, so the same preview can be tried again
+                previews[token] = entry
+            raise
     if name == "suggest_from_calendar":
         ics_text = args.get("ics_text")
         events = args.get("events")

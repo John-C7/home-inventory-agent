@@ -27,7 +27,7 @@ from .guard import LocalOnly, access_status, allowed_from_env
 from .photos import MAX_BYTES, SUFFIXES, PhotoError, find_blob, store_photo
 from .service import DomainError, World
 from .util import now
-from .worldrepo import SAFE_BY, WorldWriteError
+from .worldrepo import SAFE_BY, WorldBusyError, WorldWriteError
 
 log = logging.getLogger("lastseen")
 Slot = Literal["top", "bottom", "outer", "shoes", "extra", ""]
@@ -535,6 +535,8 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
 
     @app.exception_handler(WorldWriteError)
     async def _world(_: Request, exc: WorldWriteError):
+        if isinstance(exc, WorldBusyError):
+            return JSONResponse({"error": "busy", "detail": str(exc)}, 503)
         return JSONResponse({"error": "world_write_failed",
                              "detail": "The change couldn't be saved to the world repo. Nothing was changed.",
                              "git": str(exc)}, 503)

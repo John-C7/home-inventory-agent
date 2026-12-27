@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 from .errors import DomainError
+from .savegate import saves
 from .util import iso, now, parse_dt
 
 CONDITIONS = ("new", "good", "fair", "needs_repair")
@@ -112,6 +113,7 @@ class InventoryMixin:
                 contents=len(kids),
             )
 
+    @saves
     def container_items(self, cid: str, data: dict, when: datetime | None = None) -> dict:
         """Pack items into or remove items from a container in one atomic commit."""
         action = data.get("action") or "put"
@@ -120,88 +122,87 @@ class InventoryMixin:
         ids = list(dict.fromkeys(data.get("items") or []))
         if not ids:
             raise DomainError(422, "validation_error", "Choose at least one item.", field="items")
-        with self._lock:
-            box = self._item(cid)
-            if not box.get("is_container"):
-                raise DomainError(422, "not_a_container", f"'{box['name']}' is not a container.")
-            docs = [self._item(iid) for iid in ids]
-            if action == "put":
-                for d in docs:
-                    self._container_value(cid, d["id"])
-                box_loc = (box.get("last_seen") or {}).get("location")
-                valid_loc = box_loc and box_loc in self.locations and not self.is_person(box_loc)
-                patches = {d["id"]: {"container": cid} for d in docs}
-                # Include nested descendants of any sub-containers being packed
-                all_to_move = list(docs)
-                seen_ids = {d["id"] for d in all_to_move}
-                for d in docs:
-                    if d.get("is_container"):
-                        for sub in self._contained_descendants(d["id"]):
-                            if sub["id"] not in seen_ids:
-                                seen_ids.add(sub["id"])
-                                all_to_move.append(sub)
-                label = docs[0]["name"] if len(docs) == 1 else f"{len(docs)} items"
-                msg = f"packed into: {label} → {box['name']}"
-                if valid_loc:
-                    pairs = [self._sighting_record({"item": d["id"], "location": box_loc, "source": "placed",
-                                                    "note": f"in {box['name']}"}, when) for d in all_to_move]
-                    sha = self._write_sightings(pairs, msg, when, patches=patches, force_body=True)
-                else:
-                    changed = [d | {"container": cid} for d in docs if d.get("container") != cid]
-                    sha = self._write_items(changed, msg, when) if changed else None
-                return {"container": cid, "action": "put", "count": len(docs), "commit": sha}
-
-            # action == "remove"
-            to_loc = data.get("to") or None
-            if to_loc:
-                self._location(to_loc)
-                if to_loc == "home" or self.is_person(to_loc):
-                    raise DomainError(422, "validation_error", "Pick a room, zone, spot, or away place.", field="to")
-            patches = {d["id"]: {"container": None} for d in docs}
+        box = self._item(cid)
+        if not box.get("is_container"):
+            raise DomainError(422, "not_a_container", f"'{box['name']}' is not a container.")
+        docs = [self._item(iid) for iid in ids]
+        if action == "put":
+            for d in docs:
+                self._container_value(cid, d["id"])
+            box_loc = (box.get("last_seen") or {}).get("location")
+            valid_loc = box_loc and box_loc in self.locations and not self.is_person(box_loc)
+            patches = {d["id"]: {"container": cid} for d in docs}
+            # Include nested descendants of any sub-containers being packed
+            all_to_move = list(docs)
+            seen_ids = {d["id"] for d in all_to_move}
+            for d in docs:
+                if d.get("is_container"):
+                    for sub in self._contained_descendants(d["id"]):
+                        if sub["id"] not in seen_ids:
+                            seen_ids.add(sub["id"])
+                            all_to_move.append(sub)
             label = docs[0]["name"] if len(docs) == 1 else f"{len(docs)} items"
-            msg = f"took out of: {label} ← {box['name']}"
-            if to_loc:
-                all_to_move = list(docs)
-                seen_ids = {d["id"] for d in all_to_move}
-                for d in docs:
-                    if d.get("is_container"):
-                        for sub in self._contained_descendants(d["id"]):
-                            if sub["id"] not in seen_ids:
-                                seen_ids.add(sub["id"])
-                                all_to_move.append(sub)
-                pairs = [self._sighting_record({"item": d["id"], "location": to_loc, "source": "placed",
-                                                "note": f"took out of {box['name']}"}, when) for d in all_to_move]
+            msg = f"packed into: {label} → {box['name']}"
+            if valid_loc:
+                pairs = [self._sighting_record({"item": d["id"], "location": box_loc, "source": "placed",
+                                                "note": f"in {box['name']}"}, when) for d in all_to_move]
                 sha = self._write_sightings(pairs, msg, when, patches=patches, force_body=True)
             else:
-                changed = [d | {"container": None} for d in docs if d.get("container") is not None]
+                changed = [d | {"container": cid} for d in docs if d.get("container") != cid]
                 sha = self._write_items(changed, msg, when) if changed else None
-            return {"container": cid, "action": "remove", "count": len(docs), "commit": sha}
+            return {"container": cid, "action": "put", "count": len(docs), "commit": sha}
+
+        # action == "remove"
+        to_loc = data.get("to") or None
+        if to_loc:
+            self._location(to_loc)
+            if to_loc == "home" or self.is_person(to_loc):
+                raise DomainError(422, "validation_error", "Pick a room, zone, spot, or away place.", field="to")
+        patches = {d["id"]: {"container": None} for d in docs}
+        label = docs[0]["name"] if len(docs) == 1 else f"{len(docs)} items"
+        msg = f"took out of: {label} ← {box['name']}"
+        if to_loc:
+            all_to_move = list(docs)
+            seen_ids = {d["id"] for d in all_to_move}
+            for d in docs:
+                if d.get("is_container"):
+                    for sub in self._contained_descendants(d["id"]):
+                        if sub["id"] not in seen_ids:
+                            seen_ids.add(sub["id"])
+                            all_to_move.append(sub)
+            pairs = [self._sighting_record({"item": d["id"], "location": to_loc, "source": "placed",
+                                            "note": f"took out of {box['name']}"}, when) for d in all_to_move]
+            sha = self._write_sightings(pairs, msg, when, patches=patches, force_body=True)
+        else:
+            changed = [d | {"container": None} for d in docs if d.get("container") is not None]
+            sha = self._write_items(changed, msg, when) if changed else None
+        return {"container": cid, "action": "remove", "count": len(docs), "commit": sha}
 
     # ══ stock & consumables (spec 051) ═════════════════════════════════════
+    @saves
     def adjust_stock(self, iid: str, data: dict) -> dict:
         """Adjust `inventory.quantity` via delta or explicit quantity in one commit."""
         delta = data.get("delta")
         qty = data.get("quantity")
         if delta is None and qty is None:
             raise DomainError(422, "validation_error", "Provide either delta or quantity.")
-        with self._lock:
-            doc = self._item(iid)
-            inv = dict(doc.get("inventory") or {})
-            cur = int(inv.get("quantity") or 0)
-            if qty is not None:
-                if isinstance(qty, bool) or not isinstance(qty, int) or not 0 <= qty <= 100_000:
-                    raise DomainError(422, "validation_error", "quantity must be a whole number from 0 to 100,000.")
-                new_qty = qty
-            else:
-                if isinstance(delta, bool) or not isinstance(delta, int):
-                    raise DomainError(422, "validation_error", "delta must be a whole number.")
-                new_qty = max(0, min(100_000, cur + delta))
-            inv["quantity"] = new_qty
-            updated = {**doc, "inventory": inv}
-            if inv == (doc.get("inventory") or {}):
-                return self.item_detail(iid) | {"commit": None}
-            sha = self._write_items([updated], f"item: edit {doc['name']} (inventory)")
-            return self.item_detail(iid) | {"commit": sha}
+        doc = self._item(iid)
+        inv = dict(doc.get("inventory") or {})
+        cur = int(inv.get("quantity") or 0)
+        if qty is not None:
+            if isinstance(qty, bool) or not isinstance(qty, int) or not 0 <= qty <= 100_000:
+                raise DomainError(422, "validation_error", "quantity must be a whole number from 0 to 100,000.")
+            new_qty = qty
+        else:
+            if isinstance(delta, bool) or not isinstance(delta, int):
+                raise DomainError(422, "validation_error", "delta must be a whole number.")
+            new_qty = max(0, min(100_000, cur + delta))
+        inv["quantity"] = new_qty
+        updated = {**doc, "inventory": inv}
+        if inv == (doc.get("inventory") or {}):
+            return self.item_detail(iid) | {"commit": None}
+        sha = self._write_items([updated], f"item: edit {doc['name']} (inventory)")
+        return self.item_detail(iid) | {"commit": sha}
 
     # ══ proactive reminders & reorganisation (spec 051) ════════════════════
     def reminders(self, at: datetime | None = None, include_muted: bool = False) -> dict:
