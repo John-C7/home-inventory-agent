@@ -440,6 +440,7 @@ def _inspect_target(world, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _preview_action(world, args: dict[str, Any]) -> dict[str, Any]:
+    base_head = world.store.head()      # what this preview was read from, which can be behind git (SC-055-05)
     action = args.get("action") or "quick"
     plan: dict[str, Any]
     summary: str
@@ -600,7 +601,6 @@ def _preview_action(world, args: dict[str, Any]) -> dict[str, Any]:
 
     token = f"agp_{secrets.token_hex(12)}"
     t = now()
-    base_head = world.repo.fast_head()
     _preview_store(world)[token] = {
         "plan": plan,
         "summary": summary,

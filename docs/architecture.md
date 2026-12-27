@@ -373,6 +373,7 @@ command line ─ cli.py ─────┘            └───────�
   assistant's `apply_inventory_action` enter it too, so what they understood or previewed still holds when they save.
 - `worldrepo.py`: the shared lock (`.git/lastseen.lock`), whose turn is next (`lastseen.turn`), and the mark of a save under way
   (`lastseen.saving`). `transaction()` refuses a `World`'s commit from outside the gate.
+- `data/.starting.lock` lets one program at a time open or set up the folder (`worldrepo.starting`).
 - `store.py`: `writing()` makes one SQLite transaction of everything a save copies.
 
 ## Iteration 6, phone slice (054, ADR-0026)

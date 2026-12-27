@@ -145,7 +145,7 @@ def _grab(path: Path, deadline: float):
                 break
             except OSError as exc:
                 if exc.errno not in _TAKEN:
-                    raise                       # this folder can't be locked at all: waiting won't help
+                    raise WorldWriteError(f"{path.parent} can't be locked, so nothing can be saved there: {exc}") from exc
                 if time.monotonic() >= deadline:
                     raise WorldBusyError() from None
                 time.sleep(0.01)
@@ -155,6 +155,17 @@ def _grab(path: Path, deadline: float):
     except BaseException:
         fh.close()
         raise
+
+
+@contextmanager
+def starting(data_dir: Path) -> Iterator[None]:
+    """One program at a time sets up or opens a data folder. The shared lock can't do this: it lives in `.git`, which may not
+    be there yet, and SQLite's tables are made before it's opened."""
+    lock = _grab(Path(data_dir) / ".starting.lock", time.monotonic() + _FILE_LOCK_TIMEOUT_S)
+    try:
+        yield
+    finally:
+        _let_go(lock)
 
 
 def _let_go(fh) -> None:
@@ -349,16 +360,10 @@ class WorldRepo:
         return (self.root / ".git").exists()
 
     def init(self) -> None:
-        """Two programs can start on an empty folder at once. The shared lock lives in `.git`, which isn't there yet, so this
-        one is beside the repo: git fails, or shows a half-made repo, when two of it set up the same folder."""
         self.root.mkdir(parents=True, exist_ok=True)
-        lock = _grab(self.root.with_name(f".{self.root.name}.lock"), time.monotonic() + _FILE_LOCK_TIMEOUT_S)
-        try:
-            if not self.exists():
-                self.git("init", "-q", "-b", "main")
-                self._head_cache = None
-        finally:
-            _let_go(lock)
+        if not self.exists():
+            self.git("init", "-q", "-b", "main")
+            self._head_cache = None
 
     def head(self) -> str | None:
         out = self.git("rev-parse", "--verify", "-q", "HEAD", check=False).strip()
@@ -474,6 +479,7 @@ class WorldRepo:
                     stamp = when.isoformat()
                     env = {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
                 self.git("add", "--", *paths)
+                before = self.fast_head()
                 try:
                     self.git("commit", "-q", "--no-verify", "--cleanup=verbatim", "-F", "-", "--", *paths,
                              env=env, input_text=tx.full_message())
@@ -481,7 +487,9 @@ class WorldRepo:
                     if "nothing to commit" in (exc.stdout or "") + (exc.stderr or ""):
                         self._drop_mark()
                         return  # the files already said this: no new version
-                    raise
+                    if self.fast_head() == before:
+                        raise
+                    self.git("reset", "-q", check=False)    # it landed, and git failed on its index afterwards
                 committed = True
                 tx.sha, *parents = self.git("rev-parse", "HEAD", "HEAD^@").split()
                 self._drop_mark()
@@ -492,7 +500,7 @@ class WorldRepo:
                 if not committed:                   # what's in git stays: putting the old files back would undo it
                     tx.rollback()
                     self.git("reset", "-q", check=False)
-                    if not self.git("status", "--porcelain", "--", *tx.touched(), check=False).strip():
+                    if self._clean(tx.touched()):
                         self._drop_mark()           # all put back, so there's nothing for the next save to set aside
                 self._head_cache = None
                 if isinstance(exc, subprocess.CalledProcessError):
@@ -515,6 +523,12 @@ class WorldRepo:
 
     def _mark_saving(self) -> None:
         self._saving_mark().write_text("A lastseen save is under way, or was cut off.\n", encoding="utf-8")
+
+    def _clean(self, paths: list[str]) -> bool:
+        try:
+            return not self.git("status", "--porcelain", "--", *paths).strip()
+        except (OSError, subprocess.CalledProcessError):
+            return False
 
     def _drop_mark(self) -> None:
         """Never fails a save: on Windows a virus scanner can hold the file for a moment. Left behind, it costs the next

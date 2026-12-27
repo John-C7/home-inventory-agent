@@ -54,7 +54,7 @@ class SaveGateMixin:
                 return
             with self.repo.file_lock(max(0.0, deadline - time.monotonic())):
                 self._set_aside_interrupted()
-                self.sync_if_stale()
+                self._catch_up()
                 self._gate_owner, self._behind = threading.get_ident(), False
                 try:
                     with self.store.writing():

@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 
 from lastseen import service, worldrepo
+from lastseen.agent_tools import execute_tool
+from lastseen.errors import DomainError
 from lastseen.lostmode import new_session
 from lastseen.service import World
 from lastseen.util import now
@@ -335,6 +337,24 @@ def test_a_commit_that_landed_is_never_put_back(home, monkeypatch):
     sound(world)
 
 
+@sc("SC-055-04")
+def test_a_commit_that_git_calls_a_failure_is_kept(home, monkeypatch):
+    """git moves HEAD first and writes its index after. When that last step fails, it reports an error for a saved commit."""
+    world, _ = home
+    real = WorldRepo.git
+
+    def git_fails_late(self, *args, **kwargs):
+        out = real(self, *args, **kwargs)
+        if args[0] == "commit":
+            raise subprocess.CalledProcessError(128, args, "", "fatal: unable to write new index file")
+        return out
+    monkeypatch.setattr(WorldRepo, "git", git_fails_late)
+    assert world.create_location({"name": "Attic", "kind": "room"})["commit"] == world.repo.head()
+    monkeypatch.undo()
+    assert "attic" in world.locations
+    sound(world)
+
+
 # ── waiting, and forgetting ─────────────────────────────────────────────────
 
 HOLD = """
@@ -388,15 +408,26 @@ with repo.file_lock():
 @sc("SC-055-05")
 def test_reading_goes_on_next_to_a_program_that_saved_and_got_stuck(home, monkeypatch):
     world, _ = home
-    monkeypatch.setattr(service, "READ_WAIT_S", 0.2)
+    monkeypatch.setattr(service, "READ_WAIT_S", 0.3)
     p = program("-c", HOLD_AFTER_COMMIT, str(world.repo.root))
     try:
         assert p.stdout.readline().strip() == "LOCKED"
         assert world.location_tree() and world.store.item("keys")["notes"] == ""     # what it knew before
+        t0 = time.monotonic()
+        readers = [threading.Thread(target=world.location_tree) for _ in range(6)]
+        for t in readers:
+            t.start()
+        for t in readers:
+            t.join(20)
+        assert time.monotonic() - t0 < 1.0                                           # they don't queue for it in turn
+        old = execute_tool(world, "preview_inventory_action", {"action": "set_stock", "item": "keys", "quantity": 2})
     finally:
         p.kill()
         p.communicate()
+    time.sleep(0.3)
     assert world.location_tree() and world.store.item("keys")["notes"] == "saved, then stuck"
+    with pytest.raises(DomainError, match="preview again"):                          # made from what it knew before
+        execute_tool(world, "apply_inventory_action", {"token": old["token"]})
     sound(world)
 
 
@@ -429,7 +460,6 @@ def test_the_limit_is_one_limit_however_many_saves_wait(home, monkeypatch):
 @sc("SC-055-05")
 def test_a_busy_save_can_be_tried_again(home, monkeypatch):
     """The assistant's preview is still good after "try again", and a journal says which lines are in."""
-    from lastseen.agent_tools import execute_tool
     world, _ = home
     token = execute_tool(world, "preview_inventory_action", {"action": "set_stock", "item": "wallet", "quantity": 2})["token"]
 

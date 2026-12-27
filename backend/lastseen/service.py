@@ -10,6 +10,7 @@ import json
 import logging
 import shutil
 import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -40,7 +41,7 @@ from .undo import UndoMixin, last_seen_block
 from .usage import UsageMixin
 from .util import ago_words, human_time, iso, new_id, now, parse_dt, parse_when, slugify
 from .wardrobe import WardrobeMixin
-from .worldrepo import LOG_DIRS, SAFE_REV, WorldBusyError, WorldRepo, WorldWriteError
+from .worldrepo import LOG_DIRS, SAFE_REV, WorldBusyError, WorldRepo, WorldWriteError, starting
 
 PARENT_KIND = {"room": "home", "zone": "room", "spot": "zone", "virtual": "home", "person": "home"}
 SOURCES = {"manual", "placed", "photo", "detector"}
@@ -182,14 +183,16 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.blobs = self.data_dir / "blobs"
         self.repo = WorldRepo(self.data_dir / "world")
-        self.store = Store(self.data_dir / "lastseen.db")
         self._lock = threading.RLock()
         self.cache = WorldCache()
         self._search_index: list[search.Entry] | None = None
         self._loaded_head: str | None = None
+        self._stuck_until = 0.0             # reads don't wait for the shared lock before this (`sync_if_stale`)
         self.categories: dict[str, dict] = {}
         self.locations: dict[str, dict] = {}
-        self._open_repo()
+        with starting(self.data_dir):
+            self.store = Store(self.data_dir / "lastseen.db")
+            self._open_repo()
         self._reload()
         if self.cache.load_from_file(self.cache_stats_path):
             self.warm_cache()
@@ -244,7 +247,8 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             shutil.move(str(self.repo.root), str(dest / "world"))
             self.sample_marker.unlink()
             self.repo = WorldRepo(self.data_dir / "world")
-            self._open_repo()
+            with starting(self.data_dir):
+                self._open_repo()
             return {"set_aside": str(dest), "head": self.repo.head()}
 
     def rebuild(self) -> dict:
@@ -364,52 +368,42 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         return True
 
     def sync_if_stale(self) -> bool:
-        """Catch up with git, unless a program that is stuck keeps the lock: then a read answers with what it knows, and
-        the next one tries again (SC-055-05). A save holds the lock already, so it always catches up."""
-        try:
-            return self._sync_if_stale()
-        except WorldBusyError:
-            return False
+        """Before a read: catch up with commits made by other programs, or reload what one of them put in SQLite.
 
-    def _sync_if_stale(self) -> bool:
-        """Detect external git commits (or another process updating SQLite) and refresh projection/memory.
-
-        Fast path is read-only (no lock, no write, no git subprocess) when repo HEAD, SQLite projection
-        head, and in-memory `_loaded_head` all match.
-        """
+        Read-only (no lock, no write, no git subprocess) when repo HEAD, SQLite projection head, and in-memory
+        `_loaded_head` all match. When a program that is stuck keeps the lock, a read answers with what it knows, and so do
+        the ones after it for a moment (SC-055-05). A save doesn't come this way: it always catches up."""
         repo_head = self.repo.fast_head()
-        store_head = self.store.head()
-        if repo_head is None:
+        if repo_head is None or repo_head == self.store.head() == self._loaded_head:
             return False
-        if repo_head == store_head == self._loaded_head:
+        if not self._lock.acquire(timeout=READ_WAIT_S):
             return False
-        with self._lock:
-            repo_head = self.repo.fast_head()
-            store_head = self.store.head()
-            if repo_head is None:
+        try:
+            if time.monotonic() < self._stuck_until:
                 return False
-            if repo_head == store_head:
-                if store_head == self._loaded_head:
-                    return False
-                self._reload()
-                return True
             with self.repo.file_lock(READ_WAIT_S):
-                repo_head = self.repo.fast_head()
-                store_head = self.store.head()
-                if repo_head is None:
-                    return False
-                if repo_head == store_head:
-                    if store_head == self._loaded_head:
-                        return False
-                    self._reload()
-                    return True
-                try:
-                    synced = bool(store_head) and self._sync_incremental(store_head, repo_head)
-                except Exception:  # noqa: BLE001
-                    synced = False
-                if not synced:
-                    self.rebuild()
-                return True
+                return self._catch_up()
+        except WorldBusyError:
+            self._stuck_until = time.monotonic() + READ_WAIT_S
+            return False
+        finally:
+            self._lock.release()
+
+    def _catch_up(self) -> bool:
+        """Bring SQLite and memory to git's HEAD. Both locks are held."""
+        repo_head, store_head = self.repo.fast_head(), self.store.head()
+        if repo_head is None or repo_head == store_head == self._loaded_head:
+            return False
+        if repo_head == store_head:
+            self._reload()
+            return True
+        try:
+            synced = bool(store_head) and self._sync_incremental(store_head, repo_head)
+        except Exception:  # noqa: BLE001
+            synced = False
+        if not synced:
+            self.rebuild()
+        return True
 
     def _reload(self) -> None:
         self.categories = {c["id"]: c for c in self.store.get_list("categories")}
