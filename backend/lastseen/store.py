@@ -764,6 +764,11 @@ class Store:
                         for c in self.commits(limit=1_000_000)],
         }
 
+    def forget_head(self) -> None:
+        """SQLite misses something: whoever looks next catches it up from git."""
+        with self.writing():
+            self.conn.execute("DELETE FROM meta WHERE key='head'")
+
     def _set_head(self, head: str | None) -> None:
         if head:
             self.conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('head', ?)", (head,))

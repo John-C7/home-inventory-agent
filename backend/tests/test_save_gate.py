@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from lastseen import worldrepo
+from lastseen import service, worldrepo
 from lastseen.lostmode import new_session
 from lastseen.service import World
 from lastseen.util import now
@@ -238,6 +238,24 @@ def test_a_commit_made_by_hand_during_a_save_is_not_skipped(home, monkeypatch):
     sound(world)
 
 
+@sc("SC-055-03")
+def test_a_rebuild_that_fails_after_a_gap_is_made_up_for_later(home, monkeypatch):
+    world, _ = home
+    real = World._index_commit
+    monkeypatch.setattr(World, "_index_commit", lambda self, sha, parent=None: real(self, sha, "0" * 40))
+    world.repo.on_commit = world._index_commit
+
+    def fails(self):
+        raise RuntimeError("no power")
+    with monkeypatch.context() as m:
+        m.setattr(World, "rebuild", fails)
+        with pytest.raises(RuntimeError):
+            world.record_uses({"items": ["wallet"]})
+    assert world.store.head() is None                    # it doesn't claim to be up to date
+    assert world.sync_if_stale() and len(world.store.uses(item="wallet")) == 1
+    sound(world)
+
+
 # ── a save cut off partway ──────────────────────────────────────────────────
 
 @sc("SC-055-04")
@@ -280,6 +298,43 @@ def test_a_failed_save_leaves_a_lock_that_isnt_ours_alone(home):
     sound(world)
 
 
+@sc("SC-055-04")
+def test_a_failed_save_doesnt_blame_a_git_that_runs_later(home):
+    """After a refused save, the owner edits a file and commits it by hand, slowly. Their lock and their edit are theirs."""
+    world, ids = home
+    lock = world.repo.root / ".git" / "index.lock"
+    lock.write_text("")
+    with pytest.raises(WorldWriteError):
+        world.record_sighting({"item": "wallet", "location": ids["bag"]})
+    lock.unlink()
+    time.sleep(0.05)
+    lock.write_text("")
+    keys = world.repo.root / "items" / "keys.yaml"
+    keys.write_text(keys.read_text(encoding="utf-8") + "# mine\n", encoding="utf-8")
+    with pytest.raises(WorldWriteError):
+        world.record_sighting({"item": "wallet", "location": ids["bag"]})
+    assert lock.exists() and keys.read_text(encoding="utf-8").endswith("# mine\n")
+    lock.unlink()
+
+
+@sc("SC-055-04")
+def test_a_commit_that_landed_is_never_put_back(home, monkeypatch):
+    """Windows: a virus scanner holds the mark for a moment, so it can't be deleted right after the commit."""
+    world, _ = home
+    real, held = Path.unlink, []
+
+    def unlink(self, *args, **kwargs):
+        if self.name == "lastseen.saving" and not held:
+            held.append(self)
+            raise PermissionError(13, "in use")
+        return real(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    assert world.create_location({"name": "Attic", "kind": "room"})["commit"] == world.repo.head()
+    world.create_location({"name": "Cellar", "kind": "room"})
+    assert held and {"attic", "cellar"} <= set(world.locations)
+    sound(world)
+
+
 # ── waiting, and forgetting ─────────────────────────────────────────────────
 
 HOLD = """
@@ -299,7 +354,7 @@ def test_a_stuck_program_doesnt_block_saves_for_good(home, monkeypatch):
     assert p.stdout.readline().strip() == "LOCKED"
     try:
         monkeypatch.setattr(worldrepo, "_FILE_LOCK_TIMEOUT_S", 0.3)
-        with pytest.raises(WorldWriteError, match="still saving"):
+        with pytest.raises(WorldWriteError, match="busy with another save"):
             world.record_sighting({"item": "wallet", "location": ids["bag"]})
         assert world.item_detail("wallet")["name"] == "Wallet"               # reading goes on
         assert world.repo.head() == head
@@ -316,6 +371,84 @@ def test_a_stuck_program_doesnt_block_saves_for_good(home, monkeypatch):
         p.kill()
         p.communicate()
     sound(world)
+
+
+HOLD_AFTER_COMMIT = """
+import pathlib, sys
+from lastseen.worldrepo import WorldRepo
+repo = WorldRepo(pathlib.Path(sys.argv[1]))
+with repo.file_lock():
+    with repo.transaction("item: edit Keys (notes)") as tx:
+        tx.write_yaml("items/keys.yaml", repo.read_yaml("items/keys.yaml") | {"notes": "saved, then stuck"})
+    print("LOCKED", flush=True)
+    sys.stdin.readline()
+"""
+
+
+@sc("SC-055-05")
+def test_reading_goes_on_next_to_a_program_that_saved_and_got_stuck(home, monkeypatch):
+    world, _ = home
+    monkeypatch.setattr(service, "READ_WAIT_S", 0.2)
+    p = program("-c", HOLD_AFTER_COMMIT, str(world.repo.root))
+    try:
+        assert p.stdout.readline().strip() == "LOCKED"
+        assert world.location_tree() and world.store.item("keys")["notes"] == ""     # what it knew before
+    finally:
+        p.kill()
+        p.communicate()
+    assert world.location_tree() and world.store.item("keys")["notes"] == "saved, then stuck"
+    sound(world)
+
+
+@sc("SC-055-05")
+def test_the_limit_is_one_limit_however_many_saves_wait(home, monkeypatch):
+    world, ids = home
+    p = program("-c", HOLD, str(world.repo.root))
+    try:
+        assert p.stdout.readline().strip() == "LOCKED"
+        monkeypatch.setattr(worldrepo, "_FILE_LOCK_TIMEOUT_S", 1.0)
+        waited = []
+
+        def save():
+            t0 = time.monotonic()
+            with pytest.raises(WorldWriteError):
+                world.record_sighting({"item": "wallet", "location": ids["bag"]})
+            waited.append(time.monotonic() - t0)
+        threads = [threading.Thread(target=save) for _ in range(5)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(20)
+        assert len(waited) == 5 and max(waited) < 2.5, waited
+    finally:
+        p.kill()
+        p.communicate()
+    sound(world)
+
+
+@sc("SC-055-05")
+def test_a_busy_save_can_be_tried_again(home, monkeypatch):
+    """The assistant's preview is still good after "try again", and a journal says which lines are in."""
+    from lastseen.agent_tools import execute_tool
+    world, _ = home
+    token = execute_tool(world, "preview_inventory_action", {"action": "set_stock", "item": "wallet", "quantity": 2})["token"]
+
+    def busy(*_a, **_k):
+        raise worldrepo.WorldBusyError()
+    with monkeypatch.context() as m:
+        m.setattr(World, "saving", busy)
+        with pytest.raises(worldrepo.WorldBusyError):
+            execute_tool(world, "apply_inventory_action", {"token": token})
+    assert execute_tool(world, "apply_inventory_action", {"token": token})["applied"]
+
+    real, calls = World.quick, []
+
+    def second_is_busy(self, *args, **kwargs):
+        calls.append(1)
+        return real(self, *args, **kwargs) if len(calls) < 2 else busy()
+    monkeypatch.setattr(World, "quick", second_is_busy)
+    out = world.journal_apply("- 2026-10-04 08:10 · used wallet\n- 2026-10-04 09:10 · used keys")
+    assert out["count"] == 1 and "busy" in out["stopped"]["problems"][0]
 
 
 @sc("SC-055-05")

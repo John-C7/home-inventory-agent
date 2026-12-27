@@ -39,11 +39,12 @@ Then  SQLite has that commit as well, even when it landed in the middle of the s
 Given a program killed after writing files, in the middle of a line, while git runs, after the commit, or halfway through SQLite
 When  another program that was open all along saves next
 Then  a save that was committed is there whole, one that wasn't left nothing behind and has a copy in `data/recovered/`
-And   git's own leftover lock is cleared, but never one that was there before that save
+And   git's own leftover lock is cleared, but never one that was there before that save, or that came after a save that only failed
 
 ### SC-055-05 Waiting has a limit, and everyone gets a turn
 Given a program that holds the shared lock and doesn't let go
-Then  another program's save gives up after the limit with `busy`, nothing changed, and reading goes on
+Then  every save waiting for it gives up after the limit with `busy`, nothing changed, and what it asked for can be tried again
+And   reading goes on: after 5 seconds a read answers with what it knew before
 And   when the holder is killed, the waiting save goes through
 And   a program that saves many times in a row lets others in between
 

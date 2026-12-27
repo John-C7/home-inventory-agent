@@ -40,7 +40,7 @@ from .undo import UndoMixin, last_seen_block
 from .usage import UsageMixin
 from .util import ago_words, human_time, iso, new_id, now, parse_dt, parse_when, slugify
 from .wardrobe import WardrobeMixin
-from .worldrepo import LOG_DIRS, SAFE_REV, WorldRepo, WorldWriteError
+from .worldrepo import LOG_DIRS, SAFE_REV, WorldBusyError, WorldRepo, WorldWriteError
 
 PARENT_KIND = {"room": "home", "zone": "room", "spot": "zone", "virtual": "home", "person": "home"}
 SOURCES = {"manual", "placed", "photo", "detector"}
@@ -49,6 +49,7 @@ DEFAULT_SEARCH_COST = 20
 MAX_SEARCH_COST = 3600            # seconds: an hour to search one place is already "somewhere else"
 MAX_STICKINESS_HOURS = 8760       # a year
 STALE_DAYS = 14
+READ_WAIT_S = 5.0              # how long a read waits for another program's save before it answers with what it knows
 MAX_BULK = 200                 # things moved in one go (SC-040-20)
 MAX_SETUP_PLACES = 300         # places made in one Get started commit (spec 047)
 UNUSED_DAYS = 60
@@ -200,6 +201,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         self.repo.on_commit = self._index_commit
         with self._lock, self.repo.file_lock():
             if self.repo.head() is None:
+                self._set_aside_interrupted(starting=True)      # a first start that was cut off left git's lock behind
                 self._bootstrap()
             self._set_aside_interrupted(starting=True)
             if self.store.get_meta("head") != self.repo.head() or self.store.get_meta("schema") != SCHEMA_VERSION:
@@ -362,6 +364,14 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         return True
 
     def sync_if_stale(self) -> bool:
+        """Catch up with git, unless a program that is stuck keeps the lock: then a read answers with what it knows, and
+        the next one tries again (SC-055-05). A save holds the lock already, so it always catches up."""
+        try:
+            return self._sync_if_stale()
+        except WorldBusyError:
+            return False
+
+    def _sync_if_stale(self) -> bool:
         """Detect external git commits (or another process updating SQLite) and refresh projection/memory.
 
         Fast path is read-only (no lock, no write, no git subprocess) when repo HEAD, SQLite projection
@@ -383,7 +393,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                     return False
                 self._reload()
                 return True
-            with self.repo.file_lock():
+            with self.repo.file_lock(READ_WAIT_S):
                 repo_head = self.repo.fast_head()
                 store_head = self.store.head()
                 if repo_head is None:

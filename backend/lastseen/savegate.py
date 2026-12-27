@@ -16,11 +16,14 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from contextlib import contextmanager
 from functools import wraps
 from typing import Iterator
 
+from . import worldrepo
 from .util import now
+from .worldrepo import WorldBusyError
 
 log = logging.getLogger("lastseen")
 
@@ -41,21 +44,29 @@ class SaveGateMixin:
     @contextmanager
     def saving(self) -> Iterator[None]:
         """The gate. A save that calls another save is already inside it."""
-        with self._lock:
+        limit = worldrepo._FILE_LOCK_TIMEOUT_S          # one limit for both locks, however many saves queue here
+        deadline = time.monotonic() + limit
+        if not self._lock.acquire(timeout=limit):
+            raise WorldBusyError()
+        try:
             if self._gate_owner is not None:            # `_lock` is held, so it's this thread
                 yield
                 return
-            with self.repo.file_lock():
+            with self.repo.file_lock(max(0.0, deadline - time.monotonic())):
                 self._set_aside_interrupted()
                 self.sync_if_stale()
                 self._gate_owner, self._behind = threading.get_ident(), False
                 try:
                     with self.store.writing():
                         yield
+                        if self._behind:                # until the rebuild is done, SQLite mustn't say it's up to date
+                            self.store.forget_head()
                 finally:
                     self._gate_owner = None
                 if self._behind:
                     self.rebuild()
+        finally:
+            self._lock.release()
 
     def _in_gate(self) -> bool:
         return self._gate_owner == threading.get_ident()

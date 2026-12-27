@@ -121,7 +121,11 @@ def main(argv: list[str] | None = None) -> None:
 
     from .seed import seed
     from .service import DomainError, World, WorldWriteError
-    world = World(data)
+    try:
+        world = World(data)
+    except WorldWriteError as exc:
+        print(f"lastseen: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
     if args.cmd == "context":
         from .context import estimate_tokens, render_markdown
         pack = world.context_pack(days=args.days, people=args.people, notes=not args.no_notes)

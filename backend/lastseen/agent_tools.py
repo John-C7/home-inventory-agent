@@ -18,7 +18,7 @@ from urllib.parse import unquote
 from . import belongings, context as context_module, integrations
 from .errors import DomainError
 from .util import iso, now
-from .worldrepo import SAFE_REV
+from .worldrepo import SAFE_REV, WorldBusyError
 
 PREVIEW_TTL_SECONDS = 600
 MAX_PREVIEWS = 100
@@ -735,7 +735,14 @@ def execute_tool(world, name: str, arguments: dict[str, Any] | None = None, *, v
     if name == "preview_inventory_action":
         return _preview_action(world, args)
     if name == "apply_inventory_action":
-        return _apply_action(world, args, via_prefix=via_prefix)
+        previews, token = getattr(world, "_agent_previews", None) or {}, str(args.get("token") or "").strip()
+        entry = previews.get(token)
+        try:
+            return _apply_action(world, args, via_prefix=via_prefix)
+        except WorldBusyError:
+            if entry:                    # nothing was changed, so the same preview can be tried again
+                previews[token] = entry
+            raise
     if name == "suggest_from_calendar":
         ics_text = args.get("ics_text")
         events = args.get("events")

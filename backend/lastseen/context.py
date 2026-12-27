@@ -27,6 +27,7 @@ from datetime import datetime, timedelta
 from . import patterns
 from .errors import DomainError
 from .util import ago_words, fold, iso, now, parse_dt
+from .worldrepo import WorldBusyError, WorldWriteError
 
 FORMAT = "lastseen.context"
 VERSION = 1
@@ -598,6 +599,12 @@ class ContextMixin:
                     result = self.quick(row["text"], apply=True, when=parse_dt(row["at"]))
             except DomainError as exc:
                 stopped = row | {"status": "problem", "problems": [exc.detail]}
+                break
+            except WorldWriteError as exc:
+                if not applied:
+                    raise
+                stopped = row | {"status": "problem", "problems": ["This line couldn't be saved. " + (
+                    "lastseen was busy with another save." if isinstance(exc, WorldBusyError) else str(exc))]}
                 break
             applied.append(row | {"status": "done", "commit": result.get("commit"),
                                   "summary": result.get("done") or row["summary"]})

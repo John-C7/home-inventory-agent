@@ -30,6 +30,8 @@ Option 3, `World.saving()`.
 - git run by hand takes no lock of ours. A commit it makes in the middle of a save is noticed, and SQLite is rebuilt.
 - On Windows a git that outlives its killed program doesn't keep the lock, as it does elsewhere. The next save waits up to 5 seconds
   for git's own lock files to go, then clears the ones that save left.
+- After a program is killed mid-save, git run by hand before the next save looks like that save's leftovers: its lock can be cleared
+  and an uncommitted edit set aside in `data/recovered/`.
 - A data folder on a network drive or a synced folder isn't covered: those locks can't be trusted there.
 
 ## Revisit when

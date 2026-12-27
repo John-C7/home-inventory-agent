@@ -17,6 +17,7 @@ Commit messages are structured (spec 020) so the history reads well in plain `gi
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -42,6 +43,7 @@ else:
 
 _THREAD_FILE_LOCKS = threading.local()
 _FILE_LOCK_TIMEOUT_S = 30.0     # how long a save waits for another program's
+_TAKEN = (errno.EACCES, errno.EAGAIN, errno.EDEADLK)    # what the system says when someone else has the lock
 _GIT_FINISH_S = 5.0             # how long a git that outlived its program gets to finish
 
 GIT_IDENTITY = ["-c", "user.name=lastseen", "-c", "user.email=lastseen@localhost",
@@ -123,10 +125,10 @@ class WorldWriteError(RuntimeError):
 
 
 class WorldBusyError(WorldWriteError):
-    """Another program held the shared lock for too long. Nothing was changed."""
+    """Another save, usually another program's, held the lock for too long. This one changed nothing."""
 
     def __init__(self) -> None:
-        super().__init__("Another lastseen program is still saving. Nothing was changed: try again in a moment.")
+        super().__init__("lastseen is still busy with another save. Nothing was changed: try again in a moment.")
 
 
 def _grab(path: Path, deadline: float):
@@ -141,7 +143,9 @@ def _grab(path: Path, deadline: float):
                 else:
                     fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
-            except OSError:
+            except OSError as exc:
+                if exc.errno not in _TAKEN:
+                    raise                       # this folder can't be locked at all: waiting won't help
                 if time.monotonic() >= deadline:
                     raise WorldBusyError() from None
                 time.sleep(0.01)
@@ -305,9 +309,9 @@ class WorldRepo:
         return None
 
     @contextmanager
-    def file_lock(self) -> Iterator[None]:
+    def file_lock(self, wait_s: float | None = None) -> Iterator[None]:
         """Re-entrant in-process + cross-process OS lock on `<gitdir>/lastseen.lock`. The operating system lets go of it
-        when a program ends, however it ends. Waits `_FILE_LOCK_TIMEOUT_S` at most, then raises `WorldBusyError`."""
+        when a program ends, however it ends. Waits `wait_s` (`_FILE_LOCK_TIMEOUT_S`) at most, then raises `WorldBusyError`."""
         with self._lock:
             git_dir = self._git_dir()
             if git_dir is None:
@@ -326,7 +330,7 @@ class WorldRepo:
                 finally:
                     held[key][1] -= 1
                 return
-            deadline = time.monotonic() + _FILE_LOCK_TIMEOUT_S
+            deadline = time.monotonic() + (_FILE_LOCK_TIMEOUT_S if wait_s is None else wait_s)
             # Whoever waits for the lock holds the turn, so a program that saves many times in a row (a long journal)
             # has to let the others in between: it can't take its own next turn first.
             turn = _grab(git_dir / "lastseen.turn", deadline)
@@ -459,6 +463,7 @@ class WorldRepo:
                 via=getattr(self._via, "name", None),
                 by=self._by.get(),
             )
+            committed = False
             try:
                 yield tx
                 paths = tx.touched()
@@ -474,17 +479,21 @@ class WorldRepo:
                              env=env, input_text=tx.full_message())
                 except subprocess.CalledProcessError as exc:
                     if "nothing to commit" in (exc.stdout or "") + (exc.stderr or ""):
-                        self._saving_mark().unlink(missing_ok=True)
+                        self._drop_mark()
                         return  # the files already said this: no new version
                     raise
+                committed = True
                 tx.sha, *parents = self.git("rev-parse", "HEAD", "HEAD^@").split()
-                self._saving_mark().unlink(missing_ok=True)
+                self._drop_mark()
                 self._head_cache = tx.sha
                 self._writes_since_compact += 1
             except Exception as exc:
                 tx.sha = None
-                tx.rollback()
-                self.git("reset", "-q", check=False)
+                if not committed:                   # what's in git stays: putting the old files back would undo it
+                    tx.rollback()
+                    self.git("reset", "-q", check=False)
+                    if not self.git("status", "--porcelain", "--", *tx.touched(), check=False).strip():
+                        self._drop_mark()           # all put back, so there's nothing for the next save to set aside
                 self._head_cache = None
                 if isinstance(exc, subprocess.CalledProcessError):
                     raise WorldWriteError(exc.stderr.strip() or str(exc)) from exc
@@ -500,12 +509,20 @@ class WorldRepo:
 
     # ── crash recovery (spec 040, B-06; while other programs run, spec 055) ─
     def _saving_mark(self) -> Path:
-        """A file that is there from a save's first write until its commit. Found with the lock held, it means a save was
-        cut off: its program died, or git failed and what it wrote was put back."""
+        """A file that is there from a save's first write until its commit, or until what it wrote was put back. Found with
+        the lock held, it means a save was cut off."""
         return (self._git_dir() or self.root / ".git") / "lastseen.saving"
 
     def _mark_saving(self) -> None:
         self._saving_mark().write_text("A lastseen save is under way, or was cut off.\n", encoding="utf-8")
+
+    def _drop_mark(self) -> None:
+        """Never fails a save: on Windows a virus scanner can hold the file for a moment. Left behind, it costs the next
+        save one `git status`."""
+        try:
+            self._saving_mark().unlink(missing_ok=True)
+        except OSError:
+            pass
 
     def interrupted(self) -> bool:
         return self._saving_mark().exists()
@@ -552,13 +569,13 @@ class WorldRepo:
         and before a save that finds `interrupted()`, so a write that crashed before its commit can't be adopted by the
         next one. Refuses to go on (`WorldWriteError`) when the tree can't be reset: the next save would adopt it.
         Returns the paths that were set aside."""
-        if self.head() is None:
-            return []
         with self.file_lock():
             self._clear_git_locks()
+            if self.head() is None:
+                return []
             paths = self.dirty_paths()
             if not paths:
-                self._saving_mark().unlink(missing_ok=True)
+                self._drop_mark()
                 return []
             for rel in paths:
                 src = self.root / rel
@@ -583,7 +600,7 @@ class WorldRepo:
             self._head_cache = None
             if self.dirty_paths():
                 raise WorldWriteError(f"A save was cut off, and git couldn't take it back. A copy is in {dest}.")
-            self._saving_mark().unlink(missing_ok=True)
+            self._drop_mark()
             return paths
 
     # ── space-efficient storage & compaction (spec 050, ADR-0020) ───────────
