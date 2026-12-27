@@ -345,10 +345,16 @@ class WorldRepo:
         return (self.root / ".git").exists()
 
     def init(self) -> None:
+        """Two programs can start on an empty folder at once. The shared lock lives in `.git`, which isn't there yet, so this
+        one is beside the repo: git fails, or shows a half-made repo, when two of it set up the same folder."""
         self.root.mkdir(parents=True, exist_ok=True)
-        if not self.exists():
-            self.git("init", "-q", "-b", "main")
-            self._head_cache = None
+        lock = _grab(self.root.with_name(f".{self.root.name}.lock"), time.monotonic() + _FILE_LOCK_TIMEOUT_S)
+        try:
+            if not self.exists():
+                self.git("init", "-q", "-b", "main")
+                self._head_cache = None
+        finally:
+            _let_go(lock)
 
     def head(self) -> str | None:
         out = self.git("rev-parse", "--verify", "-q", "HEAD", check=False).strip()
