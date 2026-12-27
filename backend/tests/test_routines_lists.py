@@ -87,6 +87,8 @@ def test_skip_leaves_things_where_they_are(client):
 @sc("SC-032-03")
 def test_leaving_guard_lists_a_critical_thing_that_isnt_coming(client):
     w = client.app.state.world
+    # The sample sees the keys at 07:50 today, which the seed skips before 07:50: by 6:00 they're likelier in the bag.
+    w.record_sighting({"item": "house-keys", "location": "hall-entry-table-key-bowl"})
     rows = [r for r in w.routines["office-by-car"]["items"] if r["item"] != "house-keys"]
     assert client.patch("/api/routines/office-by-car", json={"items": rows}).status_code == 200
     h = head(w)
