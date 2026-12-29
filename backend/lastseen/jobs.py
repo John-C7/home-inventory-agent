@@ -49,6 +49,7 @@ class Kind:
     limit_s: float
     again: bool = True              # if lastseen was closed or stopped halfway, start it again
     brief: Callable[[dict], str] = lambda _r: "Done."
+    keep: Callable[[dict], dict] = lambda _r: {}        # what Settings needs of the result
 
 
 def _clean(r: dict) -> str:
@@ -73,9 +74,11 @@ def _backed_up(r: dict) -> str:
 
 
 KINDS: dict[str, Kind] = {
-    "backup": Kind("Back up", lambda w, a: nightly.back_up(w, load(w.data_dir)["last"].get("test")), 3600, brief=_backed_up),
+    "backup": Kind("Back up", lambda w, a: nightly.back_up(w, load(w.data_dir)["last"]), 3600, brief=_backed_up,
+                   keep=lambda r: {"missing": len(r["missing"])}),
     "test": Kind("Test the backup", lambda w, a: nightly.test_restore(w), 3600,
-                 brief=lambda r: f"It restores: {r['counts']['items']} things and {r['blobs']} photos."),
+                 brief=lambda r: f"It restores: {r['counts']['items']} things and {r['blobs']} photos." + (
+                     f" {r['missing']} missing or damaged on this computer aren't in it." if r["missing"] else "")),
     "pack": Kind("Pack the history", lambda w, a: w.compact_storage(), 600,
                  brief=lambda r: f"Packed {r['after']['packed_objects']} objects."),
     "push": Kind("Push to the backup remote", lambda w, a: sync.sync_push(w, dry_run=a.get("dry_run", False),
@@ -166,7 +169,7 @@ def do(world, kind: str, args: dict | None = None, *, stop: Callable[[], bool] =
         try:
             with time_limit(job.limit_s, stop):
                 result = job.run(world, args)
-            note |= {"ok": True, "detail": job.brief(result)}
+            note |= {"ok": True, "detail": job.brief(result), **job.keep(result)}
             return result
         except Stopped:
             note = None
@@ -175,7 +178,7 @@ def do(world, kind: str, args: dict | None = None, *, stop: Callable[[], bool] =
             note["detail"] = f"It took longer than {job.limit_s / 60:g} minutes and was stopped."
             raise DomainError(504, "job_too_slow", f"{job.label}: {note['detail']}") from None
         except Exception as exc:
-            note["detail"] = plain(exc)
+            note |= {"detail": plain(exc), "code": getattr(exc, "code", None)}
             raise
         finally:
             if note is not None and not args.get("dry_run"):
@@ -186,9 +189,12 @@ def _note(data_dir: Path, kind: str, note: dict) -> None:
     try:
         with _changing(data_dir) as state:
             before = state["last"].get(kind) or {}
-            commits, worked = note.pop("commits"), note["ok"]
+            commits, worked, found = note.pop("commits"), note["ok"], note.pop("code", None) == nightly.DAMAGED
+            # Damage a test found stays known until a test passes, whatever goes wrong in between.
+            damage = {} if worked else {"damaged": True, "damage": note["detail"]} if found else {
+                k: before[k] for k in ("damaged", "damage") if k in before}
             # When it last worked, and at how many changes, outlives the failures since.
-            state["last"][kind] = note | {
+            state["last"][kind] = note | damage | {
                 "last_ok_at": note["finished_at"] if worked else before.get("last_ok_at"),
                 "commits_ok": commits if worked else before.get("commits_ok"),
                 "failures": 0 if worked else int(before.get("failures") or 0) + 1}

@@ -47,6 +47,10 @@ class BackupError(RuntimeError):
     """Export or restore stopped. The message is a sentence for the person running it."""
 
 
+class CouldntFinish(BackupError):
+    """A restore stopped for a reason of this computer's, like a full disk. It says nothing about the backup."""
+
+
 def sha256_of(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -248,10 +252,13 @@ def refuse_full(into: Path) -> None:
         raise BackupError(f"{into} isn't empty. Restore into a new or empty folder, so nothing in it is overwritten.")
 
 
-def put_back(manifest: dict, bundle: Path, photo, into: Path) -> dict:
+def put_back(manifest: dict, bundle: Path, photo, into: Path, more=None) -> dict:
     """The second half of every restore. `photo(sha, folder)` puts one photo in a folder. Photos the backup says it doesn't
-    have (`missing`) stay missing; anything else that differs stops it."""
+    have (`missing`) stay missing; anything else that differs stops it. `more(manifest, into)` puts back what else there is.
+    A backup made by a lastseen with other tables may count differently, so its counts are only reported (`differs`): the
+    commit, the bundle and the photos are what's checked."""
     from .service import World
+    from .store import SCHEMA_VERSION
 
     refuse_full(into)
     existed, world, known = into.exists(), None, set(manifest.get("missing") or [])
@@ -270,20 +277,23 @@ def put_back(manifest: dict, bundle: Path, photo, into: Path) -> dict:
         counts = _counts(world)
         off = [f"{k} {counts.get(k)} instead of {v}" for k, v in sorted(manifest["counts"].items())
                if counts.get(k) != v]
-        if off:
+        if off and manifest.get("schema") == SCHEMA_VERSION:
             raise BackupError("The restored world doesn't match the backup: " + "; ".join(off) + ".")
         missing = [s for s in referenced_blobs(into / "world") if s not in known and not find_blob(into / "blobs", s)]
         if missing:
             raise BackupError(f"The world refers to {len(missing)} photos the archive doesn't have: {missing[0]}.")
+        if more:
+            more(manifest, into)
     except BaseException as exc:
         if world is not None:
             _close(world)
         _empty(into, keep=existed)
         if isinstance(exc, (BackupError, procs.TookTooLong, procs.Stopped, KeyboardInterrupt, SystemExit)):
             raise
-        raise BackupError(f"Restore stopped: {exc}. {into} was left empty.") from exc
+        kind = CouldntFinish if isinstance(exc, OSError) else BackupError
+        raise kind(f"Restore stopped: {exc}. {into} was left empty.") from exc
     _close(world)
-    return {"head": manifest["head"], "counts": counts, "blobs": len(photos), "into": str(into.resolve())}
+    return {"head": manifest["head"], "counts": counts, "blobs": len(photos), "into": str(into.resolve()), "differs": off}
 
 
 def _unpack(archive: Path, stage: Path) -> dict:

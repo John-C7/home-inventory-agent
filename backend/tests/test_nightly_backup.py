@@ -2,7 +2,9 @@
 import hashlib
 import io
 import json
+import os
 import shutil
+import tarfile
 import threading
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -114,7 +116,7 @@ def test_nothing_can_be_read_or_changed_without_the_key(on, tmp_path):
         nightly.restore_folder(on["place"], on["key"], into)
     a.write_bytes(before[0])
     b.write_bytes(before[1])
-    history = next(on["folder"].glob("backups/*/history"))
+    history = next(on["folder"].glob("backups/*/history.*"))
     data = bytearray(history.read_bytes())
     data[len(data) // 2] ^= 1
     history.write_bytes(data)
@@ -170,11 +172,13 @@ def test_a_backup_that_was_cut_off_doesnt_count(on, tmp_path, monkeypatch, stop_
     jobs.do(w, "backup")
     nightly.restore_folder(on["place"], on["key"], tmp_path / "new")
     same_home(w, tmp_path / "new")
-    assert all((p / "manifest").exists() for p in (on["folder"] / "backups").iterdir())      # what was cut off is gone
+    monkeypatch.setattr(nightly, "CUT_OFF_S", 0)            # what was cut off goes after a day
+    nightly.Vault.ours(w.data_dir)._forget()
+    assert all((p / "manifest").exists() for p in (on["folder"] / "backups").iterdir())
 
 
 @sc("SC-058-05")
-@pytest.mark.parametrize("what", ["photos/*/*", "backups/*/history", "backups/*/manifest"])
+@pytest.mark.parametrize("what", ["photos/*/*", "backups/*/history.0000", "backups/*/manifest"])
 def test_the_weekly_test_finds_damage_and_the_next_backup_repairs_it(on, what):
     w = on["world"]
     jobs.do(w, "backup")
@@ -185,7 +189,7 @@ def test_the_weekly_test_finds_damage_and_the_next_backup_repairs_it(on, what):
     victim.write_bytes(victim.read_bytes()[:100])
     with pytest.raises(DomainError) as exc:
         jobs.do(w, "test")
-    assert exc.value.code == "backup_test_failed"
+    assert exc.value.code == nightly.DAMAGED
     assert "test restore failed" in nightly.status(w.data_dir, last())["problem"]
     jobs.do(w, "backup")
     assert nightly.due(w.data_dir, "test", last())          # not only next week
@@ -228,8 +232,8 @@ def test_an_unplugged_drive(on, tmp_path):
 @sc("SC-058-07")
 def test_which_backups_are_kept():
     day = datetime(2026, 12, 29, 3)
-    stamps = [f"{day - timedelta(days=n):%Y%m%dT%H%M%S}" for n in range(500)] + ["20261229T120000"]
-    keep = nightly.worth_keeping(stamps)
+    stamps = [f"{500 - n:04}-{day - timedelta(days=n):%Y%m%dT%H%M%S}" for n in range(500)] + ["0501-20261229T120000"]
+    keep = {s.partition("-")[2] for s in nightly.worth_keeping(stamps)}
     assert "20261229T120000" in keep and "20261229T030000" not in keep      # the newest of the day
     assert {f"202612{d}T030000" for d in range(23, 29)} <= keep
     assert {"20261130T030000", "20260131T030000"} <= keep and "20251231T030000" not in keep
@@ -253,6 +257,9 @@ def test_photos_of_a_kept_backup_stay(on, tmp_path, monkeypatch):
     nightly.restore_folder(on["place"], on["key"], tmp_path / "oct", first)
     assert find_blob(tmp_path / "oct" / "blobs", old)
     monkeypatch.setattr(nightly, "worth_keeping", lambda stamps: set(stamps[-1:]))
+    vault._forget()
+    assert (on["folder"] / vault._photo(old)).exists()      # another computer may be about to use it
+    monkeypatch.setattr(nightly, "CUT_OFF_S", 0)
     vault._forget()
     assert len(vault.stamps()) == 1 and not (on["folder"] / vault._photo(old)).exists()
     assert len(list((on["folder"] / "photos").glob("*/*"))) == 2
@@ -353,3 +360,216 @@ def test_recovery_keys():
 
 
 OLD = "4c53453165a75d582310e193ca179f9df1686a10022bdd5dde124898af1167a8be1fa499e4efe173c7052659a2e0c5646d4bc2d71e7bfbd091cd8bcd9daef0d522efa06711cd49dcfd1d661148f3292dd1732dbb98db895ca99c51ad11688343bf462472148d54eabddc93d60991540c71418bf77669bf8ad7bd000cf390ac913ba80924eca1bbd4a1b7aec2a624aa584ecee6ddc624e0acf8ec55d2f9bed841174f4db5acc228c8dfc20d8c9cf4dc00eb3b"
+
+
+# ── what an independent review found (2026-12-29) ───────────────────────────
+def at(monkeypatch, t: datetime) -> None:
+    for module in (nightly, jobs):
+        monkeypatch.setattr(module, "now", lambda: t)
+
+
+@sc("SC-058-07")
+def test_a_clock_that_jumps_never_hides_the_newest_backup(on, tmp_path, monkeypatch):
+    """Flying west, an autumn clock change, a battery that died: the last one made is the newest, and stays."""
+    w, real = on["world"], now()
+    for i, t in enumerate((real, real + timedelta(days=1800), real - timedelta(hours=5), real + timedelta(days=1))):
+        at(monkeypatch, t)
+        w.create_item({"name": f"Thing {i}", "photo": photo(w, (i, i, 200))})
+        made = jobs.do(w, "backup")["stamp"]
+        assert nightly.Vault.ours(w.data_dir).stamps()[-1] == made and made.startswith(f"{i + 1:04}-")
+    assert nightly.status(w.data_dir, jobs.load(w.data_dir)["last"])["problem"] is None
+    nightly.restore_folder(on["place"], on["key"], tmp_path / "back")
+    same_home(w, tmp_path / "back")
+
+
+@sc("SC-058-06")
+def test_silence_is_a_problem_too(on, monkeypatch):
+    """A laptop that's always closed before its backup is done never fails. It just never has one."""
+    w, real = on["world"], now()
+    problem = lambda: nightly.status(w.data_dir, jobs.load(w.data_dir)["last"])["problem"]      # noqa: E731
+    assert problem() is None
+    at(monkeypatch, real + timedelta(days=4))
+    assert "no backup for over 3 days" in problem()
+    jobs.do(w, "backup")
+    assert problem() is None
+    at(monkeypatch, real + timedelta(days=40))
+    jobs.do(w, "backup")
+    assert "hasn't been tested for over 21 days" in problem()
+    jobs.do(w, "test")
+    assert problem() is None
+    at(monkeypatch, real)                                   # everything noted so far is from the future now
+    assert "no backup for over 3 days" in problem()
+
+
+@sc("SC-058-06")
+@pytest.mark.parametrize("text", ["{", '{"on": true, "place": "/x", "key": "ABCD"}'])
+def test_settings_that_cant_be_read_are_a_problem_and_not_off(on, text):
+    w = on["world"]
+    nightly._path(w.data_dir).write_text(text)
+    c = app_client(create_app(w.data_dir, web_dist=on["place"] / "none"))
+    said = c.get("/api/backup").json()
+    assert not said["on"] and "can't be read" in said["problem"]
+    assert c.put("/api/backup", json={"place": str(on["place"])}).json()["recovery_key"]
+    c.app.state.world.store.close()
+
+
+@sc("SC-058-06")
+def test_a_drive_pulled_out_halfway(on, tmp_path, monkeypatch):
+    w, place = on["world"], on["place"]
+    real = nightly.describe_snapshot
+
+    def pulled(snap):
+        place.rename(tmp_path / "away")
+        place.mkdir()                                       # its mount folder stays
+        return real(snap)
+    monkeypatch.setattr(nightly, "describe_snapshot", pulled)
+    with pytest.raises(DomainError) as exc:
+        jobs.do(w, "backup")
+    assert exc.value.code == "backup_place_missing" and not list(place.iterdir())
+    monkeypatch.undo()
+    with pytest.raises(DomainError, match="isn't there now"):
+        nightly.setup(w.data_dir, str(place))
+    assert not list(place.iterdir()) and not nightly.due(w.data_dir, "test", {"backup": {"last_ok_at": iso(now())}})
+
+
+@sc("SC-058-05")
+def test_a_part_of_the_drive_that_cant_be_read(on, monkeypatch):
+    w = on["world"]
+    jobs.do(w, "backup")
+    bad, real, broken = next((on["folder"] / "photos").glob("*/*")), Path.read_bytes, [True]
+
+    def read_bytes(self):
+        if self == bad and broken[0]:
+            raise OSError(5, "Input/output error")
+        return real(self)
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    with pytest.raises(DomainError, match="can't be read"):
+        jobs.do(w, "test")
+    made, write = nightly.write_atomic, []
+
+    def write_atomic(path, data, **how):
+        write.append(Path(path))
+        broken[0] = broken[0] and Path(path) != bad         # a drive puts new data somewhere else
+        return made(path, data, **how)
+    monkeypatch.setattr(nightly, "write_atomic", write_atomic)
+    assert jobs.do(w, "backup")["new"] and bad in write
+    assert jobs.do(w, "test")["blobs"] == 2
+
+
+@sc("SC-058-05")
+def test_only_damage_makes_the_next_backup_start_over(on, monkeypatch):
+    w = on["world"]
+    jobs.do(w, "backup")
+
+    def full(*_a, **_k):
+        raise OSError(28, "No space left on device")
+    with monkeypatch.context() as m:
+        m.setattr(nightly.Vault, "_put_photo", full)
+        with pytest.raises(DomainError) as exc:
+            jobs.do(w, "test")
+    last = jobs.load(w.data_dir)["last"]
+    assert exc.value.code == "backup_test_failed" and nightly.status(w.data_dir, last)["problem"] is None
+    assert nightly.due(w.data_dir, "test", last) and not jobs.do(w, "backup")["new"]
+
+
+@sc("SC-058-04")
+def test_a_full_drive_leaves_nothing_behind(on, monkeypatch):
+    w = on["world"]
+    real = nightly.write_atomic
+
+    def full(path, data, **how):
+        if Path(path).name == "manifest":
+            raise OSError(28, "No space left on device")
+        return real(path, data, **how)
+    monkeypatch.setattr(nightly, "write_atomic", full)
+    for _ in range(2):
+        with pytest.raises(DomainError, match="No space"):
+            jobs.do(w, "backup")
+    assert not list((on["folder"] / "backups").iterdir())
+
+
+@sc("SC-058-01")
+def test_histories_set_aside_by_a_squash_are_in_it_too(on, tmp_path):
+    w = on["world"]
+    nightly.PIECE_BYTES, whole = 1000, nightly.PIECE_BYTES          # more than one piece
+    try:
+        out = Path(w.archive_history(squash=True)["bundle"])
+        jobs.do(w, "backup")
+        written = {p: p.stat().st_mtime_ns for p in (on["folder"] / "archives").iterdir()}
+        w.create_item({"name": "Lamp"})
+        jobs.do(w, "backup")
+        assert len(written) > 1 and written == {p: p.stat().st_mtime_ns for p in (on["folder"] / "archives").iterdir()}
+        nightly.restore_folder(on["place"], on["key"], tmp_path / "back")
+        assert (tmp_path / "back" / "archives" / out.name).read_bytes() == out.read_bytes()
+        same_home(w, tmp_path / "back")
+        next((on["folder"] / "archives").iterdir()).unlink()
+        with pytest.raises(DomainError):
+            jobs.do(w, "test")
+        jobs.do(w, "backup"), jobs.do(w, "test")
+    finally:
+        nightly.PIECE_BYTES = whole
+
+
+@sc("SC-058-01")
+def test_a_backup_by_another_version_still_restores(on, tmp_path, monkeypatch):
+    """Tables come and go. The commit, the bundle and the photos say whether it's whole."""
+    w, real = on["world"], nightly.describe_snapshot
+    monkeypatch.setattr(nightly, "describe_snapshot", lambda s: (d := real(s)) | {"schema": "1", "counts": d["counts"] | {"scans": 3}})
+    jobs.do(w, "backup")
+    assert nightly.restore_folder(on["place"], on["key"], tmp_path / "back")["differs"] == ["scans None instead of 3"]
+    monkeypatch.setattr(nightly, "describe_snapshot", lambda s: (d := real(s)) | {"counts": d["counts"] | {"items": 99}})
+    w.create_item({"name": "Lamp"})
+    jobs.do(w, "backup")
+    with pytest.raises(BackupError, match="doesn't match"):
+        nightly.restore_folder(on["place"], on["key"], tmp_path / "strict")
+
+
+@sc("SC-058-07")
+def test_files_of_yours_in_the_folder_stay(on, monkeypatch):
+    w = on["world"]
+    monkeypatch.setattr(nightly, "CUT_OFF_S", 0)
+    mine = [on["folder"] / "photos" / "ab" / "note.txt", on["folder"] / "backups" / "0009-20200101T000000" / "note.txt"]
+    for p in mine:
+        p.parent.mkdir(parents=True)
+        p.write_text("mine")
+    jobs.do(w, "backup")
+    assert all(p.read_text() == "mine" for p in mine)
+    w.create_item({"name": "Lamp", "photo": photo(w, (9, 200, 9))})
+    jobs.do(w, "backup")
+    manifest = sorted(on["folder"].glob("backups/*/manifest"))[0]
+    kept = set((on["folder"] / "photos").glob("*/*"))
+    manifest.write_bytes(b"damaged")                        # nobody can tell which photos it needs
+    monkeypatch.setattr(nightly, "worth_keeping", lambda stamps: set(stamps))
+    w.update_item("lamp", {"photo": None})
+    jobs.do(w, "backup")
+    assert kept <= set((on["folder"] / "photos").glob("*/*"))
+
+
+@sc("SC-058-08")
+def test_only_you_can_read_the_file_with_the_key(on):
+    if os.name != "nt":
+        assert nightly._path(on["world"].data_dir).stat().st_mode & 0o077 == 0
+
+
+@sc("SC-058-09")
+def test_a_damaged_photo_here_is_told_too(on):
+    w = on["world"]
+    find_blob(w.blobs, w.store.item("drill")["photo"]).write_bytes(b"not a picture any more")
+    jobs.do(w, "backup")
+    assert nightly.status(w.data_dir, jobs.load(w.data_dir)["last"])["missing"] == 1
+    jobs.do(w, "test")
+    assert "1 missing or damaged" in jobs.load(w.data_dir)["last"]["test"]["detail"]
+
+
+@sc("SC-058-01")
+def test_the_first_backups_ever_made_still_restore(tmp_path):
+    """Made once, on 2026-12-29. If this fails, a backup someone relies on wouldn't come back either."""
+    fixtures = Path(__file__).parent / "fixtures"
+    said = json.loads((fixtures / "nightly-v1.json").read_text())
+    with tarfile.open(fixtures / "nightly-v1.tar.gz") as tar:
+        tar.extractall(tmp_path, filter="data")
+    back = nightly.restore_folder(tmp_path / "usb", said["key"], tmp_path / "home")
+    assert back["head"] == said["head"] and find_blob(tmp_path / "home" / "blobs", said["photo"])
+    w = World(tmp_path / "home")
+    assert w.store.item("umbrella")["last_seen"]["location"] and w.create_item({"name": "Lamp"})["commit"]
+    w.store.close()

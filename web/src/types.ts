@@ -1125,6 +1125,8 @@ export interface BackupStatus {
   last_ok_at: string | null;
   tested_at: string | null;
   key_checked_at: string | null;
+  /** Photos that are lost or damaged on this computer, so the backup doesn't have them. */
+  missing: number;
   check_key: boolean;
   problem: string | null;
   recovery_key?: string | null;

@@ -22,21 +22,23 @@ download. No cipher of our own is left, except for reading bundles made before t
   up alone and your data lies there unencrypted anyway. Settings asks now and then whether you can still find your copy.
 - **A photo is one file, written once,** named by a keyed hash, so the folder doesn't tell which photos you have. Its name is part of
   what's sealed, so files can't be swapped.
-- **The history is a whole git bundle each time.** It's small next to the photos, and any backup restores without the others.
+- **Backups are numbered.** Clocks jump, so the number says which one is newest and the time in the name is only for you.
+- **The history is a whole git bundle each time,** sealed in pieces of 64 MB so that its size doesn't matter. It's small next to the photos, and any backup restores without the others.
 - **The manifest is written last.** A backup without one was cut off and is removed.
 - **The first half of an export and the second half of a restore are shared** (`backup.take_snapshot`, `backup.put_back`): both rebuild and
   count.
 - **Some settings are in it,** which changes ADR-0016: reminder choices and the label address. Webhook, git remote, phones and the key
   itself aren't, because they can hold secrets. Archives from `lastseen export` stay as they were.
-- **The folder is never made if its drive isn't there,** so a missing USB drive doesn't fill up this disk without a word.
-- **After a failed test** the next backup looks inside every photo it has and writes the damaged ones again.
+- **Only you make the folder, in Settings.** It gets a small sealed file, and every write looks for it first, so a missing USB drive, or one that's pulled out halfway, doesn't fill up this disk without a word.
+- **A backup from another version** is held to its commit, its bundle and its photos. Its counts are compared only when the tables are the same.
+- **After a test that found damage** the next backup looks inside every photo it has and writes the damaged ones again.
 - A photo that's already lost here doesn't stop the rest. (An export still refuses: you're there to read why.)
 
 ## Consequences
 - Lose the key and the computer, and the backups are gone. That's the point of the key, and the reason it's shown so loudly.
 - Whoever can read this computer's files can read the key. They can also read the home itself.
 - A test restore reads every photo back once a week. On a slow drive that takes a while, away from saving.
-- A bundle is sealed in memory, so a history of several GB would need as much memory. A home's is a few MB.
+- A photo is sealed in memory, one at a time, and the history 64 MB at a time.
 
 ## Revisit when
-The history no longer fits in memory comfortably, or someone wants to back up without a folder.
+Someone wants to back up without a folder.

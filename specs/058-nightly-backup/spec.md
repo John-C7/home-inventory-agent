@@ -10,7 +10,7 @@ Photos were only in a backup you started yourself, and the git remote holds the 
 ## What you get
 - **Choose a folder once:** a USB drive, a disk at home, or a folder that a cloud app syncs. From then on lastseen backs up every night
   the computer is on, or at the next start.
-- **Everything is in it:** the whole history, every photo in use, reminder choices and the label address. Nobody can read it without
+- **Everything is in it:** the whole history (what a squash set aside too), every photo in use, reminder choices and the label address. Nobody can read it without
   your **recovery key**, which is shown once.
 - **Once a week it restores the newest backup** into a temporary folder and counts. Settings tells you when that fails, or when there
   has been no backup for 3 days.
@@ -27,6 +27,7 @@ API: `GET/PUT/DELETE /api/backup`, `POST /api/backup/run`, `/test` and `/check-k
 Given a home with photos, reminder choices and a label address
 When  it's backed up and restored on another computer with only the folder and the key
 Then  the commit, every count, every photo and those settings are the same
+And   a backup made by the first version of this still restores
 And   the webhook, the git remote, the phones and the recovery key aren't in it
 
 ### SC-058-02 Nobody reads it without the key
@@ -51,11 +52,13 @@ Then  it fails and Settings says so, and the next backup writes what was damaged
 ### SC-058-06 The drive isn't plugged in
 Given a backup folder that isn't there
 Then  the job fails with a sentence that says so, nothing is written anywhere else, and it's tried again
-And   after 3 days without a backup Settings shows a problem
+And   the same when it's pulled out halfway
+And   after 3 days without a backup, or 3 weeks without a test, Settings shows a problem, also when no job ever failed
 
 ### SC-058-07 Old backups go, and nothing still needed does
 Given backups from many months
 Then  the newest of each of the last 7 days, 5 weeks and 12 months stay, and so do the photos they refer to
+And   the last one made is always the newest, whatever the clock said, and a file of yours in the folder stays
 
 ### SC-058-08 The key is shown once
 When  I turn the backup on

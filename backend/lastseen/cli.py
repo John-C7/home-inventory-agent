@@ -74,7 +74,7 @@ def main(argv: list[str] | None = None) -> None:
     export.add_argument("--out", type=Path, help="the archive to write (default: ~/lastseen-YYYYMMDD.tar.gz)")
     restore = sub.add_parser("restore", help="restore a backup into an empty folder and check it")
     restore.add_argument("archive", type=Path, help="an archive from `export`, or the folder of the nightly backup")
-    restore.add_argument("--backup", help="which nightly backup, like 20261229T030000 (default: the newest)")
+    restore.add_argument("--backup", help="which nightly backup, like 0007-20261229T030000 (default: the newest)")
     restore.add_argument("--into", type=Path, required=True, help="a new or empty folder (it becomes a data directory)")
     nb = sub.add_parser("backup", help="the nightly encrypted backup (spec 058)")
     nb.add_argument("backup_cmd", choices=["status", "setup", "now", "test", "off"], default="status", nargs="?")
@@ -131,10 +131,16 @@ def main(argv: list[str] | None = None) -> None:
                     from .nightly import restore_folder
                     key = os.environ.get("LASTSEEN_RECOVERY_KEY") or getpass("Recovery key: ")
                     r = restore_folder(args.archive, key, args.into, args.backup)
+                    print(f"This is the backup {r['stamp']}, made {r['made_at']}.")
                     if r["missing"]:
-                        print(f"{_plural(r['missing'], 'photo was', 'photos were')} already missing when it was made ({r['made_at']}).")
+                        print(f"{_plural(r['missing'], 'photo was', 'photos were')} already missing when it was made.")
+                    if r.get("settings_problem"):
+                        print(r["settings_problem"])
                 else:
                     r = restore_archive(args.archive, args.into)
+                if r["differs"]:
+                    print(f"It was made by another version, which counts differently: {'; '.join(r['differs'])}. Its history and photos were "
+                          "checked and are whole.")
                 print(f"Restored {_plural(r['counts']['items'], 'thing', 'things')}, "
                       f"{_plural(r['counts']['sightings'], 'sighting', 'sightings')} and "
                       f"{_plural(r['blobs'], 'photo', 'photos')} at commit {r['head'][:7]} into {r['into']}, and checked "

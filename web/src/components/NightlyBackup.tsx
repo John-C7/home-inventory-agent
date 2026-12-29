@@ -42,9 +42,13 @@ export function NightlyBackupSection() {
 
   const run = (what: "run" | "test") => gate.run(what, async () => {
     try {
-      const r = await api.post<object | StillRunning>(`${PATH}/${what}`);
+      const r = await api.post<{ missing: string[] | number } | StillRunning>(`${PATH}/${what}`);
       if (isStillRunning(r)) toast("Still working on it. It goes on by itself: see Background work.");
-      else toast(what === "run" ? "Backed up." : "It restores: everything was there.");
+      else {
+        const lost = typeof r.missing === "number" ? r.missing : r.missing.length;
+        const but = lost ? ` Except ${lost} ${lost === 1 ? "photo that's" : "photos that are"} lost or damaged on this computer.` : "";
+        toast((what === "run" ? "Backed up." : "It restores: everything was there.") + but);
+      }
     } catch (e) {
       fail(e);
     }
@@ -99,6 +103,11 @@ export function NightlyBackupSection() {
           {s.on && (
             <p className="small muted">
               Last backup: {s.last_ok_at ? when(s.last_ok_at) : "none yet"} · Last test: {s.tested_at ? when(s.tested_at) : "none yet"} · In <code>{s.folder}</code>
+            </p>
+          )}
+          {s.on && s.missing > 0 && (
+            <p className="callout warn small">
+              {s.missing} {s.missing === 1 ? "photo is" : "photos are"} lost or damaged on this computer, so the backup doesn't have {s.missing === 1 ? "it" : "them"}.
             </p>
           )}
           {s.on && s.same_disk && (

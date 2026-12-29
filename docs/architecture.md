@@ -394,7 +394,7 @@ command line ─ cli.py ─────┘            └───────�
 
 ## The nightly backup (058, ADR-0030)
 
-- `nightly.py`: `Vault` is one backup folder (`photos/`, `backups/<when>/history` and `manifest`), `setup`, `status`, `restore_folder`;
+- `nightly.py`: `Vault` is one backup folder (`photos/`, `archives/`, `backups/<n>-<when>/history.0000` and `manifest`), `setup`, `status`, `restore_folder`;
   its settings and the recovery key are in `data/config/backup.json`.
 - `crypt.py`: `Keys` (the recovery key: `seal`, `unseal`, `name`) and `lock` / `unlock` (a passphrase). All of it `cryptography`.
 - `backup.py`: `take_snapshot` (bundle, clone, rebuild, count, find the photos) and `put_back` (clone, photos, rebuild, compare) serve
