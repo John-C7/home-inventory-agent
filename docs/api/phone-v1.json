@@ -1,0 +1,3013 @@
+{
+ "components": {
+  "schemas": {
+   "AlreadySaved": {
+    "additionalProperties": false,
+    "description": "The same change arrived before, and was saved then.",
+    "properties": {
+     "already_saved": {
+      "const": true,
+      "title": "Already Saved",
+      "type": "boolean"
+     },
+     "commit": {
+      "title": "Commit",
+      "type": "string"
+     },
+     "event": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Event"
+     },
+     "items": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message"
+     }
+    },
+    "required": [
+     "already_saved",
+     "commit",
+     "items",
+     "event",
+     "message"
+    ],
+    "title": "AlreadySaved",
+    "type": "object"
+   },
+   "Body_upload_photo_api_photos_post": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "title": "File",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_upload_photo_api_photos_post",
+    "type": "object"
+   },
+   "BulkIn": {
+    "properties": {
+     "items": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 200,
+      "minItems": 1,
+      "title": "Items",
+      "type": "array"
+     },
+     "location": {
+      "title": "Location",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     }
+    },
+    "required": [
+     "items",
+     "location"
+    ],
+    "title": "BulkIn",
+    "type": "object"
+   },
+   "CategoryCopy": {
+    "additionalProperties": false,
+    "properties": {
+     "icon": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Icon"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "parent": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "parent",
+     "icon"
+    ],
+    "title": "CategoryCopy",
+    "type": "object"
+   },
+   "ChangedSince": {
+    "additionalProperties": true,
+    "properties": {
+     "detail": {
+      "title": "Detail",
+      "type": "string"
+     },
+     "error": {
+      "const": "changed_since",
+      "title": "Error",
+      "type": "string"
+     },
+     "fields": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/Clash"
+      },
+      "title": "Fields",
+      "type": "object"
+     },
+     "head": {
+      "title": "Head",
+      "type": "string"
+     }
+    },
+    "required": [
+     "error",
+     "detail",
+     "fields",
+     "head"
+    ],
+    "title": "ChangedSince",
+    "type": "object"
+   },
+   "Changes": {
+    "additionalProperties": false,
+    "description": "`full`: throw the old copy away first. A list that is null hasn't changed.",
+    "properties": {
+     "categories": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/CategoryCopy"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Categories"
+     },
+     "full": {
+      "title": "Full",
+      "type": "boolean"
+     },
+     "gone": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Gone",
+      "type": "array"
+     },
+     "head": {
+      "title": "Head",
+      "type": "string"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ItemCopy"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "lists": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/ListCopy"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Lists"
+     },
+     "places": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/PlaceCopy"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Places"
+     },
+     "routines": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/RoutineCopy"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Routines"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Since"
+     }
+    },
+    "required": [
+     "since",
+     "head",
+     "full",
+     "items",
+     "gone",
+     "categories",
+     "places",
+     "lists",
+     "routines"
+    ],
+    "title": "Changes",
+    "type": "object"
+   },
+   "CheckIn": {
+    "properties": {
+     "checked_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Checked At"
+     },
+     "item": {
+      "title": "Item",
+      "type": "string"
+     },
+     "location": {
+      "title": "Location",
+      "type": "string"
+     }
+    },
+    "required": [
+     "item",
+     "location"
+    ],
+    "title": "CheckIn",
+    "type": "object"
+   },
+   "Clash": {
+    "additionalProperties": false,
+    "properties": {
+     "now": {
+      "title": "Now"
+     },
+     "yours": {
+      "title": "Yours"
+     }
+    },
+    "required": [
+     "now",
+     "yours"
+    ],
+    "title": "Clash",
+    "type": "object"
+   },
+   "Failed": {
+    "additionalProperties": true,
+    "properties": {
+     "detail": {
+      "title": "Detail",
+      "type": "string"
+     },
+     "error": {
+      "title": "Error",
+      "type": "string"
+     }
+    },
+    "required": [
+     "error",
+     "detail"
+    ],
+    "title": "Failed",
+    "type": "object"
+   },
+   "Guess": {
+    "additionalProperties": true,
+    "properties": {
+     "location": {
+      "title": "Location",
+      "type": "string"
+     },
+     "p": {
+      "title": "P",
+      "type": "number"
+     },
+     "phrase": {
+      "title": "Phrase",
+      "type": "string"
+     }
+    },
+    "required": [
+     "location",
+     "phrase",
+     "p"
+    ],
+    "title": "Guess",
+    "type": "object"
+   },
+   "Health": {
+    "additionalProperties": true,
+    "properties": {
+     "api": {
+      "title": "Api",
+      "type": "integer"
+     },
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok",
+     "api"
+    ],
+    "title": "Health",
+    "type": "object"
+   },
+   "InventoryIn": {
+    "properties": {
+     "check_every_days": {
+      "anyOf": [
+       {
+        "maximum": 3650.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Check Every Days"
+     },
+     "condition": {
+      "anyOf": [
+       {
+        "enum": [
+         "new",
+         "good",
+         "fair",
+         "needs_repair"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Condition"
+     },
+     "min_quantity": {
+      "anyOf": [
+       {
+        "maximum": 100000.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Min Quantity"
+     },
+     "quantity": {
+      "anyOf": [
+       {
+        "maximum": 100000.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Quantity"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "maxLength": 20,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "title": "InventoryIn",
+    "type": "object"
+   },
+   "ItemCopy": {
+    "additionalProperties": false,
+    "properties": {
+     "aliases": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Aliases",
+      "type": "array"
+     },
+     "archived": {
+      "title": "Archived",
+      "type": "boolean"
+     },
+     "brand": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Brand"
+     },
+     "category": {
+      "title": "Category",
+      "type": "string"
+     },
+     "color": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Color"
+     },
+     "container": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Container"
+     },
+     "home": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Home"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "importance": {
+      "enum": [
+       "normal",
+       "critical"
+      ],
+      "title": "Importance",
+      "type": "string"
+     },
+     "is_container": {
+      "title": "Is Container",
+      "type": "boolean"
+     },
+     "last_seen": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LastSeen"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notes"
+     },
+     "owner": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Owner"
+     },
+     "photo": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Photo"
+     },
+     "pinned": {
+      "title": "Pinned",
+      "type": "boolean"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "brand",
+     "model",
+     "category",
+     "color",
+     "notes",
+     "importance",
+     "photo",
+     "home",
+     "owner",
+     "container",
+     "tags",
+     "aliases",
+     "pinned",
+     "archived",
+     "is_container",
+     "last_seen"
+    ],
+    "title": "ItemCopy",
+    "type": "object"
+   },
+   "ItemIn": {
+    "properties": {
+     "aliases": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Aliases",
+      "type": "array"
+     },
+     "brand": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Brand"
+     },
+     "category": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category"
+     },
+     "color": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Color"
+     },
+     "container": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Container"
+     },
+     "home": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Home"
+     },
+     "importance": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Importance"
+     },
+     "inventory": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/InventoryIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "is_container": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Is Container"
+     },
+     "location": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Location"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notes"
+     },
+     "photo": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Photo"
+     },
+     "purchase": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PurchaseIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "seen_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seen At"
+     },
+     "tags": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+     },
+     "wardrobe": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/WardrobeIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "ItemIn",
+    "type": "object"
+   },
+   "ItemPatch": {
+    "properties": {
+     "aliases": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 30,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Aliases"
+     },
+     "archived": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Archived"
+     },
+     "base": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9a-f]{40,64}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base"
+     },
+     "brand": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Brand"
+     },
+     "category": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category"
+     },
+     "color": {
+      "anyOf": [
+       {
+        "maxLength": 40,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Color"
+     },
+     "container": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Container"
+     },
+     "home": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Home"
+     },
+     "importance": {
+      "anyOf": [
+       {
+        "enum": [
+         "normal",
+         "critical"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Importance"
+     },
+     "inventory": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/InventoryIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "is_container": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Is Container"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notes"
+     },
+     "owner": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Owner"
+     },
+     "photo": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Photo"
+     },
+     "pinned": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pinned"
+     },
+     "purchase": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PurchaseIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "tags": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 30,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tags"
+     },
+     "wardrobe": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/WardrobeIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ItemPatch",
+    "type": "object"
+   },
+   "ItemSaved": {
+    "additionalProperties": true,
+    "properties": {
+     "commit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Commit"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "commit",
+     "id",
+     "name"
+    ],
+    "title": "ItemSaved",
+    "type": "object"
+   },
+   "LastSeen": {
+    "additionalProperties": false,
+    "properties": {
+     "at": {
+      "title": "At",
+      "type": "string"
+     },
+     "location": {
+      "title": "Location",
+      "type": "string"
+     },
+     "photo": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Photo"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "location",
+     "at",
+     "source",
+     "photo"
+    ],
+    "title": "LastSeen",
+    "type": "object"
+   },
+   "ListCopy": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "items": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "notes": {
+      "title": "Notes",
+      "type": "string"
+     },
+     "target": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Target"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "items",
+     "target",
+     "notes"
+    ],
+    "title": "ListCopy",
+    "type": "object"
+   },
+   "Match": {
+    "additionalProperties": true,
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "Match",
+    "type": "object"
+   },
+   "PackIn": {
+    "description": "The rows you ticked; packing everything needs `?all=1` (spec 032).",
+    "properties": {
+     "items": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 60,
+      "title": "Items",
+      "type": "array"
+     }
+    },
+    "title": "PackIn",
+    "type": "object"
+   },
+   "PairIn": {
+    "description": "A phone's answer to the code on the computer's screen (spec 054). `app`: it's the phone app, which keeps the key itself.",
+    "properties": {
+     "app": {
+      "default": false,
+      "title": "App",
+      "type": "boolean"
+     },
+     "code": {
+      "maxLength": 20,
+      "minLength": 1,
+      "title": "Code",
+      "type": "string"
+     },
+     "name": {
+      "default": "Phone",
+      "maxLength": 80,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code"
+    ],
+    "title": "PairIn",
+    "type": "object"
+   },
+   "Paired": {
+    "additionalProperties": true,
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "key"
+    ],
+    "title": "Paired",
+    "type": "object"
+   },
+   "PhotoSaved": {
+    "additionalProperties": true,
+    "properties": {
+     "sha": {
+      "title": "Sha",
+      "type": "string"
+     },
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "sha",
+     "url"
+    ],
+    "title": "PhotoSaved",
+    "type": "object"
+   },
+   "PlaceCopy": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "parent": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent"
+     },
+     "path": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Path",
+      "type": "array"
+     },
+     "phrase": {
+      "title": "Phrase",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "kind",
+     "parent",
+     "phrase",
+     "path"
+    ],
+    "title": "PlaceCopy",
+    "type": "object"
+   },
+   "PlaceNow": {
+    "additionalProperties": true,
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "path": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Path",
+      "type": "array"
+     },
+     "phrase": {
+      "title": "Phrase",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "phrase",
+     "path"
+    ],
+    "title": "PlaceNow",
+    "type": "object"
+   },
+   "PurchaseIn": {
+    "properties": {
+     "currency": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Currency"
+     },
+     "date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Date"
+     },
+     "price": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Price"
+     },
+     "receipt_ref": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Receipt Ref"
+     },
+     "retailer": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Retailer"
+     },
+     "serial": {
+      "anyOf": [
+       {
+        "maxLength": 100,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Serial"
+     },
+     "warranty_until": {
+      "anyOf": [
+       {
+        "maxLength": 10,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Warranty Until"
+     }
+    },
+    "title": "PurchaseIn",
+    "type": "object"
+   },
+   "QuickAnswer": {
+    "additionalProperties": true,
+    "properties": {
+     "applied": {
+      "title": "Applied",
+      "type": "boolean"
+     },
+     "commit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Commit"
+     },
+     "intent": {
+      "title": "Intent",
+      "type": "string"
+     },
+     "item_ids": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Item Ids",
+      "type": "array"
+     },
+     "place": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/QuickPlace"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "problems": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Problems",
+      "type": "array"
+     },
+     "ready": {
+      "title": "Ready",
+      "type": "boolean"
+     },
+     "summary": {
+      "title": "Summary",
+      "type": "string"
+     }
+    },
+    "required": [
+     "intent",
+     "summary",
+     "problems",
+     "ready",
+     "applied",
+     "item_ids",
+     "place"
+    ],
+    "title": "QuickAnswer",
+    "type": "object"
+   },
+   "QuickIn": {
+    "properties": {
+     "apply": {
+      "default": false,
+      "title": "Apply",
+      "type": "boolean"
+     },
+     "choices": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "items": {
+          "type": "string"
+         },
+         "maxItems": 5,
+         "minItems": 1,
+         "type": "array"
+        }
+       ]
+      },
+      "default": {},
+      "maxProperties": 20,
+      "title": "Choices",
+      "type": "object"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "QuickIn",
+    "type": "object"
+   },
+   "QuickPlace": {
+    "additionalProperties": true,
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "phrase": {
+      "title": "Phrase",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "phrase"
+    ],
+    "title": "QuickPlace",
+    "type": "object"
+   },
+   "RoutineCopy": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/RoutineMove"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "notes": {
+      "title": "Notes",
+      "type": "string"
+     },
+     "place": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Place"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "kind",
+     "place",
+     "items",
+     "notes"
+    ],
+    "title": "RoutineCopy",
+    "type": "object"
+   },
+   "RoutineMove": {
+    "additionalProperties": false,
+    "properties": {
+     "item": {
+      "title": "Item",
+      "type": "string"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "To"
+     }
+    },
+    "required": [
+     "item",
+     "to"
+    ],
+    "title": "RoutineMove",
+    "type": "object"
+   },
+   "RunIn": {
+    "properties": {
+     "add": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 60,
+      "title": "Add",
+      "type": "array"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "photo": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Photo"
+     },
+     "skip": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 60,
+      "title": "Skip",
+      "type": "array"
+     }
+    },
+    "title": "RunIn",
+    "type": "object"
+   },
+   "Saved": {
+    "additionalProperties": true,
+    "description": "`commit` is null when nothing was different.",
+    "properties": {
+     "commit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Commit"
+     }
+    },
+    "required": [
+     "commit"
+    ],
+    "title": "Saved",
+    "type": "object"
+   },
+   "SearchAnswer": {
+    "additionalProperties": true,
+    "properties": {
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/SearchHit"
+      },
+      "title": "Results",
+      "type": "array"
+     }
+    },
+    "required": [
+     "results"
+    ],
+    "title": "SearchAnswer",
+    "type": "object"
+   },
+   "SearchHit": {
+    "additionalProperties": true,
+    "properties": {
+     "answer": {
+      "title": "Answer",
+      "type": "string"
+     },
+     "item": {
+      "$ref": "#/components/schemas/Match"
+     },
+     "last_seen": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Seen"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "likely": {
+      "items": {
+       "$ref": "#/components/schemas/Guess"
+      },
+      "title": "Likely",
+      "type": "array"
+     },
+     "location": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlaceNow"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "item",
+     "location",
+     "last_seen",
+     "likely",
+     "answer"
+    ],
+    "title": "SearchHit",
+    "type": "object"
+   },
+   "Seen": {
+    "additionalProperties": true,
+    "properties": {
+     "at": {
+      "title": "At",
+      "type": "string"
+     },
+     "location": {
+      "title": "Location",
+      "type": "string"
+     }
+    },
+    "required": [
+     "location",
+     "at"
+    ],
+    "title": "Seen",
+    "type": "object"
+   },
+   "SightingIn": {
+    "properties": {
+     "confidence": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Confidence"
+     },
+     "item": {
+      "title": "Item",
+      "type": "string"
+     },
+     "location": {
+      "title": "Location",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "photo": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Photo"
+     },
+     "seen_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seen At"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     }
+    },
+    "required": [
+     "item",
+     "location"
+    ],
+    "title": "SightingIn",
+    "type": "object"
+   },
+   "WardrobeIn": {
+    "properties": {
+     "material": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Material"
+     },
+     "occasions": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Occasions",
+      "type": "array"
+     },
+     "picture": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Picture"
+     },
+     "seasons": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Seasons",
+      "type": "array"
+     },
+     "size": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Size"
+     }
+    },
+    "title": "WardrobeIn",
+    "type": "object"
+   }
+  },
+  "securitySchemes": {
+   "key": {
+    "description": "The key the phone got when it was paired",
+    "scheme": "bearer",
+    "type": "http"
+   }
+  }
+ },
+ "info": {
+  "description": "A phone isn't updated together with the computer, so what's described here only grows: a field may be added, never removed, renamed or given another meaning. Anything else needs a new `VERSION`. A test compares the file with the code, and real answers with the file.",
+  "title": "lastseen for a phone",
+  "version": "1"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/api/changes": {
+   "get": {
+    "operationId": "changes_api_changes_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Since"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Changes"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "summary": "Changes"
+   }
+  },
+  "/api/checks": {
+   "post": {
+    "operationId": "check_api_checks_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Lastseen",
+      "required": true,
+      "schema": {
+       "const": "1",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "in": "header",
+      "name": "X-Lastseen-Op",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{16,64}$",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CheckIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/Saved"
+          },
+          {
+           "$ref": "#/components/schemas/AlreadySaved"
+          }
+         ]
+        }
+       }
+      },
+      "description": "It worked, or it was saved before"
+     },
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Saved"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "summary": "Check"
+   }
+  },
+  "/api/commits/{sha}/undo": {
+   "post": {
+    "operationId": "undo_commit_api_commits__sha__undo_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "sha",
+      "required": true,
+      "schema": {
+       "title": "Sha",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Lastseen",
+      "required": true,
+      "schema": {
+       "const": "1",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "in": "header",
+      "name": "X-Lastseen-Op",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{16,64}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/Saved"
+          },
+          {
+           "$ref": "#/components/schemas/AlreadySaved"
+          }
+         ]
+        }
+       }
+      },
+      "description": "It worked, or it was saved before"
+     },
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Saved"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "summary": "Undo Commit"
+   }
+  },
+  "/api/devices/pair": {
+   "post": {
+    "operationId": "device_pair_api_devices_pair_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Lastseen",
+      "required": true,
+      "schema": {
+       "const": "1",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PairIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Paired"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "security": [],
+    "summary": "Device Pair"
+   }
+  },
+  "/api/health": {
+   "get": {
+    "operationId": "health_api_health_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Health"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "security": [],
+    "summary": "Health"
+   }
+  },
+  "/api/items": {
+   "post": {
+    "operationId": "create_item_api_items_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Lastseen",
+      "required": true,
+      "schema": {
+       "const": "1",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "in": "header",
+      "name": "X-Lastseen-Op",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{16,64}$",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ItemIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/ItemSaved"
+          },
+          {
+           "$ref": "#/components/schemas/AlreadySaved"
+          }
+         ]
+        }
+       }
+      },
+      "description": "It worked, or it was saved before"
+     },
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ItemSaved"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "summary": "Create Item"
+   }
+  },
+  "/api/items/{iid}": {
+   "get": {
+    "operationId": "item_api_items__iid__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "iid",
+      "required": true,
+      "schema": {
+       "title": "Iid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Match"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "summary": "Item"
+   },
+   "patch": {
+    "operationId": "update_item_api_items__iid__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "iid",
+      "required": true,
+      "schema": {
+       "title": "Iid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Lastseen",
+      "required": true,
+      "schema": {
+       "const": "1",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "in": "header",
+      "name": "X-Lastseen-Op",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{16,64}$",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ItemPatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/ItemSaved"
+          },
+          {
+           "$ref": "#/components/schemas/AlreadySaved"
+          }
+         ]
+        }
+       }
+      },
+      "description": "It worked, or it was saved before"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChangedSince"
+        }
+       }
+      },
+      "description": "Someone else changed the same thing since `base`"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "summary": "Update Item"
+   }
+  },
+  "/api/lists/{lid}/pack": {
+   "post": {
+    "operationId": "pack_api_lists__lid__pack_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "lid",
+      "required": true,
+      "schema": {
+       "title": "Lid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "all",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "All",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Lastseen",
+      "required": true,
+      "schema": {
+       "const": "1",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "in": "header",
+      "name": "X-Lastseen-Op",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{16,64}$",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/PackIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/Saved"
+          },
+          {
+           "$ref": "#/components/schemas/AlreadySaved"
+          }
+         ]
+        }
+       }
+      },
+      "description": "It worked, or it was saved before"
+     },
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Saved"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "summary": "Pack"
+   }
+  },
+  "/api/photos": {
+   "post": {
+    "operationId": "upload_photo_api_photos_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Lastseen",
+      "required": true,
+      "schema": {
+       "const": "1",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_upload_photo_api_photos_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhotoSaved"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "summary": "Upload Photo"
+   }
+  },
+  "/api/photos/{sha}": {
+   "get": {
+    "operationId": "get_photo_api_photos__sha__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "sha",
+      "required": true,
+      "schema": {
+       "title": "Sha",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "A picture"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "summary": "Get Photo"
+   }
+  },
+  "/api/quick": {
+   "post": {
+    "operationId": "quick_api_quick_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Lastseen",
+      "required": true,
+      "schema": {
+       "const": "1",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "in": "header",
+      "name": "X-Lastseen-Op",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{16,64}$",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/QuickIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/QuickAnswer"
+          },
+          {
+           "$ref": "#/components/schemas/AlreadySaved"
+          }
+         ]
+        }
+       }
+      },
+      "description": "It worked, or it was saved before"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "summary": "Quick"
+   }
+  },
+  "/api/routines/{rid}/run": {
+   "post": {
+    "description": "`?dry=1`: what the run would move and what you'd probably miss; nothing is written (spec 032).",
+    "operationId": "run_routine_api_routines__rid__run_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "rid",
+      "required": true,
+      "schema": {
+       "title": "Rid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "dry",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Dry",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Lastseen",
+      "required": true,
+      "schema": {
+       "const": "1",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "in": "header",
+      "name": "X-Lastseen-Op",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{16,64}$",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/RunIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/Saved"
+          },
+          {
+           "$ref": "#/components/schemas/AlreadySaved"
+          }
+         ]
+        }
+       }
+      },
+      "description": "It worked, or it was saved before"
+     },
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Saved"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "summary": "Run Routine"
+   }
+  },
+  "/api/search": {
+   "get": {
+    "operationId": "do_search_api_search_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Q",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 8,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SearchAnswer"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "summary": "Do Search"
+   }
+  },
+  "/api/sightings": {
+   "post": {
+    "operationId": "sighting_api_sightings_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Lastseen",
+      "required": true,
+      "schema": {
+       "const": "1",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "in": "header",
+      "name": "X-Lastseen-Op",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{16,64}$",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SightingIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/Saved"
+          },
+          {
+           "$ref": "#/components/schemas/AlreadySaved"
+          }
+         ]
+        }
+       }
+      },
+      "description": "It worked, or it was saved before"
+     },
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Saved"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "summary": "Sighting"
+   }
+  },
+  "/api/sightings/bulk": {
+   "post": {
+    "operationId": "bulk_api_sightings_bulk_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Lastseen",
+      "required": true,
+      "schema": {
+       "const": "1",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "in": "header",
+      "name": "X-Lastseen-Op",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{16,64}$",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BulkIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/Saved"
+          },
+          {
+           "$ref": "#/components/schemas/AlreadySaved"
+          }
+         ]
+        }
+       }
+      },
+      "description": "It worked, or it was saved before"
+     },
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Saved"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't, and nothing was changed"
+     }
+    },
+    "summary": "Bulk"
+   }
+  }
+ },
+ "security": [
+  {
+   "key": []
+  }
+ ]
+}

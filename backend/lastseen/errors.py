@@ -6,3 +6,11 @@ class DomainError(Exception):
     def __init__(self, status: int, code: str, detail: str, **extra):
         super().__init__(detail)
         self.status, self.code, self.detail, self.extra = status, code, detail, extra
+
+
+class AlreadySaved(Exception):
+    """This change was saved before, in `commit` (spec 060). Not a failure: the caller gets that commit as its answer."""
+
+    def __init__(self, commit: str):
+        super().__init__(f"already saved in {commit}")
+        self.commit = commit

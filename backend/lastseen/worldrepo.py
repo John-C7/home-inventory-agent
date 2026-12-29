@@ -35,6 +35,7 @@ from typing import Iterator
 import yaml
 
 from . import proc as procs
+from .util import iso, now
 
 if os.name == "nt":
     import msvcrt
@@ -82,6 +83,9 @@ KIND_BY_VERB = {
 }
 # The append-only logs. An undo (spec 028) appends a retraction next to each record a commit added.
 LOG_DIRS = ("sightings", "checks", "uses", "laundry", "events", "searches", "loans")
+# The op ids of saves that came with one (spec 060): never undone, and never shown as part of a change.
+OPS_DIR = "ops"
+SAFE_OP = re.compile(r"[A-Za-z0-9_-]{16,64}")
 UNDOABLE_KINDS = ("move", "check", "event", "use", "wear", "laundry")
 KINDS = ("move", "event", "use", "wear", "laundry", "check", "catalogue", "plan", "scan", "system")
 TRAILER = re.compile(r"^([A-Z][A-Za-z-]*): (.+)$")
@@ -132,6 +136,14 @@ def split_message(raw: str) -> tuple[str, str, dict[str, str]]:
 
 class WorldWriteError(RuntimeError):
     """Raised when a change can't be committed. The working tree has been restored."""
+
+
+@dataclass
+class Op:
+    """The id a caller gave its change, so that sending it twice saves it once (spec 060). `what` is a hash of the request."""
+    id: str
+    what: str
+    commit: str | None = None       # the commit it was saved with, once there is one
 
 
 class WorldBusyError(WorldWriteError):
@@ -242,6 +254,18 @@ class Transaction:
             for rec in records:
                 fh.write(json.dumps(rec, sort_keys=True, ensure_ascii=False) + "\n")
 
+    def changes_something(self) -> bool:
+        """Do the files differ from what they were? Then git will make a commit."""
+        return any((path.read_bytes() if (path := self.repo.root / rel).exists() else None) != original
+                   for rel, original in self._originals.items())
+
+    def note_op(self, op: Op) -> None:
+        """Written next to the change, in the same commit, so one can't be there without the other."""
+        at = now()
+        path = self._remember(f"{OPS_DIR}/{at.astimezone():%Y/%m/%d}.jsonl")
+        with path.open("a", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps({"id": op.id, "saved_at": iso(at), "what": op.what}) + "\n")
+
     def touched(self) -> list[str]:
         return list(self._originals)
 
@@ -292,6 +316,7 @@ class WorldRepo:
         self.in_gate = None          # says whether this thread is inside World's save gate (spec 055); None: no World here
         self._via = threading.local()  # set by `via()`: this thread's commits carry a `Via:` trailer (spec 046)
         self._by: ContextVar[str | None] = ContextVar("lastseen_by", default=None)
+        self._op: ContextVar[Op | None] = ContextVar("lastseen_op", default=None)
         self._head_cache: str | None = None
 
     # ── plumbing ────────────────────────────────────────────────────────────
@@ -465,6 +490,20 @@ class WorldRepo:
         finally:
             self._by.reset(token)
 
+    @property
+    def op(self) -> Op | None:
+        return self._op.get()
+
+    @contextmanager
+    def as_op(self, op: Op) -> Iterator[Op]:
+        """What is saved inside the block is saved once, however often it's sent (spec 060). The first commit carries the id,
+        so a change that can be sent again has to be one commit."""
+        token = self._op.set(op)
+        try:
+            yield op
+        finally:
+            self._op.reset(token)
+
     @contextmanager
     def transaction(self, message: str, when: datetime | None = None) -> Iterator[Transaction]:
         """Write files inside the block; they're committed together when it exits. A `World`'s repo refuses one outside
@@ -480,6 +519,9 @@ class WorldRepo:
             committed = False
             try:
                 yield tx
+                op = self.op
+                if op and not op.commit and tx.changes_something():
+                    tx.note_op(op)
                 paths = tx.touched()
                 if not paths:
                     return
@@ -503,6 +545,8 @@ class WorldRepo:
                 tx.sha, *parents = self.git("rev-parse", "HEAD", "HEAD^@").split()
                 self._drop_mark()
                 self._head_cache = tx.sha
+                if op and not op.commit:
+                    op.commit = tx.sha
             except Exception as exc:
                 tx.sha = None
                 if not committed:                   # what's in git stays: putting the old files back would undo it
@@ -570,7 +614,7 @@ class WorldRepo:
             except FileNotFoundError:
                 pass
 
-    WORLD_PATHS = ("items", "sightings", "checks", "uses", "laundry", "events", "searches", "loans", "scans", "categories.yaml",
+    WORLD_PATHS = ("items", "sightings", "checks", "uses", "laundry", "events", "searches", "loans", "scans", OPS_DIR, "categories.yaml",
                    "locations.yaml", "outfits.yaml", "lists.yaml", "routines.yaml", "README.md")
 
     def dirty_paths(self) -> list[str]:
@@ -815,7 +859,7 @@ class WorldRepo:
             head, *files = chunk.strip("\n").split("\n")
             sha, when, subject = head.split("\x1f", 2)
             rows.append({"commit": sha, "short": sha[:7], "committed_at": when,
-                         "message": subject, "files": [f for f in files if f]})
+                         "message": subject, "files": [f for f in files if f and not f.startswith(OPS_DIR + "/")]})
         return rows
 
     def describe(self, rev: str | None = None) -> list[dict]:
@@ -840,6 +884,8 @@ class WorldRepo:
             for line in patch.splitlines():
                 if line.startswith("diff --git a/"):
                     current = line.split(" b/", 1)[1]
+                    if current.startswith(OPS_DIR + "/"):
+                        continue
                     files.append(current)
                     if current.startswith("items/") and current.endswith(".yaml"):
                         items.add(current[len("items/"):-len(".yaml")])

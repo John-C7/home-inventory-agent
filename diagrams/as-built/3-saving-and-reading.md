@@ -17,6 +17,7 @@ sequenceDiagram
     Note over W,S: take this program's lock, then the one all programs share
     W->>G: was another save cut off? set it aside
     W->>S: catch up if git has moved on
+    W->>S: was this change saved before? then answer with its commit
     W->>S: read the item and the place, check the request
     W->>G: append the log line, rewrite the item's file
     W->>G: git add, git commit
@@ -29,6 +30,7 @@ sequenceDiagram
 ```
 
 - **Every save goes this way**, whichever program asks: dashboard, phone, assistant or command line. The second one waits, then sees the first one's change.
+- **A phone gives each change an id.** It's written in the same commit, so a change that's sent twice is saved once (spec 060, ADR-0032).
 - If the commit fails, the files are put back and SQLite is never touched.
 - If the program dies before the commit, the half-written files are set aside before the next save by any program, or at the next start. If it dies after it, SQLite catches up from git.
 - If another program holds the shared lock for 30 seconds, the save gives up and says so. Nothing is changed.

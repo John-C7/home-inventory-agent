@@ -616,9 +616,7 @@ class QuickMixin(BelongingsQuick):
         if intent == "search":
             return parsed | {"applied": False, "commit": None}      # lost mode opens; nothing is written
         if intent == "check":
-            commit = None
-            for iid in ids:
-                commit = self.record_check({"item": iid, "location": parsed["place"]["id"]}, when)["commit"]
+            commit = self.record_checks({"items": ids, "location": parsed["place"]["id"]}, when)["commit"]
             return parsed | {"applied": True, "commit": commit, "done": parsed["summary"]}
         if intent in ("lend", "borrow", "loan_return", "home"):
             return parsed | self._apply_belongings(parsed, when)

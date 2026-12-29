@@ -48,7 +48,7 @@ def test_a_device_that_isnt_paired_gets_nothing(app, computer):
             path = r.path.replace("{", "").replace("}", "")
             got = phone.request(method, path)
             assert (got.status_code, got.json()["error"]) == (401, "not_paired"), (method, path)
-    assert phone.get("/api/health").json() == {"ok": True}
+    assert phone.get("/api/health").json() == {"ok": True, "api": 1}
     assert "data_dir" in computer.get("/api/health").json()
 
 

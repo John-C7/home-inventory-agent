@@ -17,7 +17,7 @@ flowchart TB
     cli["Command line"]
     views["Views<br/>find, today, history"]
     gate["One save gate (built)<br/>lock, catch up, check, commit, copy"]
-    feed["Changes since…<br/>for the phone"]
+    feed["Changes since… (built)<br/>for the phone"]
     jobs["Job runner (built)<br/>backup, packing, reminders"]
 
     git[("World repo<br/>git, the source of truth")]

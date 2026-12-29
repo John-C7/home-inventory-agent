@@ -103,7 +103,7 @@ jobs:
           enable-cache: true
       - name: Git identity for the tests
         run: git config --global user.name ci && git config --global user.email ci@example.invalid
-      - run: cd backend && uv sync --locked && uv run pytest -q tests/test_save_gate.py tests/test_safe_files.py tests/test_jobs.py tests/test_nightly_backup.py tests/test_export_restore.py
+      - run: cd backend && uv sync --locked && uv run pytest -q tests/test_save_gate.py tests/test_safe_files.py tests/test_jobs.py tests/test_nightly_backup.py tests/test_export_restore.py tests/test_phone_sync.py
 
   # The same pictures on a branch of their own (screenshots/pr-N, one commit, replaced every run), so a pull request can
   # show them. Only for pull requests from this repository: a fork's token can't write, and shouldn't.

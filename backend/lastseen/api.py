@@ -1,6 +1,7 @@
 """HTTP API (FastAPI). Thin: parse → World → JSON. Error bodies: {"error", "detail", ...}."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -25,13 +26,17 @@ from . import seed as seed_module
 from . import sync as sync_module
 from . import labels as labels_module
 from . import nightly
+from . import phone_api
 from .guard import LocalOnly, access_status, allowed_from_env, bearer
 from .photos import MAX_BYTES, SUFFIXES, PhotoError, find_blob, store_photo
-from .service import DomainError, World
+from .errors import AlreadySaved, DomainError
+from .service import World
 from .util import now
-from .worldrepo import SAFE_BY, WorldBusyError, WorldWriteError
+from .worldrepo import SAFE_BY, SAFE_OP, Op, WorldBusyError, WorldWriteError
 
 log = logging.getLogger("lastseen")
+OP_HEADER = "X-Lastseen-Op"
+MANY_COMMITS = ("/api/context/journal/", "/api/admin/")      # an op id stands for one commit (spec 060)
 Slot = Literal["top", "bottom", "outer", "shoes", "extra", ""]
 Name60 = Annotated[str, Field(min_length=1, max_length=60)]
 
@@ -203,6 +208,7 @@ class ItemPatch(BaseModel):
     pinned: StrictBool | None = None          # spec 030: true pins, false unpins
     home: str | None = Field(default=None, max_length=120)     # spec 034: where it lives; null clears it
     owner: str | None = Field(default=None, max_length=120)    # spec 034: whose it is (a person); null = yours
+    base: str | None = Field(default=None, pattern=r"^[0-9a-f]{40,64}$")     # spec 060: the commit of the copy you edited
 
 
 class SightingIn(BaseModel):
@@ -540,6 +546,22 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
                     return await call_next(request)
         return await call_next(request)
 
+    @app.middleware("http")
+    async def once(request: Request, call_next):
+        """A change that carries `X-Lastseen-Op` is saved once, however often it's sent (spec 060). The hash of the request is kept
+        with it, so an id used for another change by mistake is refused instead of losing that change."""
+        op_id = request.headers.get(OP_HEADER)
+        if op_id is None or request.method.upper() in ("GET", "HEAD", "OPTIONS"):
+            return await call_next(request)
+        if not SAFE_OP.fullmatch(op_id):
+            return JSONResponse({"error": "validation_error", "detail": f"{OP_HEADER} is 16 to 64 letters, digits, - or _."}, 422)
+        if request.url.path.startswith(MANY_COMMITS):
+            return JSONResponse({"error": "op_not_here", "detail": f"This saves one commit per line, so it can't take {OP_HEADER}."}, 422)
+        what = hashlib.sha256(b"\0".join((request.method.encode(), request.url.path.encode(), request.url.query.encode(),
+                                          await request.body()))).hexdigest()[:16]
+        with world.repo.as_op(Op(op_id, what)):
+            return await call_next(request)
+
     # Added after it, so it runs before it: `household_actor` signs with the name the guard found.
     app.add_middleware(LocalOnly, allowed_hosts=allowed_hosts, api_token=api_token, who=devices.who)
 
@@ -576,12 +598,20 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
         log.error("lastseen: %s %s failed", request.method, request.url.path, exc_info=exc)
         return JSONResponse({"error": "internal", "detail": "Something went wrong; nothing was changed."}, 500)
 
+    @app.exception_handler(AlreadySaved)
+    async def _already(_: Request, exc: AlreadySaved):
+        return JSONResponse(world.saved_before(exc.commit))
+
     # ── meta ────────────────────────────────────────────────────────────────
     @app.get("/api/health")
     def health(request: Request):
         if request.scope.get("lastseen_remote"):
-            return {"ok": True}                            # another device hears that it's up, not where things are kept
-        return {"ok": True, "head": world.repo.head(), "data_dir": str(data_dir)}
+            return {"ok": True, "api": phone_api.VERSION}  # another device hears that it's up, not where things are kept
+        return {"ok": True, "api": phone_api.VERSION, "head": world.repo.head(), "data_dir": str(data_dir)}
+
+    @app.get("/api/changes")
+    def changes(since: str | None = None):
+        return world.changes_since(since)
 
     @app.get("/api/summary")
     def summary():
@@ -922,7 +952,8 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
 
     @app.patch("/api/items/{iid}")
     def update_item(iid: str, body: ItemPatch):
-        return world.update_item(iid, _patch(body))
+        patch = _patch(body)
+        return world.update_item(iid, patch, base=patch.pop("base", None))
 
     @app.delete("/api/items/{iid}")
     def archive_item(iid: str):

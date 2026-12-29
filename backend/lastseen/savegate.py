@@ -4,7 +4,7 @@ The API server, the MCP server and the command line are separate programs on one
 
 1. takes this program's lock, then the lock all programs share, always in that order;
 2. sets aside what a save that died halfway left behind, and catches up with the commits made since;
-3. reads, checks and commits;
+3. reads, checks and commits, unless the change came with an id that was saved already (spec 060);
 4. copies to SQLite, all of it or none of it.
 
 Everything a save reads is read after step 2, so what it checked is still true when it commits. A method that saves is marked
@@ -22,6 +22,7 @@ from functools import wraps
 from typing import Iterator
 
 from . import worldrepo
+from .errors import AlreadySaved, DomainError
 from .util import now
 from .worldrepo import WorldBusyError
 
@@ -55,6 +56,7 @@ class SaveGateMixin:
             with self.repo.file_lock(max(0.0, deadline - time.monotonic())):
                 self._set_aside_interrupted()
                 self._catch_up()
+                self._not_again()
                 self._gate_owner, self._behind = threading.get_ident(), False
                 try:
                     with self.store.writing():
@@ -67,6 +69,20 @@ class SaveGateMixin:
                     self.rebuild()
         finally:
             self._lock.release()
+
+    def _not_again(self) -> None:
+        """This change was saved before, and its answer got lost on the way: say so, and change nothing (spec 060). Asked with both
+        locks held and SQLite caught up, so two copies sent at once, or to two programs, are saved once."""
+        op = self.repo.op
+        if op is None or op.commit:                     # no id, or a second save of the request that brought it
+            return
+        saved = self.store.op(op.id)
+        if saved is None:
+            return
+        if saved["what"] and saved["what"] != op.what:
+            raise DomainError(422, "op_reused", "That id was used for another change, so this one wasn't saved. Every change "
+                              "needs an id of its own.")
+        raise AlreadySaved(saved["commit"])
 
     def _in_gate(self) -> bool:
         return self._gate_owner == threading.get_ident()
@@ -93,5 +109,7 @@ class SaveGateMixin:
                 self._behind = True
             for row in self.repo.describe(sha):
                 self.store.add_commit(row)
+            if (op := self.repo.op) and op.commit == sha:
+                self.store.add_op(op.id, op.what, sha)
         except Exception:  # noqa: BLE001
             self._behind = True
