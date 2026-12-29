@@ -26,6 +26,7 @@ flowchart LR
   box -- "oldest first, each with its own id" --> pc["lastseen on<br/>your computer"]
   pc -- "saved, or saved before" --> pull["What changed since<br/>my commit?"] --> copy["The phone's copy"] --> see
   pc -- "no answer" --> later["Try the very same<br/>request again later"] --> box
+  pc -- "went wrong 5 times" --> unsure["Maybe saved, maybe not:<br/>you can try again"]
   pc -- "refused" --> you["Set aside, shown to you.<br/>The rest goes on"]
 ```
 
@@ -45,28 +46,34 @@ Given a phone that was paired once
 When  the computer can't be reached
 Then  I can still find things and log them, also after closing and opening the app
 And   later each change is sent in order, with the time it happened, even if the phone's clock was wrong
+And   the app never says a change is noted when the phone couldn't write it down, and never takes an outbox it can't read for an empty one
 
 ### SC-061-03 A lost answer
 Given a change that arrived while its answer didn't
 Then  the very same request is sent again, and it's saved once
+And   when the computer has had a problem with it five times, it steps aside as "may or may not be saved", and Try again is still the same request
 
 ### SC-061-04 Undo
 Then  Undo takes back what hasn't been sent as if it never was, and asks the computer to take back what it has
+And   you see the thing as it was at once, also while the computer is away
 
 ### SC-061-05 A new thing
 Given a thing added while the computer was away
 Then  I can move and edit it before the computer knows it
+And   a screen that was open before the computer knew it still works after
 And   if it's refused, it says why, so does what I did with it, and everything else goes on
 
 ### SC-061-06 Changed on both sides
 Given notes that were changed on the phone and on the computer
-Then  I see both and choose, and two edits in a row on the phone don't clash
+Then  I see both and choose, also when it changed on the computer while I was typing, and two edits in a row on the phone don't clash
 
 ### SC-061-07 Staying up to date
 Then  the phone's copy equals a fresh one after any change on the computer, and after a squash it gets everything again
 
 ### SC-061-08 A phone that was removed
 Then  it says so, and what's waiting is kept until it's paired again
+And   pairing with another address asks first whether the waiting changes belong there
+And   leaving forgets everything, and sends nothing more
 
 ### SC-061-09 It looks like lastseen
 Then  its colours are the dashboard's, light and dark

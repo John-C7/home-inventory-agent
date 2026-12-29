@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS loans (
 CREATE INDEX IF NOT EXISTS loans_item ON loans(item, at);
 CREATE INDEX IF NOT EXISTS loans_closes ON loans(closes);
 CREATE INDEX IF NOT EXISTS loans_commit ON loans(commit_sha);
-CREATE TABLE IF NOT EXISTS ops (id TEXT PRIMARY KEY, what TEXT, commit_sha TEXT);
+CREATE TABLE IF NOT EXISTS ops (id TEXT PRIMARY KEY, what TEXT, commit_sha TEXT, items TEXT);
 """
 
 # A record is live unless a retraction names it (spec 028). Reads of sightings, checks, washes and
@@ -109,7 +109,8 @@ LIST_TABLES = ("categories", "locations", "outfits", "lists", "routines")
 # 11: commit_sha indexes on all 7 log tables, sightings_location, and items_active_loc
 # 12: the same tables. Homes whose git makes SHA-256 repositories had commits missing from the index: rebuild once (SC-040-29)
 # 13: ops, the ids of changes that must not be saved twice (spec 060)
-SCHEMA_VERSION = "13"
+# 14: ops know their items (spec 061)
+SCHEMA_VERSION = "14"
 
 
 class Store:
@@ -664,15 +665,16 @@ class Store:
 
     # ── op ids: a change sent twice is saved once (spec 060) ─────────────────
     def _put_op(self, rec: dict, commit: str | None) -> None:
-        self.conn.execute("INSERT OR IGNORE INTO ops(id, what, commit_sha) VALUES (?, ?, ?)", (rec["id"], rec.get("what"), commit))
+        self.conn.execute("INSERT OR IGNORE INTO ops(id, what, commit_sha, items) VALUES (?, ?, ?, ?)",
+                          (rec["id"], rec.get("what"), commit, json.dumps(rec.get("items") or [])))
 
-    def add_op(self, op_id: str, what: str, commit: str) -> None:
+    def add_op(self, op_id: str, what: str, commit: str, items: list[str]) -> None:
         with self.writing():
-            self._put_op({"id": op_id, "what": what}, commit)
+            self._put_op({"id": op_id, "what": what, "items": items}, commit)
 
     def op(self, op_id: str) -> dict | None:
-        row = self.conn.execute("SELECT what, commit_sha FROM ops WHERE id=?", (op_id,)).fetchone()
-        return {"what": row["what"], "commit": row["commit_sha"]} if row else None
+        row = self.conn.execute("SELECT what, commit_sha, items FROM ops WHERE id=?", (op_id,)).fetchone()
+        return {"what": row["what"], "commit": row["commit_sha"], "items": json.loads(row["items"] or "[]")} if row else None
 
     def commits_since(self, sha: str) -> list[dict] | None:
         """The files each commit after `sha` changed, oldest first. None: that commit isn't known (any more)."""

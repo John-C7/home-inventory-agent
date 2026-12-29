@@ -24,7 +24,8 @@ React Native app.
 - The web page from 054 stays, for the whole dashboard on a phone.
 
 ## Consequences
-- A lost phone holds a list of your things and places. The phone's own lock protects it, and removing the phone on the computer stops it from getting or
+- A lost phone holds a list of your things and places. The phone's own lock protects it. Android leaves it out of
+  backups; an iPhone's own backup holds it, without the key. Removing the phone on the computer stops it from getting or
   changing anything more.
 - Two ways to search: the computer's is better (it knows habits), the phone's is always there.
 - Expo has a new version several times a year, and Expo Go only runs the newest.

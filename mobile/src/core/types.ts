@@ -30,7 +30,10 @@ export type Change =
   | { kind: "not-here"; item: string; place: string }
   | { kind: "add"; name: string; place: string | null }
   | { kind: "edit"; item: string; fields: Partial<Pick<Item, "name" | "notes">>; was: Partial<Pick<Item, "name" | "notes">> }
-  | { kind: "undo"; of: string; commit?: string };
+  | { kind: "undo"; of: string; commit?: string; what?: Change; before?: Before };
+
+/** How a thing looked before you changed it, so that Undo shows it again at once. */
+export type Before = Partial<Pick<Item, "name" | "notes" | "last_seen">>;
 
 export interface Clash { now: unknown; yours: unknown }
 
@@ -38,17 +41,27 @@ export interface Op {
   /** Sent as X-Lastseen-Op, so the same change is saved once however often it's sent. */
   id: string;
   change: Change;
-  /** When you did it, by this phone's clock. */
+  /** When you did it: by this phone's clock, and by the computer's once there's a request. */
   at: string;
+  before?: Before;
   /** The exact request. Set just before the first try and never changed after it: a retry has to be the same, byte for byte. */
   request?: { method: "POST" | "PATCH"; path: string; body: string };
   /** waiting: not saved yet. saved: the computer has it, and the copy doesn't show it yet. refused: it needs you. */
   state: "waiting" | "saved" | "refused";
   commit?: string;
-  /** The id a new thing got. */
-  item?: string;
   why?: string;
   /** Times the computer answered "something went wrong" to it. */
   crashes?: number;
+  /** Refused only because it went wrong too often: the computer may have saved it. */
+  unsure?: boolean;
   clashes?: Record<string, Clash>;
+}
+
+/** Everything about your own changes. Written as one piece, so its parts always fit together. */
+export interface Box {
+  ops: Op[];
+  /** What things added here are called on the computer: op id to thing. Kept after the op has gone, for a screen that's still open. */
+  ids: Record<string, string>;
+  /** How far this phone's clock was behind the computer's when they last spoke, in ms. */
+  behind: number;
 }

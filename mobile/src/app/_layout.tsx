@@ -2,8 +2,8 @@ import { Redirect, Stack, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { ToastBar } from "../ui/parts";
-import { PhoneProvider, usePhone } from "../ui/phone";
+import { Button, T, ToastBar } from "../ui/parts";
+import { phone, PhoneProvider, usePhone } from "../ui/phone";
 import { useTheme } from "../ui/theme";
 
 export default function Layout() {
@@ -12,7 +12,11 @@ export default function Layout() {
 
 function Screens() {
   const t = useTheme(), s = usePhone(), [first] = useSegments();
-  if (!s.ready) return <View style={{ flex: 1, backgroundColor: t.paper }} />;
+  if (!s.ready) return (
+    <View style={{ flex: 1, backgroundColor: t.paper, justifyContent: "center", padding: 24, gap: 16 }}>
+      {s.problem ? <><T>{s.problem}</T><Button label="Try again" onPress={() => void phone.open().then(() => phone.sync(), () => undefined)} /></> : null}
+    </View>
+  );
   return (
     <View style={{ flex: 1, backgroundColor: t.paper }}>
       <StatusBar style={t.dark ? "light" : "dark"} />

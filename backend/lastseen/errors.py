@@ -11,6 +11,6 @@ class DomainError(Exception):
 class AlreadySaved(Exception):
     """This change was saved before, in `commit` (spec 060). Not a failure: the caller gets that commit as its answer."""
 
-    def __init__(self, commit: str):
+    def __init__(self, commit: str, items: list[str]):
         super().__init__(f"already saved in {commit}")
-        self.commit = commit
+        self.commit, self.items = commit, items

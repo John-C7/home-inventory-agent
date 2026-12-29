@@ -75,6 +75,23 @@ it("SC-061-01 to 06: pair, find, log, undo, add and work offline", async () => {
   expect((await computer.api("GET", "/api/items/wallet")).notes).toBe("brown leather");
 });
 
+it("SC-061-06: notes that change on the computer while you're writing are a clash, not lost", async () => {
+  const { phone } = jest.requireActual("../src/ui/phone") as typeof import("../src/ui/phone");
+  await renderRouter("./src/app", { initialUrl: "/item/wallet" });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Change" })).toBeTruthy());
+  await press("Change");
+  await computer.api("PATCH", "/api/items/wallet", { notes: "theirs" });
+  await act(async () => { await phone.sync(); });
+  await act(async () => { fireEvent.changeText(screen.getByLabelText("Notes"), "mine"); });
+  await press("Save");
+  await act(async () => { await phone.sync(); });
+  expect((await computer.api("GET", "/api/items/wallet")).notes).toBe("theirs");
+  expect(phone.state.ops).toMatchObject([{ state: "refused", clashes: { notes: { now: "theirs", yours: "mine" } } }]);
+  await act(async () => { await phone.dismiss(phone.state.ops[0]!.id); });
+  await computer.api("PATCH", "/api/items/wallet", { notes: "brown leather" });
+  await act(async () => { await phone.sync(); });
+});
+
 it("SC-061-06: a clash is shown with both versions", async () => {
   const { phone } = jest.requireActual("../src/ui/phone") as typeof import("../src/ui/phone");
   net.lose = "request";

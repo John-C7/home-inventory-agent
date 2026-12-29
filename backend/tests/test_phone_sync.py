@@ -100,7 +100,7 @@ def test_the_id_outlives_sqlite_a_crash_and_a_squash(client, world, monkeypatch,
 
     world.archive_history(tmp_path / "old.bundle", squash=True)
     again = see(client).json()
-    assert again == {"already_saved": True, "commit": world.repo.head(), "items": [], "event": None, "message": None}
+    assert again == {"already_saved": True, "commit": world.repo.head(), "items": ["wallet"], "event": None, "message": None}
 
 
 def _op(op_id):

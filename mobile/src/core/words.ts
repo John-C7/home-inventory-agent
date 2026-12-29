@@ -15,14 +15,14 @@ export const phrase = (places: Place[], id: string) => places.find((p) => p.id =
 /** "Hall › Entry table › Key bowl", without the home itself. */
 export const path = (p: Place) => p.path.slice(1).join(" › ") || p.phrase;
 
-/** A change as you'd say it: "Wallet: seen at Office". */
+/** A change as you'd say it: "Wallet: At the office". */
 export function said(change: Change, items: Record<string, Item>, places: Place[], real: (id: string) => string = (id) => id): string {
   const name = (id: string) => items[real(id)]?.name ?? "Something you added";
   switch (change.kind) {
-    case "seen": return `${name(change.item)}: seen at ${phrase(places, change.place)}`;
-    case "not-here": return `${name(change.item)}: not at ${phrase(places, change.place)}`;
+    case "seen": return `${name(change.item)}: ${phrase(places, change.place)}`;
+    case "not-here": return `${name(change.item)}: you looked, it's not there (${phrase(places, change.place)})`;
     case "add": return `New: ${change.name}`;
     case "edit": return `${name(change.item)}: ${Object.keys(change.fields).join(" and ")} changed`;
-    case "undo": return "Undo";
+    case "undo": return change.what ? `Undo “${said(change.what, items, places, real)}”` : "Undo";
   }
 }

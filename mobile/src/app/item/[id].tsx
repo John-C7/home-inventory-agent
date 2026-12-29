@@ -9,19 +9,19 @@ import { usePhone, useUi } from "../../ui/phone";
 /** One thing: where it was last seen, and saying where it is now. */
 export default function ItemScreen() {
   const s = usePhone(), { act } = useUi(), { id: asked } = useLocalSearchParams<{ id: string }>();
-  const [notes, setNotes] = useState<string | null>(null);
-  const id = names(s.ops)(asked), item = s.items[id], places = s.copy?.places ?? [];
+  const [notes, setNotes] = useState<string | null>(null), [was, setWas] = useState("");       // `was`: what they said when you began
+  const id = names(s.ids)(asked), item = s.items[id], places = s.copy?.places ?? [];
   if (!item) return <View style={{ padding: 24, gap: 16 }}><T>That thing isn't here any more.</T><Button label="Back to everything" onPress={() => router.dismissTo("/")} /></View>;
   const at = item.last_seen, place = at && places.find((p) => p.id === at.location), mine = item.id.startsWith("new:");
   const about = [item.brand, item.model, item.color, s.copy?.categories.find((c) => c.id === item.category)?.name].filter(Boolean).join(" · ");
 
   async function save() {
     const said = (notes ?? "").trim();
-    if (said !== (item!.notes ?? "")) await act({ kind: "edit", item: id, fields: { notes: said }, was: { notes: item!.notes ?? "" } }, "Notes saved.");
+    if (said !== was && !await act({ kind: "edit", item: id, fields: { notes: said }, was: { notes: was } }, "Notes saved.")) return;       // not written down: your words stay
     setNotes(null);
   }
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 120 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Stack.Screen options={{ title: item.name }} />
       <View style={{ gap: 4 }}><T kind="title" accessibilityRole="header">{item.name}</T>{about ? <T colour="ink-2">{about}</T> : null}</View>
       <Card>
@@ -43,7 +43,7 @@ export default function ItemScreen() {
         {notes === null ? <>
           <T kind="head">Notes</T>
           <T colour={item.notes ? "ink" : "ink-3"}>{item.notes || "None"}</T>
-          <Button label={item.notes ? "Change" : "Add a note"} onPress={() => setNotes(item.notes ?? "")} />
+          <Button label={item.notes ? "Change" : "Add a note"} onPress={() => { setWas(item.notes ?? ""); setNotes(item.notes ?? ""); }} />
         </> : <>
           <Field label="Notes" value={notes} onChangeText={setNotes} multiline maxLength={1000} autoFocus />
           <View style={{ flexDirection: "row", gap: 8 }}><Button kind="main" label="Save" onPress={() => void save()} /><Button kind="quiet" label="Cancel" onPress={() => setNotes(null)} /></View>

@@ -3,30 +3,38 @@ import Constants from "expo-constants";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { pair, readAddress, readLink } from "../core/client";
+import { type Computer, pair, readAddress, readLink } from "../core/client";
 import { Button, Card, Field, Note, T } from "../ui/parts";
-import { phone } from "../ui/phone";
+import { phone, usePhone } from "../ui/phone";
 
 /** Pair with the code on the computer's "Your phone" page: scan it, or type it. */
 export default function Pair() {
   const [allowed, ask] = useCameraPermissions();
   const [scanning, setScanning] = useState(false), [address, setAddress] = useState(""), [code, setCode] = useState("");
   const [problem, setProblem] = useState<string | null>(null), [busy, setBusy] = useState(false), once = useRef(false);
+  const s = usePhone(), [other, setOther] = useState<Computer | null>(null);       // paired with, but not where the waiting changes were meant for
 
   async function go(at: string, with_: string) {
     if (once.current) return;                                    // the camera sees the same code many times a second
     once.current = true;
     setBusy(true); setScanning(false); setProblem(null);
     const r = await pair(at, with_, Constants.deviceName ?? "Phone");
-    if ("computer" in r) {
-      try {
-        await phone.use(r.computer);
-        router.dismissTo("/");
-        return;
-      } catch { setProblem("This phone couldn't keep its key. Try again, with a new code."); }
-    } else setProblem(r.problem);
+    if (!("computer" in r)) setProblem(r.problem);
+    else if (s.ops.length && s.computer && s.computer.address !== r.computer.address) setOther(r.computer);
+    else return keep(r.computer);
     setBusy(false);
     once.current = false;
+  }
+  async function keep(computer: Computer, fresh = false) {
+    try {
+      if (fresh) await phone.leave();
+      await phone.use(computer);
+      router.dismissTo("/");
+    } catch {
+      setProblem("This phone couldn't keep its key. Try again, with a new code.");
+      setBusy(false);
+      once.current = false;
+    }
   }
   const typed = () => {
     const link = readLink(address), at = link?.address ?? readAddress(address), with_ = (link?.code ?? code).trim();
@@ -40,8 +48,17 @@ export default function Pair() {
     if (p.granted) setScanning(true);
     else setProblem("lastseen may not use the camera. Allow it in the phone's settings, or type the address and the code.");
   }
+  if (other) return (
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
+      <Note tone="warn">
+        <T>{s.ops.length === 1 ? "One change on this phone was" : `${s.ops.length} changes on this phone were`} meant for {s.computer?.address}. Is {other.address} the same home, under a new address?</T>
+        <Button label="Yes, send them there" onPress={() => void keep(other)} />
+        <Button label="No, forget them" onPress={() => void keep(other, true)} />
+      </Note>
+    </ScrollView>
+  );
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 120 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <T>On your computer, open lastseen, then <T style={{ fontWeight: "600" }}>More</T> and <T style={{ fontWeight: "600" }}>Your phone</T>. Follow the steps there until it shows a code.</T>
       {problem && <Note tone="crit">{problem}</Note>}
       <Card>

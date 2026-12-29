@@ -144,6 +144,7 @@ class Op:
     id: str
     what: str
     commit: str | None = None       # the commit it was saved with, once there is one
+    items: list[str] = field(default_factory=list)      # the things it was about, a new one's id too: a squash can't lose them
 
 
 class WorldBusyError(WorldWriteError):
@@ -261,10 +262,10 @@ class Transaction:
 
     def note_op(self, op: Op) -> None:
         """Written next to the change, in the same commit, so one can't be there without the other."""
-        at = now()
+        at, op.items = now(), sorted(self._items)
         path = self._remember(f"{OPS_DIR}/{at.astimezone():%Y/%m/%d}.jsonl")
         with path.open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps({"id": op.id, "saved_at": iso(at), "what": op.what}) + "\n")
+            fh.write(json.dumps({"id": op.id, "saved_at": iso(at), "what": op.what, "items": op.items}) + "\n")
 
     def touched(self) -> list[str]:
         return list(self._originals)

@@ -8,6 +8,9 @@ import { type Computer, Memory, network, startComputer } from "./computer";
 let computer: Computer;
 beforeAll(async () => { computer = await startComputer(); }, 60_000);
 afterAll(() => computer.end());
+beforeEach(async () => {                                 // it knows 20 phones at most
+  for (const d of (await computer.api("GET", "/api/devices")).devices) await computer.api("DELETE", `/api/devices/${d.id}`);
+});
 
 let n = 0;
 const newId = () => `test-operation-${String(++n).padStart(6, "0")}`;
@@ -94,7 +97,7 @@ describe("SC-061-03 an answer that got lost", () => {
 });
 
 describe("SC-061-04 undo", () => {
-  it("takes back what hasn't been sent as if it never was", async () => {
+  it("takes back what may have been sent, and shows it at once", async () => {
     const { phone, net } = await newPhone();
     net.lose = "request";
     const was = phone.state.items.wallet!.last_seen;
@@ -229,5 +232,197 @@ describe("SC-061-02 a clock that's wrong", () => {
     } finally { Date.now = real; }
     const at = Date.parse((await computer.api("GET", "/api/items/torch")).last_seen.at);
     expect(Math.abs(at - Date.now())).toBeLessThan(30_000);
+  });
+});
+
+/** What a review found, one test each. */
+describe("SC-061-02 a phone that can't write or read just now", () => {
+  it("doesn't send what it said it couldn't write down", async () => {
+    const { phone, store } = await newPhone();
+    store.fails = "set";
+    await expect(phone.do({ kind: "add", name: "Ghost", place: null })).rejects.toThrow();
+    expect(phone.state.ops).toEqual([]);
+    store.fails = null;
+    await phone.sync();
+    expect((await computer.api("GET", "/api/items/ghost")).error).toBeTruthy();
+  });
+  it("waits instead of taking an outbox it can't read for an empty one, and keeps a broken one", async () => {
+    const { phone, net, store, secrets } = await newPhone();
+    net.lose = "request";
+    await phone.do({ kind: "seen", item: "wallet", place: "bag" });
+    const later = new Phone(store, secrets, newId, net.fetch);
+    store.fails = "get";
+    await expect(later.open()).rejects.toThrow();
+    expect(later.state).toMatchObject({ ready: false, problem: expect.stringMatching(/can't read/) });
+    store.fails = null;
+    await later.open();
+    expect(later.state).toMatchObject({ ready: true, problem: null, ops: [{ change: { item: "wallet" } }] });
+    store.kept.set("outbox", "{broken");
+    const broken = new Phone(store, secrets, newId, net.fetch);
+    await broken.open();
+    expect(broken.state.ops).toEqual([]);
+    expect(store.kept.get("outbox.unreadable")).toBe("{broken");
+  });
+  it("knows after a restart when it last heard from the computer", async () => {
+    let t = new Date("2026-12-01T10:00:00Z");
+    const { phone, reopen } = await newPhone("Clocked", () => t);
+    t = new Date("2026-12-03T10:00:00Z");
+    await phone.sync();
+    expect((await reopen()).state.copy!.syncedAt).toBe(t.toISOString());
+  });
+});
+
+describe("SC-061-02 a clock that's put right in between", () => {
+  it.each([[20, 0], [-20, 0], [0, -20]])("saves it all the same (%i minutes off when you tapped, %i when it's sent)", async (tapped, sent) => {
+    const real = Date.now, off = (m: number) => { Date.now = () => real() + m * 60_000; };
+    try {
+      off(tapped);
+      const { phone, net } = await newPhone("Drift", () => new Date(Date.now()));
+      net.lose = "request";
+      await phone.do({ kind: "seen", item: "torch", place: "bag" });
+      await phone.sync();
+      off(sent);
+      net.lose = null;
+      await phone.sync();
+      expect(phone.state.ops).toEqual([]);
+    } finally { Date.now = real; }
+  });
+  it("shows your own move at once with a clock that's slow", async () => {
+    const real = Date.now;
+    Date.now = () => real() - 20 * 60_000;
+    try {
+      const { phone, net } = await newPhone("Slow", () => new Date(Date.now()));
+      await computer.api("POST", "/api/sightings", { item: "wallet", location: "bag" });
+      await phone.sync();
+      net.lose = "request";
+      await phone.do({ kind: "seen", item: "wallet", place: "office" });
+      expect(phone.state.items.wallet!.last_seen!.location).toBe("office");
+    } finally { Date.now = real; }
+  });
+});
+
+describe("SC-061-03 a computer that has a problem", () => {
+  it("doesn't call a change refused that it may have: it asks, and Try again saves it once", async () => {
+    const { phone, net } = await newPhone();
+    const count = async () => (await computer.api("GET", "/api/storage/stats")).commits as number, before = await count();
+    net.lose = "crash";
+    const id = await phone.do({ kind: "add", name: "Kite", place: "bag" });
+    await phone.do({ kind: "seen", item: `new:${id}`, place: "office" });
+    for (let i = 0; i < 6; i++) await phone.sync();
+    expect(phone.state.ops).toMatchObject([{ id, state: "refused", unsure: true }, { state: "refused", why: expect.stringMatching(/First see/) }]);
+    net.lose = null;
+    await phone.retry(id);
+    await phone.sync();
+    expect(phone.state.ops).toEqual([]);
+    expect(await count()).toBe(before + 2);
+    expect(await where("kite")).toBe("office");
+  });
+  it("undoes such a change on the computer too", async () => {
+    const { phone, net } = await newPhone(), was = await where("wallet"), to = was === "bag" ? "office" : "bag";
+    net.lose = "crash";
+    const id = await phone.do({ kind: "seen", item: "wallet", place: to });
+    for (let i = 0; i < 6; i++) await phone.sync();
+    expect(await where("wallet")).toBe(to);
+    net.lose = null;
+    await phone.do({ kind: "undo", of: id });
+    await phone.sync();
+    expect(phone.state.ops).toEqual([]);
+    expect(await where("wallet")).toBe(was);
+  });
+});
+
+describe("SC-061-04 undo, wherever the change is", () => {
+  it("forgets what was never tried", async () => {
+    const { phone, net } = await newPhone();
+    net.lose = "request";
+    const id = await phone.do({ kind: "seen", item: "wallet", place: "office" });
+    expect(phone.state.ops[0]!.request).toBeUndefined();
+    await phone.do({ kind: "undo", of: id });
+    expect(phone.state.ops).toEqual([]);
+  });
+  it("shows it as it was at once, also when the computer has it and is away", async () => {
+    const { phone, net } = await newPhone(), was = phone.state.items.wallet!.last_seen!, to = was.location === "bag" ? "office" : "bag";
+    const id = await phone.do({ kind: "seen", item: "wallet", place: to });
+    const added = await phone.do({ kind: "add", name: "Whistle", place: "bag" });
+    await phone.sync();
+    expect(phone.state).toMatchObject({ ops: [], items: { wallet: { last_seen: { location: to } }, whistle: { name: "Whistle" } } });
+    net.lose = "request";
+    await phone.do({ kind: "undo", of: id });
+    await phone.do({ kind: "undo", of: added });
+    expect(phone.state.items.wallet!.last_seen).toEqual(was);
+    expect(phone.state.items.whistle).toBeUndefined();
+    net.lose = null;
+    await phone.sync();
+    expect(phone.state.ops).toEqual([]);
+    expect(phone.state.items.wallet!.last_seen!.location).toBe(was.location);
+  });
+  it("of something that's refused meanwhile leaves nothing to do", async () => {
+    const { phone, net } = await newPhone();
+    net.lose = "request";
+    const id = await phone.do({ kind: "seen", item: "wallet", place: "no-such-place" });
+    await phone.sync();
+    await phone.do({ kind: "undo", of: id });
+    net.lose = null;
+    await phone.sync();
+    expect(phone.state.ops).toEqual([]);
+  });
+});
+
+describe("SC-061-05 a new thing, on a screen that stays open", () => {
+  it("can still be moved by its first name after the computer has it, and after a restart", async () => {
+    const { phone, reopen } = await newPhone();
+    const id = `new:${await phone.do({ kind: "add", name: "Gizmo", place: "bag" })}`;
+    await phone.sync();
+    expect(phone.state.ops).toEqual([]);
+    const later = await reopen();
+    await later.do({ kind: "seen", item: id, place: "office" });
+    await later.sync();
+    expect(later.state.ops).toEqual([]);
+    expect(await where("gizmo")).toBe("office");
+  });
+  it("is known after a lost answer and a squash", async () => {
+    const { phone, net } = await newPhone();
+    net.lose = "answer";
+    const id = await phone.do({ kind: "add", name: "Yoyo", place: "bag" });
+    await phone.sync();
+    await phone.do({ kind: "seen", item: `new:${id}`, place: "office" });
+    await phone.sync();
+    expect(await where("yoyo")).toBe("bag");
+    await computer.api("POST", "/api/storage/archive", { squash: true });
+    net.lose = null;
+    await phone.sync();
+    expect(phone.state.ops).toEqual([]);
+    expect(await where("yoyo")).toBe("office");
+  }, 30_000);
+});
+
+describe("SC-061-08 leaving, and pairing again", () => {
+  it("sends nothing after you left, and Undo does nothing any more", async () => {
+    const { phone, net, store } = await newPhone();
+    net.lose = "request";
+    const id = await phone.do({ kind: "seen", item: "wallet", place: "bag" });
+    await phone.sync();
+    net.lose = null;
+    let left: Promise<void> | undefined;
+    net.before = (path) => { if (path === "/api/sightings" && !left) left = phone.leave(); };
+    await phone.sync();
+    await left;
+    expect([...store.kept.keys()]).toEqual([]);
+    expect(phone.state).toMatchObject({ computer: null, copy: null, ops: [], items: {} });
+    await expect(phone.do({ kind: "undo", of: id })).rejects.toThrow();
+  });
+  it("goes on at once when you pair again, or the network comes back, during a try that fails", async () => {
+    const { phone, net, secrets } = await newPhone(), paired = JSON.parse(secrets.kept.get("computer")!);
+    let go = () => undefined as void, first = true;
+    net.before = () => { if (first) { first = false; return new Promise<void>((_, no) => { go = () => no(new TypeError("lost")); }); } };
+    const old = phone.sync();
+    await new Promise((r) => setTimeout(r, 50));
+    await phone.leave();
+    const again = phone.use(paired);
+    await new Promise((r) => setTimeout(r, 50));
+    go();
+    await Promise.all([old, again]);
+    expect(phone.state.problem).toBeNull();
+    expect(Object.keys(phone.state.items).length).toBeGreaterThan(20);
   });
 });

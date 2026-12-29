@@ -607,7 +607,7 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
 
     @app.exception_handler(AlreadySaved)
     async def _already(_: Request, exc: AlreadySaved):
-        return JSONResponse(world.saved_before(exc.commit))
+        return JSONResponse(world.saved_before(exc.commit, exc.items))
 
     # ── meta ────────────────────────────────────────────────────────────────
     @app.get("/api/health")

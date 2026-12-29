@@ -25,10 +25,12 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
-    void phone.open().then(() => phone.sync());
+    // The phone may not let its storage be read yet, just after it was started or while it's locked: then again on the next occasion.
+    const wake = () => void phone.open().then(() => phone.sync(), () => undefined);
+    wake();
     // On opening the app, on coming back to it, and every minute while it's on the screen.
-    const back = AppState.addEventListener("change", (s) => { if (s === "active") void phone.sync(); });
-    const tick = setInterval(() => { if (AppState.currentState === "active") void phone.sync(); }, EVERY_MS);
+    const back = AppState.addEventListener("change", (s) => { if (s === "active") wake(); });
+    const tick = setInterval(() => { if (AppState.currentState === "active") wake(); }, EVERY_MS);
     return () => { back.remove(); clearInterval(tick); };
   }, []);
 
@@ -42,7 +44,7 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
   const act = useCallback(async (change: Change, said: string) => {
     try {
       const id = await phone.do(change);
-      say(said, change.kind === "undo" ? undefined : () => void phone.do({ kind: "undo", of: id }).then(() => say("Undone."), () => say("That couldn't be undone here.")));
+      say(said, change.kind === "undo" ? undefined : () => void phone.do({ kind: "undo", of: id }).then(() => say(phone.get().problem ? "Undone here. Your computer hears it later." : "Undone."), () => say("That couldn't be undone here.")));
       return id;
     } catch {
       say("It couldn't be written down on this phone. Is its storage full?");

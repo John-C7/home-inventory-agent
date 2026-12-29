@@ -48,9 +48,9 @@ export class Client {
   }
 }
 
-/** The address and the code, from the QR code on the computer (`https://…/#/pair/ABCD-EFGH`) or typed. */
+/** The address and the code, from the QR code on the computer (`https://…/#/pair/ABCD-EFGH`) or pasted. Only https, like `readAddress`. */
 export function readLink(text: string): { address: string; code: string } | null {
-  const m = /^\s*(https?:\/\/[^/\s#?]+)\/?#\/pair\/([A-Za-z0-9-]{4,20})\s*$/.exec(text);
+  const m = /^\s*(https:\/\/[^/\s#?]+)\/?#\/pair\/([A-Za-z0-9-]{4,20})\s*$/.exec(text);
   return m ? { address: m[1]!.toLowerCase(), code: m[2]!.toUpperCase() } : null;
 }
 

@@ -7,7 +7,7 @@ import { PlaceList } from "../ui/PlaceList";
 /** "It's here": one tap on a place saves it, with Undo. */
 export default function Put() {
   const s = usePhone(), { act } = useUi(), { item } = useLocalSearchParams<{ item: string }>();
-  const id = names(s.ops)(item), name = s.items[id]?.name ?? "It";
+  const id = names(s.ids)(item), name = s.items[id]?.name ?? "It";
   return <>
     <Stack.Screen options={{ title: `Where is it? ${name}` }} />
     <PlaceList onChoose={(place) => {

@@ -44,7 +44,7 @@ describe("SC-061-02 finding without the computer", () => {
 describe("SC-061-01 the address and the code", () => {
   it("reads the QR code, and only an address where nobody can read the key on the way", () => {
     expect(readLink("https://PC.tail1.ts.net/#/pair/abcd-efgh")).toEqual({ address: "https://pc.tail1.ts.net", code: "ABCD-EFGH" });
-    for (const bad of ["https://pc.tail1.ts.net/", "javascript:alert(1)", "https://a.b/#/pair/", "https://a.b/x#/pair/ABCD-EFGH"]) expect(readLink(bad), bad).toBeNull();
+    for (const bad of ["http://pc.tail1.ts.net/#/pair/ABCD-EFGH", "https://pc.tail1.ts.net/", "javascript:alert(1)", "https://a.b/#/pair/", "https://a.b/x#/pair/ABCD-EFGH"]) expect(readLink(bad), bad).toBeNull();
     expect(readAddress(" pc.tail1.ts.net/ ")).toBe("https://pc.tail1.ts.net");
     for (const bad of ["http://pc.tail1.ts.net", "https://user:pw@pc.ts.net", "localhost", "https://pc.ts.net/x", ""]) expect(readAddress(bad), bad).toBeNull();
   });
@@ -54,6 +54,11 @@ describe("SC-061-01 the address and the code", () => {
     expect((await says(404, "{}")).type).toBe("nothing");
     expect((await says(503, '{"error":"busy","detail":"Busy."}'))).toMatchObject({ type: "nothing", why: "Busy." });
     expect((await says(404, '{"error":"not_found","detail":"No."}'))).toMatchObject({ type: "refused", status: 404 });
+  });
+  it("never follows an answer that sends it elsewhere, with its key", async () => {
+    let asked: RequestInit = {};
+    await new Client("https://x.ts.net", "k", (async (_: string, i: RequestInit) => { asked = i; return new Response("{}"); }) as typeof fetch).call("GET", "/api/changes");
+    expect(asked).toMatchObject({ redirect: "error", credentials: "omit" });
   });
   it("gives up on an answer that never comes", async () => {
     const never = ((_: string, i: RequestInit) => new Promise((__, no) => i.signal!.addEventListener("abort", () => no(new Error("aborted"))))) as unknown as typeof fetch;

@@ -10,9 +10,10 @@ import { useTheme } from "../ui/theme";
 
 /** Find: everything you have, and where it was last seen. Works without the computer. */
 export default function Find() {
+  // Everything when nothing is typed: the list only draws what's on the screen.
   const s = usePhone(), t = useTheme(), { bottom } = useSafeAreaInsets(), [q, setQ] = useState("");
   const places = s.copy?.places ?? [];
-  const found = useMemo(() => search(Object.values(s.items), q, s.copy?.categories), [s.items, s.copy?.categories, q]);
+  const found = useMemo(() => search(Object.values(s.items), q, s.copy?.categories, q.trim() ? 50 : Infinity), [s.items, s.copy?.categories, q]);
   const waiting = s.ops.filter((o) => o.state === "waiting").length, refused = s.ops.filter((o) => o.state === "refused").length;
   const add = () => router.push({ pathname: "/add", params: q.trim() ? { name: q.trim() } : {} });
   return (

@@ -4,14 +4,15 @@ import { names } from "../core/copy";
 import type { Op } from "../core/types";
 import { ago, said } from "../core/words";
 import { Button, Card, Note, T } from "../ui/parts";
-import { phone, usePhone } from "../ui/phone";
+import { phone, usePhone, useUi } from "../ui/phone";
 
 const value = (v: unknown) => (v === null || v === undefined || v === "" ? "nothing" : `“${Array.isArray(v) ? v.join(", ") : String(v)}”`);
 
 /** What waits for the computer, what needs you, and which computer this is. */
 export default function ThisPhone() {
-  const s = usePhone(), [sure, setSure] = useState(false);
-  const words = (o: Op) => said(o.change, s.items, s.copy?.places ?? [], names(s.ops));
+  const s = usePhone(), { say } = useUi(), [sure, setSure] = useState(false);
+  const words = (o: Op) => said(o.change, s.items, s.copy?.places ?? [], names(s.ids));
+  const unwritten = () => say("It couldn't be written down on this phone. Is its storage full?");
   const refused = s.ops.filter((o) => o.state === "refused"), waiting = s.ops.filter((o) => o.state === "waiting");
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 120 }}>
@@ -23,11 +24,12 @@ export default function ThisPhone() {
             {Object.entries(o.clashes).map(([field, c]) => (
               <View key={field} style={{ gap: 2 }}><T kind="small">Now: {value(c.now)}</T><T kind="small">Yours: {value(c.yours)}</T></View>
             ))}
-            <Button label="Keep mine" onPress={() => void phone.keepMine(o.id)} />
-            <Button label="Keep what's there" onPress={() => void phone.dismiss(o.id)} />
+            <Button label="Keep mine" onPress={() => void phone.keepMine(o.id).catch(unwritten)} />
+            <Button label="Keep what's there" onPress={() => void phone.dismiss(o.id).catch(unwritten)} />
           </> : <>
-            <T kind="small">{o.why}</T>
-            <Button label="OK, leave it out" onPress={() => void phone.dismiss(o.id)} />
+            <T kind="small">{o.unsure ? `Your computer had a problem with this, so it may or may not have it. It said: ${o.why}` : o.why}</T>
+            {o.unsure && <Button label="Try again" onPress={() => void phone.retry(o.id).catch(unwritten)} />}
+            <Button label={o.unsure ? "Leave it as it is" : "OK, leave it out"} onPress={() => void phone.dismiss(o.id).catch(unwritten)} />
           </>}
         </Note>
       ))}
@@ -46,7 +48,7 @@ export default function ThisPhone() {
       <Card>
         <T kind="head">Leave</T>
         <T colour="ink-2">Forgets the computer and removes everything lastseen keeps on this phone{waiting.length ? `, ${waiting.length === 1 ? "the change" : `the ${waiting.length} changes`} it's still waiting to send too` : ""}. Remove the phone on the computer as well.</T>
-        {sure ? <><Button label="Yes, forget everything here" onPress={() => void phone.leave()} /><Button kind="quiet" label="Cancel" onPress={() => setSure(false)} /></>
+        {sure ? <><Button label="Yes, forget everything here" onPress={() => void phone.leave().catch(unwritten)} /><Button kind="quiet" label="Cancel" onPress={() => setSure(false)} /></>
           : <Button label="Forget this computer" onPress={() => setSure(true)} />}
       </Card>
     </ScrollView>

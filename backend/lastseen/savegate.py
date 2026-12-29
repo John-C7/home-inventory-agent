@@ -83,7 +83,7 @@ class SaveGateMixin:
             raise DomainError(422, "op_reused", "A change with this id was saved before, and it wasn't exactly this one, so this one wasn't "
                               "saved. Sending again means the same request, and another change needs an id of its own.",
                               commit=saved["commit"])
-        raise AlreadySaved(saved["commit"])
+        raise AlreadySaved(saved["commit"], saved["items"])
 
     def _in_gate(self) -> bool:
         return self._gate_owner == threading.get_ident()
@@ -111,6 +111,6 @@ class SaveGateMixin:
             for row in self.repo.describe(sha):
                 self.store.add_commit(row)
             if (op := self.repo.op) and op.commit == sha:
-                self.store.add_op(op.id, op.what, sha)
+                self.store.add_op(op.id, op.what, sha, op.items)
         except Exception:  # noqa: BLE001
             self._behind = True

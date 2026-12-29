@@ -59,14 +59,16 @@ export type Computer = Awaited<ReturnType<typeof startComputer>>;
 /** fetch, the way a request looks when Tailscale passes it on from a phone. `lose`: what goes wrong on the way. */
 export function network() {
   const net_ = {
-    lose: null as null | "request" | "answer", sent: [] as { method: string; path: string; op: string | null; body: string | null }[],
+    lose: null as null | "request" | "answer" | "crash", before: null as null | ((path: string) => Promise<void> | void), sent: [] as { method: string; path: string; op: string | null; body: string | null }[],
     fetch: (async (url: string, init: RequestInit = {}) => {
       if (net_.lose === "request") throw new TypeError("Network request failed");
+      await net_.before?.(new URL(url).pathname);
       const headers = new Headers(init.headers);
       headers.set("X-Forwarded-For", "100.64.0.9");
       net_.sent.push({ method: init.method ?? "GET", path: new URL(url).pathname, op: headers.get("X-Lastseen-Op"), body: (init.body as string) ?? null });
       const r = await real(url, { ...init, headers });
-      if (net_.lose === "answer") { await r.arrayBuffer(); throw new TypeError("Network request failed"); }
+      if (net_.lose === "answer" && init.method !== "GET") { await r.arrayBuffer(); throw new TypeError("Network request failed"); }
+      if (net_.lose === "crash" && init.method !== "GET") return new Response(JSON.stringify({ error: "internal", detail: "Something went wrong." }), { status: 500 });
       return r;
     }) as typeof fetch,
   };
@@ -75,7 +77,9 @@ export function network() {
 
 export class Memory implements Store {
   kept = new Map<string, string>();
-  get = async (k: string) => this.kept.get(k) ?? null;
-  set = async (k: string, v: string) => { this.kept.set(k, v); };
+  /** What goes wrong with it. */
+  fails: null | "get" | "set" = null;
+  get = async (k: string) => { if (this.fails === "get") throw new Error("locked"); return this.kept.get(k) ?? null; };
+  set = async (k: string, v: string) => { if (this.fails === "set") throw new Error("full"); this.kept.set(k, v); };
   remove = async (k: string) => { this.kept.delete(k); };
 }
