@@ -22,6 +22,7 @@ from .belongings import BelongingsMixin, check_person_name
 from .bulk import BulkMixin
 from .cache import WorldCache
 from .closet import garment_tag
+from .changes import ChangesMixin
 from .context import ContextMixin
 from .digitise import DigitiseMixin
 from .errors import DomainError
@@ -42,7 +43,7 @@ from .undo import UndoMixin, last_seen_block
 from .usage import UsageMixin
 from .util import ago_words, human_time, iso, new_id, now, parse_dt, parse_when, slugify
 from .wardrobe import WardrobeMixin
-from .worldrepo import LOG_DIRS, SAFE_REV, WorldBusyError, WorldRepo, WorldWriteError, starting
+from .worldrepo import LOG_DIRS, OPS_DIR, SAFE_REV, WorldBusyError, WorldRepo, WorldWriteError, starting
 
 PARENT_KIND = {"room": "home", "zone": "room", "spot": "zone", "virtual": "home", "person": "home"}
 SOURCES = {"manual", "placed", "photo", "detector"}
@@ -84,6 +85,7 @@ This private repository is lastseen's source of truth. Every change is one commi
 - `searches/YYYY/MM/DD.jsonl`: finished lost-mode searches: where you looked, in order, and where you found it
 - `loans/YYYY/MM/DD.jsonl`: what you lent and borrowed, to and from whom, and when it came back. People are places
   of kind `person` in `locations.yaml`, by the name you gave them (no contact details)
+- `ops/YYYY/MM/DD.jsonl`: the ids a phone gave its changes, so one that is sent twice is saved once
 
 Try `git log -p items/<id>.yaml` to see where an item has been, `git log --format='%h %(trailers:key=Kind,valueonly) %s'`
 for the kind of every change, and `git show <commit>` on an event to see everything it moved.
@@ -178,7 +180,7 @@ def _wardrobe(value) -> dict | None:
 
 class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, HistoryMixin, EventsMixin,
             PlaceViewMixin, UndoMixin, LostModeMixin, BelongingsMixin, BulkMixin, ContextMixin, InventoryMixin, ReportMixin,
-            DigitiseMixin, StorageMixin, SaveGateMixin):
+            DigitiseMixin, StorageMixin, ChangesMixin, SaveGateMixin):
     def __init__(self, data_dir: Path):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -269,13 +271,15 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             blobs = self.repo.rev_parse_many(specs)
             items = [(d, latest.get(f"items/{d['id']}.yaml"), b) for d, b in zip(docs, blobs)]
             commits = self.repo.record_commits(*LOG_DIRS)
+            op_commits = self.repo.record_commits(OPS_DIR)
+            ops = [(r, op_commits.get(r["id"])) for r in self.repo.read_jsonl_dir(OPS_DIR)]
             logs = {d: [(r, commits.get(r["id"])) for r in self.repo.read_jsonl_dir(d)] for d in LOG_DIRS}
             lists = {"categories": cats, "locations": locs,
                      "outfits": self.repo.read_yaml("outfits.yaml", []) or [],
                      "lists": self.repo.read_yaml("lists.yaml", []) or [],
                      "routines": self.repo.read_yaml("routines.yaml", []) or []}
             # `scans/` (the retired photo map, spec 048) stays in older repos' history, but nothing reads it.
-            self.store.replace_all(lists, items, logs, head, self.repo.describe())
+            self.store.replace_all(lists, items, logs, head, self.repo.describe(), ops)
             self._reload()
             return {"items": len(items), **{k: len(v) for k, v in logs.items()}, "head": head}
 
@@ -290,7 +294,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         for line in diff_status.splitlines():
             status, _, path = line.partition("\t")
             if status.startswith("D") and (path.startswith("items/") or path.endswith(".yaml")
-                                           or path.split("/", 1)[0] in LOG_DIRS):
+                                           or path.split("/", 1)[0] in (*LOG_DIRS, OPS_DIR)):
                 return False
         new_shas = [s.strip() for s in self.repo.git(
             "rev-list", "--reverse", f"{store_head}..{repo_head}", check=False
@@ -308,6 +312,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         item_latest: dict[str, str] = {}
         logs: list[tuple[str, dict, str]] = []
         retractions: list[tuple[str, dict, str]] = []
+        ops: list[tuple[dict, str]] = []
         commit_rows: list[dict] = []
         for sha in new_shas:
             rows = self.repo.describe(sha)
@@ -321,7 +326,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                 elif rel.startswith("items/") and rel.endswith(".yaml"):
                     item_latest[rel] = sha
             patch = self.repo.git(
-                "show", "-p", "--unified=0", "--no-color", "--no-renames", "--format=", sha, "--", *LOG_DIRS,
+                "show", "-p", "--unified=0", "--no-color", "--no-renames", "--format=", sha, "--", *LOG_DIRS, OPS_DIR,
                 check=False,
             )
             current = ""
@@ -332,13 +337,15 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                     return False
                 elif line.startswith("+{") and current.endswith(".jsonl"):
                     log_name = current.split("/", 1)[0]
-                    if log_name not in LOG_DIRS:
+                    if log_name not in (*LOG_DIRS, OPS_DIR):
                         continue
                     try:
                         rec = json.loads(line[1:])
                     except ValueError:
                         return False
-                    if "retracts" in rec:
+                    if log_name == OPS_DIR:
+                        ops.append((rec, sha))
+                    elif "retracts" in rec:
                         retractions.append((log_name, rec, sha))
                     else:
                         logs.append((log_name, rec, sha))
@@ -366,6 +373,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             retractions=retractions,
             commits=commit_rows,
             head=repo_head,
+            ops=ops,
         )
         self._reload()
         return True
@@ -603,25 +611,28 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         return self.categories[cid]
 
     # ══ locations (spec 002) ════════════════════════════════════════════════
-    def ancestors(self, lid: str) -> list[str]:
+    def ancestors(self, lid: str, locs: dict | None = None) -> list[str]:
+        locs = self.locations if locs is None else locs
         out = []
-        while lid and lid in self.locations and lid not in out:
+        while lid and lid in locs and lid not in out:
             out.append(lid)
-            lid = self.locations[lid].get("parent")
+            lid = locs[lid].get("parent")
         return out
 
-    def location_path(self, lid: str) -> list[str]:
-        return [self.locations[l]["name"] for l in reversed(self.ancestors(lid))]
+    def location_path(self, lid: str, locs: dict | None = None) -> list[str]:
+        locs = self.locations if locs is None else locs
+        return [locs[l]["name"] for l in reversed(self.ancestors(lid, locs))]
 
-    def phrase(self, lid: str) -> str:
-        loc = self.locations.get(lid)
+    def phrase(self, lid: str, locs: dict | None = None) -> str:
+        locs = self.locations if locs is None else locs
+        loc = locs.get(lid)
         if not loc:
             return "a deleted place" if lid else lid       # data from before B-09 (SC-040-14)
         if loc.get("phrase"):
             return loc["phrase"]
-        parent = self.locations.get(loc.get("parent") or "")
+        parent = locs.get(loc.get("parent") or "")
         if loc["kind"] == "spot" and parent:
-            room = self.locations.get(parent.get("parent") or "")
+            room = locs.get(parent.get("parent") or "")
             zone = parent["name"]
             if not any(ch.isupper() for ch in zone[1:]):
                 zone = zone[:1].lower() + zone[1:]
@@ -1039,8 +1050,11 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         return self.item_detail(iid) | {"commit": commit}
 
     @saves
-    def update_item(self, iid: str, patch: dict) -> dict:
+    def update_item(self, iid: str, patch: dict, was: dict | None = None) -> dict:
+        """`was`: what each field held in the copy that was edited, when that copy may be old (spec 060)."""
         doc = self._item(iid, allow_archived=True)
+        if was:
+            self._check_clash(doc, patch, was)
         changed = []
         for key in ("name", "brand", "model", "color", "notes"):
             if key in patch and _clean(patch[key]) != doc.get(key):
@@ -1317,7 +1331,15 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
 
     @saves
     def record_check(self, data: dict, when: datetime | None = None) -> dict:
-        item = self._item(data.get("item") or "")
+        out = self.record_checks({**data, "items": [data.get("item") or ""]}, when)
+        return {"check": out["checks"][0], "commit": out["commit"]}
+
+    @saves
+    def record_checks(self, data: dict, when: datetime | None = None) -> dict:
+        """You looked in one place, and these things weren't there: one commit, so one undo takes it all back."""
+        items = [self._item(iid) for iid in dict.fromkeys(data.get("items") or [])]
+        if not items:
+            raise DomainError(422, "validation_error", "Choose at least one item.")
         lid = data.get("location") or ""
         self._location(lid)
         if lid == "home":
@@ -1326,19 +1348,21 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         checked_at = parse_when(data["checked_at"], "checked_at") if data.get("checked_at") else recorded
         if checked_at > recorded + timedelta(minutes=5):
             raise DomainError(422, "validation_error", "checked_at can't be in the future.")
-        rec = {"id": new_id("c", checked_at), "item": item["id"], "location": lid,
-               "checked_at": iso(checked_at), "recorded_at": iso(recorded)}
+        recs = [{"id": new_id("c", checked_at), "item": item["id"], "location": lid,
+                 "checked_at": iso(checked_at), "recorded_at": iso(recorded)} for item in items]
         if data.get("session") is not None:
             # A "not here" during a lost-mode search (spec 033) says which search it belongs to.
             check_session(data["session"], recorded)
-            rec["session"] = data["session"]
-        with self.repo.transaction(f"checked: {item['name']} not at {self.locations[lid]['name']}",
-                                   when) as tx:
-            tx.append_jsonl(f"checks/{checked_at.astimezone():%Y/%m/%d}.jsonl", [rec])
-        self.store.add_check(rec, tx.sha, tx.sha)
+            recs = [r | {"session": data["session"]} for r in recs]
+        what = items[0]["name"] if len(items) == 1 else f"{len(items)} things"
+        with self.repo.transaction(f"checked: {what} not at {self.locations[lid]['name']}", when) as tx:
+            tx.append_jsonl(f"checks/{checked_at.astimezone():%Y/%m/%d}.jsonl", recs)
+            if len(items) > 1:
+                tx.body = [f"- {i['name']}: not at {self.short_path(lid)}" for i in items]
+        self.store.add_checks(recs, tx.sha, tx.sha)
         self._loaded_head = self.store.head()
         self.cache.invalidate(self._loaded_head)
-        return {"check": rec | {"commit": tx.sha}, "commit": tx.sha}
+        return {"checks": [r | {"commit": tx.sha} for r in recs], "commit": tx.sha}
 
     def recent_locations(self, limit: int = 6) -> list[dict]:
         """Places you logged something at lately, newest first (spec 029): one row per place, from live

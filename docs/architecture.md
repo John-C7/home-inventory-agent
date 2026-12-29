@@ -411,6 +411,9 @@ phone ── https, your tailnet ──> tailscale serve ──> 127.0.0.1:8000 
 - `guard.py`: decides what is this computer (loopback `Host`, no forwarding header), then pairing, then the older write checks.
 - 059 (ADR-0031): the guard runs before `household_actor` and leaves the paired name in `scope["lastseen_by"]`. An app pairs with
   `"app": true` and sends its key as `Authorization: Bearer`.
+- 060 (ADR-0032): the middleware `once` turns `X-Lastseen-Op` into `repo.as_op(Op)`, the save gate looks it up (`_not_again` raises
+  `AlreadySaved`), and `transaction` writes it to `ops/` in the same commit. `changes.py` answers "what changed since" from the commit
+  index. `phone_api.py` writes and checks `docs/api/phone-v1.json`.
 - `web/public/sw.js`: page from the computer first and the kept one after 4 s; hashed files from the cache first; `/api/` never.
   Registered by `lib/pwa.ts` only in a build opened under another name.
 - `components/PairScreen.tsx` replaces the whole shell on any `not_paired` answer. `components/PhotoPick.tsx` is every photo field.

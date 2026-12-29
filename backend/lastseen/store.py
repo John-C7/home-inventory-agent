@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS loans (
 CREATE INDEX IF NOT EXISTS loans_item ON loans(item, at);
 CREATE INDEX IF NOT EXISTS loans_closes ON loans(closes);
 CREATE INDEX IF NOT EXISTS loans_commit ON loans(commit_sha);
+CREATE TABLE IF NOT EXISTS ops (id TEXT PRIMARY KEY, what TEXT, commit_sha TEXT);
 """
 
 # A record is live unless a retraction names it (spec 028). Reads of sightings, checks, washes and
@@ -107,7 +108,8 @@ LIST_TABLES = ("categories", "locations", "outfits", "lists", "routines")
 # 10: commits gain by_actor (spec 013: household `By:` trailer)
 # 11: commit_sha indexes on all 7 log tables, sightings_location, and items_active_loc
 # 12: the same tables. Homes whose git makes SHA-256 repositories had commits missing from the index: rebuild once (SC-040-29)
-SCHEMA_VERSION = "12"
+# 13: ops, the ids of changes that must not be saved twice (spec 060)
+SCHEMA_VERSION = "13"
 
 
 class Store:
@@ -173,6 +175,18 @@ class Store:
             finally:
                 self._local.writing = False
 
+    @contextmanager
+    def reading(self) -> Iterator[None]:
+        """Several reads of one moment, whatever another program or thread saves in between."""
+        if self.conn.in_transaction:
+            yield
+            return
+        self.conn.execute("BEGIN")
+        try:
+            yield
+        finally:
+            self.conn.rollback()
+
     def close(self) -> None:
         """Close all thread-local SQLite connections (needed on Windows before moving/deleting data_dir)."""
         with self._conns_lock:
@@ -206,6 +220,7 @@ class Store:
         retractions: list[tuple[str, dict, str | None]],
         commits: list[dict],
         head: str,
+        ops: list[tuple[dict, str]] = (),
     ) -> None:
         """Apply incremental git commits to SQLite atomically and advance `meta.head`."""
         put = {
@@ -231,11 +246,13 @@ class Store:
             for row in commits:
                 if not self.conn.execute("SELECT 1 FROM commits WHERE sha=?", (row["sha"],)).fetchone():
                     self._put_commit(row)
+            for rec, commit in ops:
+                self._put_op(rec, commit)
             self._set_head(head)
 
     # ── bulk replace (rebuild) ──────────────────────────────────────────────
     def replace_all(self, lists: dict[str, list[dict]], items, logs: dict[str, list],
-                    head, commits: list[dict] = ()) -> None:
+                    head, commits: list[dict] = (), ops: list[tuple[dict, str]] = ()) -> None:
         """Replace everything. `lists`: {table: docs}; `logs`: {"sightings"|"checks"|"uses"|"laundry"|"events"|"searches"|"loans":
         [(record, commit)]}. A record carrying "retracts" is a retraction (spec 016 for uses, 028 for the
         rest): it goes to the retractions table, and a retracted use keeps its `retracted` flag too."""
@@ -244,7 +261,7 @@ class Store:
                "loans": self._put_loan}
         with self.writing():
             for table in (*LIST_TABLES, "items", "sightings", "checks", "uses", "laundry", "events",
-                          "searches", "loans", "commits", "retractions"):
+                          "searches", "loans", "commits", "retractions", "ops"):
                 self.conn.execute(f"DELETE FROM {table}")
             for table in LIST_TABLES:
                 self._put_list(table, lists.get(table, []))
@@ -260,6 +277,8 @@ class Store:
                         self._put_retraction(log, rec, commit)
             for row in commits:
                 self._put_commit(row)
+            for rec, commit in ops:
+                self._put_op(rec, commit)
             self.conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('head', ?)", (head,))
             self.conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema', ?)", (SCHEMA_VERSION,))
 
@@ -355,9 +374,10 @@ class Store:
                 self._put_item(doc, c, blob)
             self._set_head(head)
 
-    def add_check(self, rec: dict, commit: str | None, head: str | None) -> None:
+    def add_checks(self, recs: list[dict], commit: str | None, head: str | None) -> None:
         with self.writing():
-            self._put_check(rec, commit)
+            for rec in recs:
+                self._put_check(rec, commit)
             self._set_head(head)
 
     def _with_commit(self, rows) -> list[dict]:
@@ -642,6 +662,26 @@ class Store:
     def retractions(self) -> list[dict]:
         return [dict(r) for r in self.conn.execute("SELECT * FROM retractions ORDER BY id").fetchall()]
 
+    # ── op ids: a change sent twice is saved once (spec 060) ─────────────────
+    def _put_op(self, rec: dict, commit: str | None) -> None:
+        self.conn.execute("INSERT OR IGNORE INTO ops(id, what, commit_sha) VALUES (?, ?, ?)", (rec["id"], rec.get("what"), commit))
+
+    def add_op(self, op_id: str, what: str, commit: str) -> None:
+        with self.writing():
+            self._put_op({"id": op_id, "what": what}, commit)
+
+    def op(self, op_id: str) -> dict | None:
+        row = self.conn.execute("SELECT what, commit_sha FROM ops WHERE id=?", (op_id,)).fetchone()
+        return {"what": row["what"], "commit": row["commit_sha"]} if row else None
+
+    def commits_since(self, sha: str) -> list[dict] | None:
+        """The files each commit after `sha` changed, oldest first. None: that commit isn't known (any more)."""
+        row = self.conn.execute("SELECT ord FROM commits WHERE sha=?", (sha,)).fetchone()
+        if row is None:
+            return None
+        return [{"sha": r["sha"], "files": json.loads(r["files"])} for r in self.conn.execute(
+            "SELECT sha, files FROM commits WHERE ord > ? ORDER BY ord", (row["ord"],)).fetchall()]
+
     # ── the commit index (spec 020) ─────────────────────────────────────────
     def _put_commit(self, row: dict, ord_: int | None = None) -> None:
         from .util import local_day
@@ -763,6 +803,7 @@ class Store:
                          c["via"], c["happened_at"], c["weekday"], c["hour"], c["routine"], c["returns"],
                          json.dumps(c["moves"], sort_keys=True), c["by"])
                         for c in self.commits(limit=1_000_000)],
+            "ops": [tuple(r) for r in self.conn.execute("SELECT id, what, commit_sha FROM ops ORDER BY id").fetchall()],
         }
 
     def forget_head(self) -> None:

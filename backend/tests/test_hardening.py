@@ -305,7 +305,7 @@ def test_unknown_routes_and_crashes_answer_in_the_error_shape(tmp_path, sample_t
     assert (wrong.status_code, wrong.json()["error"]) == (405, "method_not_allowed")
     crash = client.get("/api/boom")
     assert crash.status_code == 500
-    assert crash.json() == {"error": "internal", "detail": "Something went wrong; nothing was changed."}
+    assert crash.json() == {"error": "internal", "detail": "Something went wrong. Look whether it was saved before you try again."}
 
 
 # ── B-05 ────────────────────────────────────────────────────────────────────

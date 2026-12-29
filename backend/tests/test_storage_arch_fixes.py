@@ -245,7 +245,7 @@ def test_cache_keyed_on_store_head_and_warm_cache_no_freq_inflation(tmp_path):
 # ── 4. SQLite SCHEMA_VERSION and scaling indexes ───────────────────────────
 
 def test_schema_v11_indexes_and_upgrade_from_v10(tmp_path):
-    assert SCHEMA_VERSION == "12"
+    assert SCHEMA_VERSION == "13"
     data = tmp_path / "data"
     w = World(data)
     try:
