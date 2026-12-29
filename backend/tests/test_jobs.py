@@ -309,6 +309,7 @@ def test_a_remote_with_another_history_is_never_written_over(world, tmp_path):
     build_room(world)
     remote = bare(tmp_path / "r.git")
     other = World(tmp_path / "other")
+    other.create_location({"name": "Garage", "kind": "room", "parent": "home"})     # two empty homes can be the same commit
     for w in (other, world):
         sync.configure_sync(w, str(remote))
     jobs.do(other, "push")
