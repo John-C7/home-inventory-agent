@@ -51,11 +51,9 @@ export function withMine(copy: Copy, { ops, ids, behind }: Box): Record<string, 
 /** The copy may have the change already: show the thing as it was before, unless it changed again since. */
 function takeBack(items: Record<string, Item>, of: string, what: Change | undefined, before: Before | undefined, real: (id: string) => string) {
   if (what?.kind === "add") delete items[real(NEW + of)];
-  if (!before || (what?.kind !== "seen" && what?.kind !== "edit")) return;
+  if (!before || what?.kind !== "seen") return;                   // an edit is taken back with another edit
   const item = items[real(what.item)];
-  const still = item && (what.kind === "seen" ? item.last_seen?.location === what.place
-    : Object.entries(what.fields).every(([k, v]) => (item[k as "name" | "notes"] ?? "") === (v ?? "")));
-  if (still) items[item.id] = { ...item, ...before };
+  if (item?.last_seen?.location === what.place) items[item.id] = { ...item, ...before };
 }
 
 function blank(id: string, name: string, last_seen: Item["last_seen"]): Item {

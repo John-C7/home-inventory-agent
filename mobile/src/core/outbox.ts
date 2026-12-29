@@ -5,15 +5,16 @@ import type { Before, Box, Change, Clash, Op } from "./types";
 /** Changes wait here until the computer has them. Pure functions: `Phone` writes the result down before it does anything else. */
 
 export function add(ops: Op[], id: string, change: Change, at: Date, before?: Before): Op[] {
-  let kept = ops;
-  if (change.kind === "undo") {
-    const target = ops.find((o) => o.id === change.of);
-    // Never tried: it's as if it never happened. Otherwise the computer may have it, and has to take it back.
-    if (target && target.state === "waiting" && !target.request) return drop(ops, target.id);
-    if (target?.state === "refused" && !target.unsure) return drop(ops, target.id);
-    if (target?.unsure) kept = retry(ops, target.id);      // ask what became of it, then take that back
-  }
-  return [...kept, { id, change, at: at.toISOString(), state: "waiting", before }];
+  const more = (kept: Op[], c: Change): Op[] => [...kept, { id, change: c, at: at.toISOString(), state: "waiting", before }];
+  if (change.kind !== "undo") return more(ops, change);
+  const target = ops.find((o) => o.id === change.of), { what, before: old } = change;
+  // Never tried: it's as if it never happened. Otherwise the computer may have it, and has to take it back.
+  if (target && (target.state === "waiting" ? !target.request : target.state === "refused" && !target.unsure)) return drop(ops, target.id);
+  const kept = target?.unsure ? retry(ops, target.id) : ops;       // ask what became of it, then take that back
+  if (what?.kind !== "edit") return more(kept, change);
+  // An edit is taken back by editing it back: the computer's own undo is for sightings and new things (ADR-0013).
+  const fields = Object.fromEntries(Object.keys(what.fields).map((k) => [k, old?.[k as "name" | "notes"] ?? ""]));
+  return more(kept, { kind: "edit", item: what.item, fields, was: what.fields });
 }
 
 /** `o` is about the thing that `id` added. */
@@ -53,6 +54,7 @@ const toUndo = (ops: Op[], c: { of: string; commit?: string }) => c.commit ?? op
 /** A change that can't be sent any more, because what it's about never came to be. */
 export function hopeless({ ops, ids }: Box, op: Op): string | null {
   const c = op.change;
+  if (op.request) return null;                                // it was sent before, so it can be again
   if ("item" in c && c.item.startsWith(NEW) && names(ids)(c.item) === c.item) {
     return ops.some((o) => NEW + o.id === c.item && o.unsure) ? "First see whether the thing it's about was added." : "The thing it's about wasn't added.";
   }

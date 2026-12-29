@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { pair } from "../src/core/client";
 import { applyChanges } from "../src/core/copy";
 import { Phone } from "../src/core/phone";
@@ -26,6 +26,8 @@ async function newPhone(name = "Pixel", clock?: () => Date) {
   const reopen = async () => { const p = new Phone(store, secrets, newId, net.fetch, clock); await p.open(); return p; };
   return { phone, net, store, secrets, reopen };
 }
+/** After a test with a wrong clock: its times may be up to two seconds ahead of the next test's. */
+const settle = () => new Promise((r) => setTimeout(r, 2_100));
 const where = async (id: string) => (await computer.api("GET", `/api/items/${id}`)).last_seen.location;
 const commits = async () => (await computer.api("GET", "/api/commits?limit=200")).commits as { subject: string; by: string | null }[];
 
@@ -221,6 +223,7 @@ describe("SC-061-08 a phone that was removed", () => {
 });
 
 describe("SC-061-02 a clock that's wrong", () => {
+  afterEach(settle);
   it.each([20, -20])("is put right (%i minutes off)", async (minutes) => {
     const t = Date.now() + minutes * 60_000, real = Date.now;
     Date.now = () => real() + minutes * 60_000;
@@ -273,6 +276,7 @@ describe("SC-061-02 a phone that can't write or read just now", () => {
 });
 
 describe("SC-061-02 a clock that's put right in between", () => {
+  afterEach(settle);
   it.each([[20, 0], [-20, 0], [0, -20]])("saves it all the same (%i minutes off when you tapped, %i when it's sent)", async (tapped, sent) => {
     const real = Date.now, off = (m: number) => { Date.now = () => real() + m * 60_000; };
     try {
@@ -424,5 +428,56 @@ describe("SC-061-08 leaving, and pairing again", () => {
     await Promise.all([old, again]);
     expect(phone.state.problem).toBeNull();
     expect(Object.keys(phone.state.items).length).toBeGreaterThan(20);
+  });
+});
+
+/** And what a second look found. */
+describe("SC-061-04 undo of an edit", () => {
+  it.each(["never sent", "answer lost", "saved"])("gives the notes back (%s)", async (how) => {
+    const { phone, net } = await newPhone();
+    await computer.api("PATCH", "/api/items/wallet", { notes: "old" });
+    await phone.sync();
+    net.lose = how === "never sent" ? "request" : how === "answer lost" ? "answer" : null;
+    const id = await phone.do({ kind: "edit", item: "wallet", fields: { notes: "new" }, was: { notes: "old" } });
+    if (how !== "never sent") await phone.sync();
+    await phone.do({ kind: "undo", of: id });
+    expect(phone.state.items.wallet!.notes).toBe("old");
+    net.lose = null;
+    await phone.sync();
+    expect(phone.state.ops).toEqual([]);
+    expect((await computer.api("GET", "/api/items/wallet")).notes).toBe("old");
+  });
+  it("can be tried again when the undo itself went wrong", async () => {
+    const { phone, net } = await newPhone(), was = await where("wallet"), to = was === "bag" ? "office" : "bag";
+    net.lose = "answer";
+    const id = await phone.do({ kind: "seen", item: "wallet", place: to });
+    await phone.sync();
+    net.before = (path) => { net.lose = path.endsWith("/undo") ? "request-crash" : null; };
+    const undo = await phone.do({ kind: "undo", of: id });
+    for (let i = 0; i < 6; i++) await phone.sync();
+    expect(phone.state.ops.find((o) => o.id === undo)).toMatchObject({ state: "refused", unsure: true });
+    net.before = null;
+    net.lose = "request";
+    await phone.retry(undo);
+    await phone.sync();
+    expect(phone.state.ops.some((o) => o.id === undo)).toBe(true);
+    net.lose = null;
+    await phone.sync();
+    expect(phone.state.ops).toEqual([]);
+    expect(await where("wallet")).toBe(was);
+  });
+});
+
+describe("SC-061-08 two things at once", () => {
+  it("opening twice reads once, and leaving while pairing leaves", async () => {
+    const { net, store, secrets } = await newPhone(), paired = JSON.parse(secrets.kept.get("computer")!);
+    const twice = new Phone(store, secrets, newId, net.fetch);
+    const one = twice.open(), two = twice.open();
+    expect(one).toBe(two);
+    await one;
+    const using = twice.use(paired), leaving = twice.leave();
+    await Promise.all([using, leaving]);
+    expect(twice.state).toMatchObject({ computer: null, copy: null });
+    expect([...store.kept.keys(), ...secrets.kept.keys()]).toEqual([]);
   });
 });

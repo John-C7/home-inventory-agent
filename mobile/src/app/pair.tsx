@@ -26,12 +26,13 @@ export default function Pair() {
     once.current = false;
   }
   async function keep(computer: Computer, fresh = false) {
+    setBusy(true); setProblem(null);
     try {
       if (fresh) await phone.leave();
       await phone.use(computer);
       router.dismissTo("/");
     } catch {
-      setProblem("This phone couldn't keep its key. Try again, with a new code.");
+      setProblem("This phone couldn't keep its key. Try again" + (other ? "." : ", with a new code."));
       setBusy(false);
       once.current = false;
     }
@@ -50,11 +51,12 @@ export default function Pair() {
   }
   if (other) return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
-      <Note tone="warn">
+      {problem && <Note tone="crit">{problem}</Note>}
+      {busy ? <T>Getting your things…</T> : <Note tone="warn">
         <T>{s.ops.length === 1 ? "One change on this phone was" : `${s.ops.length} changes on this phone were`} meant for {s.computer?.address}. Is {other.address} the same home, under a new address?</T>
         <Button label="Yes, send them there" onPress={() => void keep(other)} />
         <Button label="No, forget them" onPress={() => void keep(other, true)} />
-      </Note>
+      </Note>}
     </ScrollView>
   );
   return (

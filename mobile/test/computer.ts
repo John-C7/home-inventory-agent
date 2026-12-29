@@ -59,10 +59,11 @@ export type Computer = Awaited<ReturnType<typeof startComputer>>;
 /** fetch, the way a request looks when Tailscale passes it on from a phone. `lose`: what goes wrong on the way. */
 export function network() {
   const net_ = {
-    lose: null as null | "request" | "answer" | "crash", before: null as null | ((path: string) => Promise<void> | void), sent: [] as { method: string; path: string; op: string | null; body: string | null }[],
+    lose: null as null | "request" | "answer" | "crash" | "request-crash", before: null as null | ((path: string) => Promise<void> | void), sent: [] as { method: string; path: string; op: string | null; body: string | null }[],
     fetch: (async (url: string, init: RequestInit = {}) => {
       if (net_.lose === "request") throw new TypeError("Network request failed");
       await net_.before?.(new URL(url).pathname);
+      if (net_.lose === "request-crash" && init.method !== "GET") return new Response(JSON.stringify({ error: "internal", detail: "Something went wrong." }), { status: 500 });
       const headers = new Headers(init.headers);
       headers.set("X-Forwarded-For", "100.64.0.9");
       net_.sent.push({ method: init.method ?? "GET", path: new URL(url).pathname, op: headers.get("X-Lastseen-Op"), body: (init.body as string) ?? null });

@@ -38,6 +38,7 @@ export class Phone {
   private client: Client | null = null;
   private running: Promise<void> | null = null;
   private again = false;
+  private opening: Promise<void> | null = null;
   private line: Promise<unknown> = Promise.resolve();
   /** Changes that left the outbox since the app opened, so that Undo still works on them. */
   private done = new Map<string, Op>();
@@ -73,7 +74,11 @@ export class Phone {
   }
 
   /** Throws when the phone can't be read just now. That mustn't look like an empty outbox: the next change would write over it. */
-  async open(): Promise<void> {
+  open(): Promise<void> {
+    return this.opening ??= this.read().finally(() => { this.opening = null; });       // two at once would undo each other's work
+  }
+
+  private async read(): Promise<void> {
     if (this.state.ready) return;
     const read = async <T>(from: Store, key: string): Promise<T | null> => {
       const text = await from.get(key);
@@ -108,6 +113,7 @@ export class Phone {
   async leave(): Promise<void> {
     this.client = null;                                       // whatever is still going on stops at its next step
     await this.inLine(async () => {
+      this.client = null;                                     // pairing may just have made a new one
       await this.secrets.remove("computer");
       await this.secrets.remove("computer.unreadable");
       for (const key of ["outbox", "copy", "synced", "outbox.unreadable", "copy.unreadable"]) await this.store.remove(key);
@@ -223,7 +229,7 @@ export class Phone {
     await step(async () => {
       const copy = applyChanges(this.state.copy, r.body, this.clock()), ops = this.state.ops;
       // What was saved before this answer is in it, so those can go, except what a waiting undo still needs.
-      const needed = new Set(ops.flatMap((o) => (o.state === "waiting" && o.change.kind === "undo" ? [o.change.of] : [])));
+      const needed = new Set(ops.flatMap((o) => ((o.state === "waiting" || o.unsure) && o.change.kind === "undo" ? [o.change.of] : [])));
       const left = ops.filter((o) => !saved.has(o.id) || needed.has(o.id));
       // First the copy, then the outbox: the other way round could show old news.
       if (r.body.full || r.body.head !== since) await this.store.set("copy", JSON.stringify(copy));

@@ -27,7 +27,9 @@ export class Client {
         },
       });
       const said = r.headers.get("date");
-      if (said) this.behind = Date.parse(said) - Date.now() || 0;
+      // `Date` is in whole seconds, and the server only looks at its clock once a second. So up to two seconds are added: a move
+      // mustn't look older than one that was saved just before it.
+      if (said) this.behind = Date.parse(said) + 1999 - Date.now() || 0;
       let answer: unknown;
       try {
         answer = await r.json();
