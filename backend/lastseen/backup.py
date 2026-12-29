@@ -33,6 +33,7 @@ from pathlib import Path
 
 import yaml
 
+from . import proc as procs
 from .photos import SHA_RE, blob_files, find_blob
 
 FORMAT = "lastseen-export/1"
@@ -55,9 +56,9 @@ def sha256_of(path: Path) -> str:
 
 
 def _git(*args: str, cwd: Path | None = None) -> str:
-    proc = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false", *args],
-                          cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    proc = procs.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false", *args],
+                     cwd=cwd, text=True, encoding="utf-8", errors="replace",
+                     env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
     if proc.returncode != 0:
         raise BackupError(f"git {args[0]} failed: {(proc.stderr or proc.stdout).strip()}")
     return proc.stdout

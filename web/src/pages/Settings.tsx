@@ -17,6 +17,8 @@ import {
   toggleMutedKind,
   validateBundlePassphrase,
   webhookState,
+  isStillRunning,
+  jobLines,
   type SnoozedEntry,
 } from "../lib/settings";
 import { useGate } from "../lib/undo";
@@ -31,6 +33,8 @@ import type {
   Place,
   ReminderConfig,
   ReminderDispatchResult,
+  JobList,
+  StillRunning,
   StorageCompactResult,
   StorageStats,
   SyncStatus,
@@ -52,6 +56,7 @@ export function SettingsPage() {
       </header>
 
       <StorageAndCacheSection />
+      <BackgroundWorkSection />
       <BackupSyncSection />
       <RemindersSection />
       <IntegrationsSection />
@@ -74,7 +79,8 @@ function StorageAndCacheSection() {
   async function compact() {
     await gate.run("compact", async () => {
       try {
-        const r = await api.post<StorageCompactResult>("/api/storage/compact");
+        const r = await api.post<StorageCompactResult | StillRunning>("/api/storage/compact");
+        if (isStillRunning(r)) return void toast(STILL);
         changed(
           `Compacted git logs (saved ${formatBytes(r.saved_bytes)}; ${r.after.packed_objects} packed objects)`,
           { scopes: ["items"] },
@@ -112,7 +118,8 @@ function StorageAndCacheSection() {
   async function runPrune(apply: boolean) {
     await gate.run(apply ? "prune-apply" : "prune-scan", async () => {
       try {
-        const r = await api.post<BlobPruneResult>("/api/storage/blobs/prune", { apply });
+        const r = await api.post<BlobPruneResult | StillRunning>("/api/storage/blobs/prune", { apply });
+        if (isStillRunning(r)) return void toast(STILL);
         setPruneResult(r);
         if (apply) {
           changed(`Deleted ${r.orphan_count} orphan ${r.orphan_count === 1 ? "blob" : "blobs"} (reclaimed ${formatBytes(r.reclaimed_bytes)})`, { scopes: ["items"] });
@@ -129,7 +136,8 @@ function StorageAndCacheSection() {
       try {
         const body: { out?: string; squash: boolean } = { squash };
         if (archiveOut.trim()) body.out = archiveOut.trim();
-        const r = await api.post<ArchiveResult>("/api/storage/archive", body);
+        const r = await api.post<ArchiveResult | StillRunning>("/api/storage/archive", body);
+        if (isStillRunning(r)) return void toast(STILL);
         setArchiveResult(r);
         if (r.squashed) setSquash(false);
         changed(
@@ -267,6 +275,40 @@ function StorageAndCacheSection() {
   );
 }
 
+const STILL = "Still working on it. It goes on by itself: see Background work.";
+
+/** What runs away from saving, and how each went last (spec 057). Looks again every few seconds only while something is going on. */
+function BackgroundWorkSection() {
+  const q = useApi<JobList>("/api/storage/jobs", "all");
+  const { reload } = q;
+  const going = Boolean(q.data?.running || q.data?.waiting.length);
+  useEffect(() => {
+    if (!going) return;
+    const t = window.setInterval(reload, 4000);
+    return () => window.clearInterval(t);
+  }, [going, reload]);
+  return (
+    <section className="panel pack-panel" aria-labelledby="jobs-settings-title">
+      <div className="panel-head">
+        <h2 className="panel-title" id="jobs-settings-title">Background work</h2>
+        <Button size="sm" onClick={reload}>Look again</Button>
+      </div>
+      <p className="small muted">Slow work runs one at a time and never keeps a save waiting. Something that runs by itself and fails is tried again later.</p>
+      <Async q={q} inline skeleton={<Skeleton variant="line" count={3} label="Reading background work" />}>{(s) => (
+        <ul className="job-list" aria-live="polite">
+          {jobLines(s, when).map((l) => (
+            <li key={l.kind} className="row wrap">
+              <b>{l.label}</b>
+              <Pill tone={l.tone}>{l.state}</Pill>
+              {l.detail && <span className="small muted">{l.detail}</span>}
+            </li>
+          ))}
+        </ul>
+      )}</Async>
+    </section>
+  );
+}
+
 function BackupSyncSection() {
   const { openBackup, toast, fail } = useApp();
   const q = useApi<SyncStatus>("/api/storage/sync", "all");
@@ -313,7 +355,8 @@ function BackupSyncSection() {
   async function push(dryRun: boolean) {
     await gate.run(dryRun ? "sync-dry" : "sync-push", async () => {
       try {
-        const r = await api.post<SyncStatus>("/api/storage/sync/push", { dry_run: dryRun });
+        const r = await api.post<SyncStatus | StillRunning>("/api/storage/sync/push", { dry_run: dryRun });
+        if (isStillRunning(r)) return void toast(STILL);
         setLastPush(r);
         toast(dryRun ? "Dry-run push succeeded." : "Pushed backup to remote.");
         q.reload();
@@ -422,7 +465,7 @@ function BackupSyncSection() {
             </div>
             <label className="check-field">
               <input type="checkbox" checked={autoPush} onChange={(e) => setAutoPush(e.target.checked)} />
-              <span>Automatically push after compacting git logs</span>
+              <span>Push by itself every night, and after compacting git logs</span>
             </label>
             <label className="check-field">
               <input type="checkbox" checked={confirmPrivate} onChange={(e) => setConfirmPrivate(e.target.checked)} />
@@ -443,6 +486,9 @@ function BackupSyncSection() {
           {lastPush && (
             <p className="small muted" role="status">
               {lastPush.dry_run ? "Dry run OK" : "Pushed"} · head <Mono>{lastPush.head?.slice(0, 7) ?? "—"}</Mono>
+              {lastPush.pushed_branch && lastPush.pushed_branch !== lastPush.branch && (
+                <> · to a new branch, <Mono>{lastPush.pushed_branch}</Mono>, because <Mono>{lastPush.branch}</Mono> holds an older history</>
+              )}
             </p>
           )}
         </div>

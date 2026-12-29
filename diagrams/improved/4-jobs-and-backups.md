@@ -1,6 +1,7 @@
 # Jobs and backups: improved
 
-> **Proposed. Not built.** Today's version: [running it](../as-built/5-running-it.md).
+> **The job runner is built** (2026-12-29, [spec 057](../../specs/057-job-runner/spec.md)), apart from the nightly backup, which is still proposed.
+> How it works in the code: [running it](../as-built/5-running-it.md#slow-work).
 > It changes one rule, so it needs an ADR: [ADR-0016](../../docs/adr/0016-a-portable-export-and-a-restore-drill.md) keeps settings out of every archive.
 
 Slow work leaves the save path. One worker inside the API does one job at a time, and its list survives a restart.
@@ -31,7 +32,7 @@ flowchart LR
 ```
 
 - **One job at a time** means a clean-up or a squash can never pull files away from a running backup.
-- **Packing** still holds the shared lock, so it runs at a quiet moment. A save that lands on it waits a little.
+- **Packing** holds no lock. git can pack while others write, so a save never waits for it.
 - **The push** goes to a new branch after a squash, because the old one would refuse it.
 
 ## The nightly backup

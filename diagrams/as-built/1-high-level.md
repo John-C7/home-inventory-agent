@@ -49,6 +49,6 @@ flowchart TB
 - **Every change is a git commit.** SQLite can be deleted at any time and rebuilt from git.
 - **Three programs can write:** the API server, the MCP server and the command line. Each runs its own copy of the World service on the same folder, and they save [one at a time](3-saving-and-reading.md).
 - **The phone is only a browser.** It needs the computer to be awake, and there's no offline mode.
-- **The two dotted lines out** (reminders to a webhook, a git remote for backup) are off until you set them up.
+- **The two dotted lines out** (reminders to a webhook, a git remote for backup) are off until you set them up. They run as [background jobs](5-running-it.md#slow-work), so a slow one holds nobody up.
 
 Next: [inside the backend](2-modules.md) · [the improved version](../improved/1-high-level.md)

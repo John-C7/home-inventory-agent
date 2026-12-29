@@ -34,6 +34,8 @@ from typing import Iterator
 
 import yaml
 
+from . import proc as procs
+
 if os.name == "nt":
     import msvcrt
     fcntl = None
@@ -283,13 +285,12 @@ class WorldRepo:
         self._via = threading.local()  # set by `via()`: this thread's commits carry a `Via:` trailer (spec 046)
         self._by: ContextVar[str | None] = ContextVar("lastseen_by", default=None)
         self._head_cache: str | None = None
-        self._writes_since_compact: int = 0
 
     # ── plumbing ────────────────────────────────────────────────────────────
     def git(self, *args: str, env: dict | None = None, input_text: str | None = None,
             check: bool = True) -> str:
-        proc = subprocess.run(
-            ["git", *GIT_IDENTITY, *args], cwd=self.root, capture_output=True, text=True,
+        proc = procs.run(
+            ["git", *GIT_IDENTITY, *args], cwd=self.root, text=True,
             encoding="utf-8", errors="replace",
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})}, input=input_text,
             pass_fds=self._lock_fds(),
@@ -494,7 +495,6 @@ class WorldRepo:
                 tx.sha, *parents = self.git("rev-parse", "HEAD", "HEAD^@").split()
                 self._drop_mark()
                 self._head_cache = tx.sha
-                self._writes_since_compact += 1
             except Exception as exc:
                 tx.sha = None
                 if not committed:                   # what's in git stays: putting the old files back would undo it
@@ -508,12 +508,6 @@ class WorldRepo:
                 raise
             if tx.sha and self.on_commit:
                 self.on_commit(tx.sha, parents[0] if parents else None)
-            auto_every = int(os.environ.get("LASTSEEN_AUTO_COMPACT", "250") or 0)
-            if auto_every > 0 and self._writes_since_compact >= auto_every:
-                try:
-                    self.compact()
-                except Exception:  # noqa: BLE001
-                    self._writes_since_compact = 0
 
     # ── crash recovery (spec 040, B-06; while other programs run, spec 055) ─
     def _saving_mark(self) -> Path:
@@ -654,29 +648,24 @@ class WorldRepo:
         }
 
     def compact(self) -> dict:
-        """Losslessly delta-pack loose objects and build changed-paths commit-graph (ADR-0020)."""
-        with self.file_lock():
-            head_before = self.head()
-            before = self.storage_stats()
-            if head_before:
+        """Losslessly delta-pack loose objects and build a changed-paths commit-graph (ADR-0020). Saves go on meanwhile
+        (ADR-0029): git allows it, because `-A` keeps every object that nothing refers to yet, so one that a save is about to
+        use can't disappear. Only moving the branch into the packed refs takes the shared lock, for a moment."""
+        before = self.storage_stats()
+        head = self.head()
+        if head:
+            with self.file_lock():
                 self.git("pack-refs", "--all", check=False)
-                self.git("repack", "-a", "-d", "-q", "--depth=50", "--window=50")
-                self.git("commit-graph", "write", "--reachable", "--changed-paths", check=False)
-            self._writes_since_compact = 0
-            after = self.storage_stats()
-            head_after = self.head()
-            if head_before != head_after:
-                raise WorldWriteError("Compaction changed HEAD unexpectedly.")
-            return {
-                "head": head_after,
-                "before": before,
-                "after": after,
-                "saved_bytes": max(0, before["git_bytes"] - after["git_bytes"]),
-            }
+            self.git("repack", "-A", "-d", "-q", "--depth=50", "--window=50")
+            self.git("commit-graph", "write", "--reachable", "--changed-paths", check=False)
+        after = self.storage_stats()
+        return {"head": head, "before": before, "after": after,
+                "saved_bytes": max(0, before["git_bytes"] - after["git_bytes"])}
 
     def archive_history(self, bundle_out: Path, squash: bool = False) -> dict:
-        """Write a lossless git bundle of the full history, and optionally squash history to a single
-        snapshot commit while keeping every working-tree file verbatim (preserving `World.rebuild()`)."""
+        """Write a lossless git bundle of the full history, and optionally replace the history with one snapshot commit of
+        the same files (preserving `World.rebuild()`). The branch moves from the old history to the new one in a single
+        step, so a program that dies here leaves one or the other."""
         with self.file_lock():
             head_before = self.head()
             if not head_before:
@@ -687,35 +676,27 @@ class WorldRepo:
                 raise WorldWriteError("Write the archive bundle outside data/world.")
             bundle_out.parent.mkdir(parents=True, exist_ok=True)
             self.bundle(bundle_out)
-            squashed = False
             if squash:
-                branch = self.git("rev-parse", "--abbrev-ref", "HEAD").strip() or "main"
-                self.git("checkout", "--orphan", "_lastseen_squash_tmp")
-                existing = [p for p in self.WORLD_PATHS if (self.root / p).exists()]
-                if existing:
-                    self.git("add", "--", *existing)
                 msg = (
                     f"world: snapshot archive (from {head_before[:12]})\n\n"
                     f"Kind: system\n"
                     f"Archived-From: {head_before}\n"
                 )
-                self.git("commit", "-q", "--no-verify", "--cleanup=verbatim", "-F", "-", input_text=msg)
-                self.git("branch", "-M", "_lastseen_squash_tmp", branch)
+                snapshot = self.git("commit-tree", f"{head_before}^{{tree}}", "-F", "-", input_text=msg).strip()
+                self.git("update-ref", "-m", "lastseen: squash", "HEAD", snapshot, head_before)
+                self._head_cache = None
+                # The rest only gives the space back, and nothing may save while unused objects go.
                 self.git("reflog", "expire", "--expire=now", "--all", check=False)
-                self.git("repack", "-a", "-d", "-f", "-q", "--depth=50", "--window=50")
+                self.git("repack", "-a", "-d", "-q", "--depth=50", "--window=50", check=False)
                 self.git("prune", "--expire=now", check=False)
                 self.git("commit-graph", "write", "--reachable", "--changed-paths", check=False)
-                self._head_cache = None
-                self._writes_since_compact = 0
-                squashed = True
-            head_after = self.head()
             after = self.storage_stats()
             return {
                 "bundle": str(bundle_out.resolve()),
                 "bundle_bytes": bundle_out.stat().st_size,
-                "squashed": squashed,
+                "squashed": squash,
                 "head_before": head_before,
-                "head_after": head_after,
+                "head_after": self.head(),
                 "before": before,
                 "after": after,
                 "saved_bytes": max(0, before["git_bytes"] - after["git_bytes"]),

@@ -1069,7 +1069,6 @@ export interface StorageCompactResult {
   before: StorageStats["git"];
   after: StorageStats["git"];
   storage?: StorageStats;
-  sync?: Record<string, unknown>;
 }
 
 export interface CacheSaveResult {
@@ -1113,7 +1112,30 @@ export interface SyncStatus {
   head?: string | null;
   up_to_date?: boolean;
   dry_run?: boolean;
+  pushed_branch?: string | null;
 }
+
+/** Slow work that's still going: it was asked for and goes on by itself (spec 057). */
+export interface StillRunning { job: Job }
+
+export interface Job {
+  id: string;
+  kind: string;
+  label: string;
+  by: "you" | "clock";
+  asked_at: string;
+  started_at: string | null;
+  not_before: string | null;
+  tries: number;
+}
+
+export interface JobKind {
+  kind: string;
+  label: string;
+  last: { ok: boolean; detail: string; started_at: string | null; finished_at: string; last_ok_at: string | null; failures: number | null } | null;
+}
+
+export interface JobList { worker: boolean; running: Job | null; waiting: Job[]; kinds: JobKind[] }
 
 export interface ReminderDelivery {
   sent_at: string;

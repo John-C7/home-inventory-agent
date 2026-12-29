@@ -30,12 +30,13 @@ from .history import HistoryMixin
 from .inventory import InventoryMixin, validate_inventory
 from .lists import ListsMixin
 from .lostmode import LostModeMixin, check_session
-from .photos import blob_files, is_recent, photo_exists, remove_if_old, remove_leftovers
+from .photos import photo_exists
 from .placeview import PlaceViewMixin
 from .plan import PlanMixin, carry_box
 from .quick import QuickMixin
 from .report import ReportMixin
 from .savegate import SaveGateMixin, saves
+from .storage import StorageMixin
 from .store import SCHEMA_VERSION, Store
 from .undo import UndoMixin, last_seen_block
 from .usage import UsageMixin
@@ -177,7 +178,7 @@ def _wardrobe(value) -> dict | None:
 
 class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, HistoryMixin, EventsMixin,
             PlaceViewMixin, UndoMixin, LostModeMixin, BelongingsMixin, BulkMixin, ContextMixin, InventoryMixin, ReportMixin,
-            DigitiseMixin, SaveGateMixin):
+            DigitiseMixin, StorageMixin, SaveGateMixin):
     def __init__(self, data_dir: Path):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -191,6 +192,8 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         self.categories: dict[str, dict] = {}
         self.locations: dict[str, dict] = {}
         with starting(self.data_dir):
+            if not (jobs_lock := self.data_dir / ".jobs.lock").exists():
+                jobs_lock.write_bytes(b"\0")           # there from the start, so a job that only reads writes nothing (spec 057)
             self.store = Store(self.data_dir / "lastseen.db")
             self._open_repo()
         self._reload()
@@ -1776,126 +1779,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                 "duplicates": dupes, "unused": unused, "stale_days": STALE_DAYS, "unused_days": UNUSED_DAYS,
                 "search_cost_suggestions": self.search_cost_suggestions()}
 
-    # ══ storage & hot items (spec 050, ADR-0020) ═════════════════════════════
-    def storage_stats(self) -> dict:
-        """Git repo compactness, SQLite projection size, photo blobs, and live cache telemetry."""
-        self.sync_if_stale()
-        db_path = self.data_dir / "lastseen.db"
-        db_bytes = db_path.stat().st_size if db_path.exists() else 0
-        blobs = blob_files(self.blobs)
-        blob_bytes = sum(p.stat().st_size for p in blobs if p.is_file())
-        git_stats = self.repo.storage_stats()
-        return {
-            "git": git_stats,
-            "db_bytes": db_bytes,
-            "blob_count": len(blobs),
-            "blob_bytes": blob_bytes,
-            "commits": self.store.count("commits"),
-            "items": len(self.store.items()),
-            "cache": self.cache.stats(self.store.head()),
-        }
-
-    @property
-    def cache_stats_path(self) -> Path:
-        """Persisted LFU hot-item & query frequency counters (outside the world repo and exports)."""
-        return self.data_dir / "config" / "cache-stats.json"
-
-    def save_cache_stats(self) -> dict:
-        """Persist WorldCache LFU counters to `data/config/cache-stats.json` (explicit write only)."""
-        return self.cache.save_to_file(self.cache_stats_path)
-
-    def warm_cache(self, top_queries: int = 8) -> dict:
-        """Pre-warm core state caches and top persisted queries in memory (read-only on disk)."""
-        self.category_tree()
-        self.location_tree()
-        self.summary()
-        self.hot_items(12)
-        warmed_queries: list[str] = []
-        for q, _ in self.cache.top_queries(max(0, int(top_queries))):
-            try:
-                self._search_cached(q, limit=10, record_freq=False)
-                warmed_queries.append(q)
-            except Exception:  # noqa: BLE001
-                continue
-        head = self.store.head()
-        return {
-            "head": head,
-            "warmed_queries": warmed_queries,
-            "cache": self.cache.stats(head),
-        }
-
-    def compact_storage(self) -> dict:
-        """Compact git objects into a single delta-packed packfile + commit-graph (ADR-0020)."""
-        with self._lock:
-            result = self.repo.compact()
-            self.cache.invalidate(self.store.head())
-            if self.cache.query_freq or self.cache.item_freq:
-                try:
-                    self.save_cache_stats()
-                except OSError:
-                    pass
-            sync_result = None
-            from . import sync as sync_module
-            if sync_module.load_sync_config(self.data_dir).get("auto_push_on_compact"):
-                try:
-                    sync_result = sync_module.sync_push(self)
-                except DomainError as exc:
-                    sync_result = {"error": exc.code, "detail": exc.detail}
-            out = result | {"storage": self.storage_stats()}
-            if sync_result is not None:
-                out["sync"] = sync_result
-            return out
-
-    def archive_history(self, out_path: Path | None = None, squash: bool = False) -> dict:
-        """Create a lossless git bundle of full history, and optionally squash `data/world` to a single
-        snapshot commit while keeping every working-tree file verbatim and rebuilding SQLite."""
-        with self.saving():
-            head = self.repo.head()
-            if not head:
-                raise DomainError(409, "empty_world", "World repo has no commits yet.")
-            if out_path is None:
-                stamp = now().strftime("%Y%m%dT%H%M%S")
-                out_path = self.data_dir / "archives" / f"world-{stamp}-{head[:7]}.bundle"
-            try:
-                res = self.repo.archive_history(Path(out_path), squash=squash)
-            except WorldWriteError as exc:
-                raise DomainError(422, "archive_failed", str(exc)) from None
-            if squash:
-                self.rebuild()
-            return res | {"storage": self.storage_stats()}
-
-    def prune_orphan_blobs(self, dry_run: bool = True) -> dict:
-        """Find (and optionally delete) photo blobs in `data/blobs/` no longer referenced by `data/world`.
-        One uploaded in the last day is left alone: it may be waiting to be saved (spec 056)."""
-        from .backup import referenced_blobs
-        with self._lock if dry_run else self.saving():      # no photo goes that a save is about to use
-            referenced = referenced_blobs(self.repo.root)
-            orphans: list[dict] = []
-            reclaimed = recent = 0
-            for path in blob_files(self.blobs):
-                sha = path.stem
-                if sha not in referenced:
-                    size = path.stat().st_size
-                    try:
-                        if is_recent(path) or (not dry_run and not remove_if_old(self.blobs, path)):
-                            recent += 1
-                            continue
-                    except OSError:
-                        continue                                   # open in another program: the next clean-up gets it
-                    orphans.append({"sha": sha, "bytes": size})
-                    reclaimed += size
-            if not dry_run:
-                remove_leftovers(self.blobs)
-                remove_leftovers(self.data_dir / "config")
-            return {
-                "dry_run": dry_run,
-                "referenced_count": len(referenced),
-                "orphan_count": len(orphans),
-                "recent_count": recent,
-                "reclaimed_bytes": reclaimed,
-                "orphans": orphans,
-            }
-
+    # ══ hot items (spec 050, ADR-0020) ═══════════════════════════════════════
     def hot_items(self, limit: int = 12) -> list[dict]:
         """Most commonly used, moved, pinned, and queried items with their current state."""
         self.sync_if_stale()

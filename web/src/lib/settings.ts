@@ -1,4 +1,4 @@
-import type { Item, Place, ReminderConfig, ReminderItem } from "../types";
+import type { Item, JobList, Place, ReminderConfig, ReminderItem, StillRunning } from "../types";
 
 export type ReminderKind = ReminderItem["kind"];
 
@@ -219,4 +219,33 @@ export function buildRestockList(items: readonly Item[]): string {
       return `- ${i.name} (${qty}/${min}${unit})${where}`;
     })
     .join("\n");
+}
+
+export function isStillRunning(r: object): r is StillRunning {
+  return "job" in r;
+}
+
+export interface JobLine {
+  kind: string;
+  label: string;
+  state: string;
+  tone: "ok" | "warn" | "crit" | "accent" | undefined;
+  detail: string;
+}
+
+/** One line for each kind of slow work: what it's doing now, or else how it went last (spec 057). */
+export function jobLines(list: JobList, when: (iso: string) => string): JobLine[] {
+  return list.kinds.map(({ kind, label, last }) => {
+    const base = { kind, label };
+    const waiting = list.waiting.find((j) => j.kind === kind);
+    if (list.running?.kind === kind) return { ...base, state: "Running", tone: "accent" as const, detail: "" };
+    if (waiting?.tries && waiting.not_before) {
+      return { ...base, state: "Failed", tone: "warn" as const, detail: `${last?.detail ?? ""} Trying again after ${when(waiting.not_before)}.`.trim() };
+    }
+    if (waiting) return { ...base, state: "Waiting", tone: "accent" as const, detail: "" };
+    if (!last) return { ...base, state: "Not yet", tone: undefined, detail: "" };
+    if (last.ok) return { ...base, state: "OK", tone: "ok" as const, detail: `${last.detail} ${when(last.finished_at)}`.trim() };
+    const worked = last.last_ok_at ? ` It last worked ${when(last.last_ok_at)}.` : "";
+    return { ...base, state: "Failed", tone: "crit" as const, detail: `${last.detail} ${when(last.finished_at)}.${worked}` };
+  });
 }

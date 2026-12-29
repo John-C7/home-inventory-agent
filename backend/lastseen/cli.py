@@ -25,6 +25,17 @@ def _plural(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
+def _job(world, kind: str, **args) -> dict:
+    """Slow work, one at a time with whatever the server is doing (spec 057)."""
+    from .jobs import do
+    from .service import DomainError, WorldWriteError
+    try:
+        return do(world, kind, args, wait=60.0)
+    except (DomainError, WorldWriteError) as exc:
+        print(f"lastseen: {getattr(exc, 'detail', exc)}", file=sys.stderr)
+        raise SystemExit(1) from None
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="lastseen")
     parser.add_argument("--data", type=Path, help="data directory (default: <repo>/data or $LASTSEEN_DATA)")
@@ -35,6 +46,7 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("seed", help="load the sample home into an empty world")
     sub.add_parser("rebuild", help="rebuild the SQLite projection from the world repo")
     sub.add_parser("compact", help="delta-pack git history and build commit-graph for space efficiency (spec 050)")
+    sub.add_parser("jobs", help="show the server's slow work: what runs, what waits, and how each went last (spec 057)")
     arch = sub.add_parser("archive", help="bundle full git history and optionally squash to a single snapshot commit")
     arch.add_argument("--out", type=Path, help="output .bundle path (default: data/archives/world-<ts>.bundle)")
     arch.add_argument("--squash", action="store_true", help="squash history to a single snapshot after writing the bundle")
@@ -119,6 +131,7 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit(1) from None
         return
 
+    from . import jobs
     from .seed import seed
     from .service import DomainError, World, WorldWriteError
     try:
@@ -186,21 +199,31 @@ def main(argv: list[str] | None = None) -> None:
             print(f"lastseen journal: {getattr(exc, 'detail', exc)}", file=sys.stderr)
             raise SystemExit(1) from None
         return
+    if args.cmd == "jobs":
+        state = jobs.load(world.data_dir)
+        if state["running"]:
+            print(f"Running: {jobs.KINDS[state['running']['kind']].label}")
+        for j in state["waiting"]:
+            print(f"Waiting: {jobs.KINDS[j['kind']].label}" + (f" (not before {j['not_before']})" if j.get("not_before") else ""))
+        for name, kind in jobs.KINDS.items():
+            last = state["last"].get(name)
+            print(f"{kind.label}: " + (f"{'ok' if last['ok'] else 'FAILED'} {last['finished_at']} {last['detail']}" if last else "never"))
+        return
     if args.cmd == "compact":
-        res = world.compact_storage()
+        res = _job(world, "pack")
         b, a = res["before"], res["after"]
         print(f"Compacted git history at {res['head'][:7] if res['head'] else 'empty'}: "
               f"loose {b['loose_objects']} -> {a['loose_objects']}, "
               f"packed {a['packed_objects']} ({a['git_bytes']:,} B, saved {res['saved_bytes']:,} B).")
         return
     if args.cmd == "archive":
-        res = world.archive_history(out_path=args.out, squash=args.squash)
+        res = _job(world, "archive", out=str(args.out) if args.out else None, squash=args.squash)
         mode = "squashed to 1 snapshot commit" if res["squashed"] else "lossless bundle only"
         print(f"Archived history ({mode}) to {res['bundle']} ({res['bundle_bytes']:,} B); "
               f"head {res['head_before'][:7]} -> {res['head_after'][:7]}, saved {res['saved_bytes']:,} B.")
         return
     if args.cmd == "prune-blobs":
-        res = world.prune_orphan_blobs(dry_run=not args.apply)
+        res = _job(world, "clean", dry_run=not args.apply)
         verb = "Removed" if not res["dry_run"] else "Found"
         print(f"{verb} {_plural(res['orphan_count'], 'orphan photo', 'orphan photos')} "
               f"({res['reclaimed_bytes']:,} B; {res['referenced_count']} referenced; "
@@ -233,7 +256,7 @@ def main(argv: list[str] | None = None) -> None:
                 )
                 print(f"Configured private backup remote -> {res['remote_url']} (branch {res['branch']}).")
             elif args.sync_cmd == "push":
-                res = sync_module.sync_push(world, dry_run=args.dry_run)
+                res = _job(world, "push", dry_run=args.dry_run, ask=sys.stdin.isatty())
                 tag = " (dry-run)" if args.dry_run else ""
                 print(f"Synced {res['head'][:7]} to {res['remote_url']}{tag}.")
             else:

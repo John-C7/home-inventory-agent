@@ -294,7 +294,7 @@ def test_schema_v11_indexes_and_upgrade_from_v10(tmp_path):
         w2.store.close()
 
 
-# ── 5. ReminderScheduler lifespan, SSRF guard & webhook redaction ───────────
+# ── 5. reminders lifespan, SSRF guard & webhook redaction ───────────
 
 def test_reminders_ssrf_guard_and_redaction_and_lifespan(tmp_path, monkeypatch):
     data = tmp_path / "data"
@@ -330,7 +330,7 @@ def test_reminders_ssrf_guard_and_redaction_and_lifespan(tmp_path, monkeypatch):
     assert exc.value.status == 422
     monkeypatch.undo()
 
-    # FastAPI lifespan starts and stops ReminderScheduler cleanly without firing on startup
+    # FastAPI lifespan starts and stops the job runner cleanly without firing on startup
     app = create_app(data_dir=data, web_dist=tmp_path / "no-dist")
     fired = []
     real_dispatch = reminders_module.dispatch_reminders
@@ -348,8 +348,8 @@ def test_reminders_ssrf_guard_and_redaction_and_lifespan(tmp_path, monkeypatch):
     })
 
     with TestClient(app, base_url="http://127.0.0.1", headers={"X-Lastseen": "1"}) as client:
-        assert app.state.reminder_scheduler._thread is not None
-        assert app.state.reminder_scheduler._thread.is_alive()
+        assert app.state.jobs._thread is not None
+        assert app.state.jobs._thread.is_alive()
 
         # GET /api/reminders/config masks webhook_url and exposes webhook_configured
         get_cfg = client.get("/api/reminders/config")
@@ -380,7 +380,7 @@ def test_reminders_ssrf_guard_and_redaction_and_lifespan(tmp_path, monkeypatch):
         assert disp.json()["webhook_configured"] is True
 
     # After lifespan exit, scheduler thread stopped cleanly
-    assert app.state.reminder_scheduler._thread is None
+    assert app.state.jobs._thread is None
     app.state.world.store.close()
 
 

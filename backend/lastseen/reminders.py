@@ -1,7 +1,7 @@
 """Proactive reminders & scheduled nudge delivery (TODO 2.1).
 
 Evaluates `world.reminders()` on demand, via CLI (`lastseen remind --dispatch`), via API
-(`POST /api/reminders/dispatch`), or via an optional background scheduler thread.
+(`POST /api/reminders/dispatch`), or by the clock, as a job (`jobs.py`, spec 057).
 Settings and delivery history live in `data/config/reminders.json` (outside `data/world`).
 """
 from __future__ import annotations
@@ -12,7 +12,6 @@ import json
 import logging
 import os
 import socket
-import threading
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
@@ -366,49 +365,16 @@ def dispatch_reminders(
     }
 
 
-class ReminderScheduler:
-    """Optional daemon thread that dispatches reminders on `interval_minutes` when enabled."""
-
-    def __init__(self, world) -> None:
-        self.world = world
-        self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
-
-    def start(self) -> None:
-        if self._thread and self._thread.is_alive():
-            return
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="lastseen-reminders", daemon=True)
-        self._thread.start()
-
-    def stop(self, timeout: float = 2.0) -> None:
-        self._stop.set()
-        thread = self._thread
-        if thread and thread.is_alive():
-            thread.join(timeout=timeout)
-        self._thread = None
-
-    def _initial_wait_seconds(self) -> float:
-        cfg = load_config(self.world.data_dir)
-        interval_s = max(60, int(cfg.get("interval_minutes") or 60) * 60)
-        if not (cfg.get("enabled") and cfg.get("webhook_url")):
-            return interval_s
-        last = cfg.get("last_sent_at")
-        if not last:
-            return interval_s
+def is_due(data_dir: Path, last: dict[str, Any], since: datetime) -> bool:
+    """Whether the clock should send reminders now (`jobs.py`): they're on, and it's `interval_minutes` since the last time it
+    looked or sent, or since lastseen started (`since`)."""
+    cfg = load_config(data_dir)
+    if not (cfg.get("enabled") and cfg.get("webhook_url")):
+        return False
+    times = []
+    for value in (cfg.get("last_sent_at"), last.get("started_at")):
         try:
-            elapsed = (now() - parse_dt(last)).total_seconds()
-            return max(0.0, interval_s - elapsed)
-        except (ValueError, TypeError):
-            return interval_s
-
-    def _run(self) -> None:
-        wait_s = self._initial_wait_seconds()
-        while not self._stop.wait(wait_s):
-            cfg = load_config(self.world.data_dir)
-            wait_s = max(60, int(cfg.get("interval_minutes") or 60) * 60)
-            if cfg.get("enabled") and cfg.get("webhook_url"):
-                try:
-                    dispatch_reminders(self.world)
-                except Exception as exc:  # noqa: BLE001
-                    log.warning("Scheduled reminder dispatch failed: %s", exc)
+            times.append(parse_dt(value))
+        except (TypeError, ValueError):
+            pass
+    return now() - max(times, default=since) >= timedelta(minutes=max(1, int(cfg.get("interval_minutes") or 60)))

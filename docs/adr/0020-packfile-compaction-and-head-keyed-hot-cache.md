@@ -1,6 +1,6 @@
 # ADR-0020: Git packfile compaction + commit-graph and HEAD-keyed hot state/query cache
 
-**Status:** accepted   **Date:** 2026-12-05
+**Status:** accepted (packing itself changed by ADR-0029: `repack -A`, as a job, without the save lock)   **Date:** 2026-12-05
 
 ## Context
 Every write in `lastseen` appends JSONL log lines and rewrites item YAML files in `data/world`, creating loose git objects (each a separate file on disk, minimum 1 filesystem block per object) and growing history lookups over time. Meanwhile, repeated reads (`summary()`, `search()`, `organise()`, `item_detail()`) re-query SQLite and re-score items even when `HEAD` has not changed.

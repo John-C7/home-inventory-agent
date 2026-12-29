@@ -33,7 +33,7 @@ sequenceDiagram
 - If the program dies before the commit, the half-written files are set aside before the next save by any program, or at the next start. If it dies after it, SQLite catches up from git.
 - If another program holds the shared lock for 30 seconds, the save gives up and says so. Nothing is changed.
 - One save runs git 5 times and took 0.12 to 0.16 s in a test. That's fine for a home.
-- **Still slow at times:** packing runs inside every 250th save. That's [weak point 3](../design-note.md#weak-points-in-todays-code).
+- **Nothing slow happens in a save.** Packing, pushing and cleaning up are [jobs](5-running-it.md#slow-work).
 
 ## Photos and settings
 
