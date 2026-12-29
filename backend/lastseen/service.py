@@ -611,25 +611,28 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         return self.categories[cid]
 
     # ══ locations (spec 002) ════════════════════════════════════════════════
-    def ancestors(self, lid: str) -> list[str]:
+    def ancestors(self, lid: str, locs: dict | None = None) -> list[str]:
+        locs = self.locations if locs is None else locs
         out = []
-        while lid and lid in self.locations and lid not in out:
+        while lid and lid in locs and lid not in out:
             out.append(lid)
-            lid = self.locations[lid].get("parent")
+            lid = locs[lid].get("parent")
         return out
 
-    def location_path(self, lid: str) -> list[str]:
-        return [self.locations[l]["name"] for l in reversed(self.ancestors(lid))]
+    def location_path(self, lid: str, locs: dict | None = None) -> list[str]:
+        locs = self.locations if locs is None else locs
+        return [locs[l]["name"] for l in reversed(self.ancestors(lid, locs))]
 
-    def phrase(self, lid: str) -> str:
-        loc = self.locations.get(lid)
+    def phrase(self, lid: str, locs: dict | None = None) -> str:
+        locs = self.locations if locs is None else locs
+        loc = locs.get(lid)
         if not loc:
             return "a deleted place" if lid else lid       # data from before B-09 (SC-040-14)
         if loc.get("phrase"):
             return loc["phrase"]
-        parent = self.locations.get(loc.get("parent") or "")
+        parent = locs.get(loc.get("parent") or "")
         if loc["kind"] == "spot" and parent:
-            room = self.locations.get(parent.get("parent") or "")
+            room = locs.get(parent.get("parent") or "")
             zone = parent["name"]
             if not any(ch.isupper() for ch in zone[1:]):
                 zone = zone[:1].lower() + zone[1:]
@@ -1047,11 +1050,11 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         return self.item_detail(iid) | {"commit": commit}
 
     @saves
-    def update_item(self, iid: str, patch: dict, base: str | None = None) -> dict:
-        """`base`: the commit of the copy that was edited, when that copy may be old (spec 060)."""
+    def update_item(self, iid: str, patch: dict, was: dict | None = None) -> dict:
+        """`was`: what each field held in the copy that was edited, when that copy may be old (spec 060)."""
         doc = self._item(iid, allow_archived=True)
-        if base:
-            self._check_base(iid, doc, patch, base)
+        if was:
+            self._check_clash(doc, patch, was)
         changed = []
         for key in ("name", "brand", "model", "color", "notes"):
             if key in patch and _clean(patch[key]) != doc.get(key):

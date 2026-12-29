@@ -137,7 +137,7 @@ class ListsMixin:
             raise DomainError(409, "nothing_to_pack", "Everything on this list is already there." if not lent else
                               f"Everything else is there, and {names_line([r['item']['name'] for r in lent])} "
                               f"{'is' if len(lent) == 1 else 'are'} on loan.")
-        pairs = [self._sighting_record({"item": i, "location": doc["target"], "source": "placed"}, when)
+        pairs = [self._sighting_record({"item": i, "location": doc["target"], "source": "placed", "seen_at": data.get("at")}, when)
                  for i in ids]
         target = self.locations[doc["target"]]["name"]
         noun = "item" if len(ids) == 1 else "items"

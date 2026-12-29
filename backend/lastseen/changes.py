@@ -2,12 +2,21 @@
 clashes with one made in the meantime, and the answer to a change that was sent twice."""
 from __future__ import annotations
 
-import yaml
-
 from .errors import DomainError
-from .worldrepo import SAFE_REV
+from .worldrepo import SAFE_REV, WorldBusyError
 
 LISTS = {"categories.yaml": "categories", "locations.yaml": "places", "lists.yaml": "lists", "routines.yaml": "routines"}
+
+
+def _same(key: str, value):
+    """A field as it would be saved, so that "Black" and "black " are the same tag, and nothing is the same as empty."""
+    if key in ("tags", "aliases"):
+        value = [" ".join(str(v).split()).casefold() for v in value or []]
+    elif isinstance(value, str):
+        value = value.strip()
+    elif isinstance(value, dict):
+        value = {k: s for k, v in value.items() if (s := _same("", v)) is not None}
+    return value or None
 
 
 class ChangesMixin:
@@ -16,19 +25,23 @@ class ChangesMixin:
         applying it twice does no harm. Without `since`, or when that commit isn't known (another home, or its history was
         squashed), it's everything, and `full` says to start over.
 
-        `head` is read first. A save that lands while this reads may show already, and comes again next time."""
-        head = self.store.head()
-        rows = self.store.commits_since(since) if since and SAFE_REV.fullmatch(since) else None
-        full = rows is None
-        touched = set() if full else {f for r in rows for f in r["files"]}
-        ids = {f[len("items/"):-len(".yaml")] for f in touched if f.startswith("items/")}
-        out: dict = {"since": None if full else since, "head": head, "full": full}
-        docs = self.store.items(include_archived=True) if full else [d for d in map(self.store.item, sorted(ids)) if d]
-        out["items"] = [self._phone_item(d) for d in docs]
-        out["gone"] = sorted(ids - {d["id"] for d in docs})
-        for file, key in LISTS.items():
-            out[key] = getattr(self, f"_phone_{key}")() if full or file in touched else None
-        return out
+        All of it is read from SQLite at one moment, not from what this program remembers: another program may just have added a
+        place, and a phone that took the new `head` without it would never ask again."""
+        self.sync_if_stale()
+        with self.store.reading():
+            head = self.store.head()
+            if not head:
+                raise WorldBusyError()              # SQLite is being caught up with git right now
+            rows = self.store.commits_since(since) if since and SAFE_REV.fullmatch(since) else None
+            full = rows is None
+            touched = set() if full else {f for r in rows for f in r["files"]}
+            ids = {f[len("items/"):-len(".yaml")] for f in touched if f.startswith("items/")}
+            docs = self.store.items(include_archived=True) if full else [d for d in map(self.store.item, sorted(ids)) if d]
+            out: dict = {"since": None if full else since, "head": head, "full": full, "items": [self._phone_item(d) for d in docs],
+                         "gone": sorted(ids - {d["id"] for d in docs})}
+            for file, key in LISTS.items():
+                out[key] = getattr(self, f"_phone_{key}")() if full or file in touched else None
+            return out
 
     def _phone_item(self, doc: dict) -> dict:
         """What a phone shows and edits. What a thing cost, and its receipt, stay on the computer."""
@@ -40,8 +53,9 @@ class ChangesMixin:
                 "last_seen": {k: last.get(k) for k in ("location", "at", "source", "photo")} if last else None}
 
     def _phone_places(self) -> list[dict]:
-        return [{"id": p["id"], "name": p["name"], "kind": p["kind"], "parent": p.get("parent"), "phrase": self.phrase(p["id"]),
-                 "path": self.location_path(p["id"])} for p in self.store.get_list("locations") if p["id"] in self.locations]
+        locs = {p["id"]: p for p in self.store.get_list("locations")}
+        return [{"id": p["id"], "name": p["name"], "kind": p["kind"], "parent": p.get("parent"), "phrase": self.phrase(p["id"], locs),
+                 "path": self.location_path(p["id"], locs)} for p in locs.values()]
 
     def _phone_categories(self) -> list[dict]:
         return [{"id": c["id"], "name": c["name"], "parent": c.get("parent"), "icon": c.get("icon")}
@@ -56,18 +70,15 @@ class ChangesMixin:
                  "items": [{"item": m["item"], "to": m.get("to")} for m in x.get("items") or []], "notes": x.get("notes") or ""}
                 for x in self.store.get_list("routines")]
 
-    def _check_base(self, iid: str, now_: dict, patch: dict, base: str) -> None:
-        """An edit made on an older copy, `base`, may only change what nobody else has changed since. Otherwise nothing is saved
-        and the answer holds both versions, so you can choose."""
-        text = None
-        if SAFE_REV.fullmatch(base) and self.repo.is_ancestor(base, self.repo.head() or ""):
-            text = self.repo.cat_many([f"{base}:items/{iid}.yaml"])[0][1]
-        before = yaml.safe_load(text) if text else None         # None: that history is gone, so nothing says who was first
-        clashes = {k: {"now": now_.get(k), "yours": v} for k, v in patch.items()
-                   if (before is None or (before.get(k) or None) != (now_.get(k) or None)) and (now_.get(k) or None) != (v or None)}
+    def _check_clash(self, doc: dict, patch: dict, was: dict) -> None:
+        """An edit made on an older copy may only change what is still as it `was` there. Otherwise nothing is saved and the answer
+        holds both versions, so you can choose. Two edits by the same phone follow each other: the second one's `was` is the
+        first one's value."""
+        clashes = {k: {"now": doc.get(k), "yours": v} for k, v in patch.items()
+                   if k in was and _same(k, doc.get(k)) not in (_same(k, was[k]), _same(k, v))}
         if clashes:
-            raise DomainError(409, "changed_since", f"{now_['name']} was changed on another device since. Choose which to keep.",
-                              fields=clashes, head=self.repo.head())
+            raise DomainError(409, "changed_since", f"{doc['name']} was changed on another device since. Choose which to keep.",
+                              fields=clashes)
 
     def saved_before(self, commit: str) -> dict:
         """The answer to a change that was sent again after it had been saved. The commit says what it was, unless the history was

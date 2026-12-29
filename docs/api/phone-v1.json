@@ -69,6 +69,7 @@
     "type": "object"
    },
    "BulkIn": {
+    "additionalProperties": false,
     "properties": {
      "items": {
       "items": {
@@ -93,6 +94,17 @@
        }
       ],
       "title": "Note"
+     },
+     "seen_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seen At"
      },
      "source": {
       "anyOf": [
@@ -158,6 +170,7 @@
    },
    "ChangedSince": {
     "additionalProperties": true,
+    "description": "The fields that no longer held what `was` says.",
     "properties": {
      "detail": {
       "title": "Detail",
@@ -174,17 +187,12 @@
       },
       "title": "Fields",
       "type": "object"
-     },
-     "head": {
-      "title": "Head",
-      "type": "string"
      }
     },
     "required": [
      "error",
      "detail",
-     "fields",
-     "head"
+     "fields"
     ],
     "title": "ChangedSince",
     "type": "object"
@@ -298,6 +306,7 @@
     "type": "object"
    },
    "CheckIn": {
+    "additionalProperties": false,
     "properties": {
      "checked_at": {
       "anyOf": [
@@ -651,6 +660,7 @@
     "type": "object"
    },
    "ItemIn": {
+    "additionalProperties": false,
     "properties": {
      "aliases": {
       "default": [],
@@ -844,6 +854,7 @@
     "type": "object"
    },
    "ItemPatch": {
+    "additionalProperties": false,
     "properties": {
      "aliases": {
       "anyOf": [
@@ -870,18 +881,6 @@
        }
       ],
       "title": "Archived"
-     },
-     "base": {
-      "anyOf": [
-       {
-        "pattern": "^[0-9a-f]{40,64}$",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Base"
      },
      "brand": {
       "anyOf": [
@@ -1083,6 +1082,18 @@
         "type": "null"
        }
       ]
+     },
+     "was": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Was"
      }
     },
     "title": "ItemPatch",
@@ -1219,8 +1230,20 @@
     "type": "object"
    },
    "PackIn": {
+    "additionalProperties": false,
     "description": "The rows you ticked; packing everything needs `?all=1` (spec 032).",
     "properties": {
+     "at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
+     },
      "items": {
       "default": [],
       "items": {
@@ -1536,6 +1559,7 @@
     "type": "object"
    },
    "QuickIn": {
+    "additionalProperties": false,
     "properties": {
      "apply": {
       "default": false,
@@ -1669,6 +1693,7 @@
     "type": "object"
    },
    "RunIn": {
+    "additionalProperties": false,
     "properties": {
      "add": {
       "default": [],
@@ -1832,6 +1857,7 @@
     "type": "object"
    },
    "SightingIn": {
+    "additionalProperties": false,
     "properties": {
      "confidence": {
       "anyOf": [
@@ -1970,7 +1996,7 @@
   }
  },
  "info": {
-  "description": "A phone isn't updated together with the computer, so what's described here only grows: a field may be added, never removed, renamed or given another meaning. Anything else needs a new `VERSION`. A test compares the file with the code, and real answers with the file.",
+  "description": "Rules for a phone that queues changes: give each one an id and the time it happened, send them in order, and send an edit with `was`, the value each field had in your copy. Take a new `head` only from `/api/changes`. A typed sentence (`/api/quick`) carries no time, so send it only while the computer answers. A phone isn't updated together with the computer, so what's described here only grows: a field may be added, never removed, renamed or given another meaning. Anything else needs a new `VERSION`. A test compares the file with the code, and real answers with the file.",
   "title": "lastseen for a phone",
   "version": "1"
  },
@@ -2016,7 +2042,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "summary": "Changes"
@@ -2036,7 +2062,7 @@
       }
      },
      {
-      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "description": "Your own id for this change. Sent again, byte for byte the same and with the same id, it's saved once, and the answer is AlreadySaved.",
       "in": "header",
       "name": "X-Lastseen-Op",
       "required": false,
@@ -2063,10 +2089,10 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/Saved"
+           "$ref": "#/components/schemas/AlreadySaved"
           },
           {
-           "$ref": "#/components/schemas/AlreadySaved"
+           "$ref": "#/components/schemas/Saved"
           }
          ]
         }
@@ -2092,7 +2118,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "summary": "Check"
@@ -2121,7 +2147,7 @@
       }
      },
      {
-      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "description": "Your own id for this change. Sent again, byte for byte the same and with the same id, it's saved once, and the answer is AlreadySaved.",
       "in": "header",
       "name": "X-Lastseen-Op",
       "required": false,
@@ -2138,10 +2164,10 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/Saved"
+           "$ref": "#/components/schemas/AlreadySaved"
           },
           {
-           "$ref": "#/components/schemas/AlreadySaved"
+           "$ref": "#/components/schemas/Saved"
           }
          ]
         }
@@ -2167,7 +2193,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "summary": "Undo Commit"
@@ -2216,7 +2242,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "security": [],
@@ -2245,7 +2271,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "security": [],
@@ -2266,7 +2292,7 @@
       }
      },
      {
-      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "description": "Your own id for this change. Sent again, byte for byte the same and with the same id, it's saved once, and the answer is AlreadySaved.",
       "in": "header",
       "name": "X-Lastseen-Op",
       "required": false,
@@ -2293,10 +2319,10 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/ItemSaved"
+           "$ref": "#/components/schemas/AlreadySaved"
           },
           {
-           "$ref": "#/components/schemas/AlreadySaved"
+           "$ref": "#/components/schemas/ItemSaved"
           }
          ]
         }
@@ -2322,7 +2348,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "summary": "Create Item"
@@ -2361,7 +2387,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "summary": "Item"
@@ -2388,7 +2414,7 @@
       }
      },
      {
-      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "description": "Your own id for this change. Sent again, byte for byte the same and with the same id, it's saved once, and the answer is AlreadySaved.",
       "in": "header",
       "name": "X-Lastseen-Op",
       "required": false,
@@ -2415,10 +2441,10 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/ItemSaved"
+           "$ref": "#/components/schemas/AlreadySaved"
           },
           {
-           "$ref": "#/components/schemas/AlreadySaved"
+           "$ref": "#/components/schemas/ItemSaved"
           }
          ]
         }
@@ -2430,11 +2456,18 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/ChangedSince"
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/ChangedSince"
+          },
+          {
+           "$ref": "#/components/schemas/Failed"
+          }
+         ]
         }
        }
       },
-      "description": "Someone else changed the same thing since `base`"
+      "description": "Someone else changed the same field since, or it can't be done now"
      },
      "default": {
       "content": {
@@ -2444,7 +2477,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "summary": "Update Item"
@@ -2483,7 +2516,7 @@
       }
      },
      {
-      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "description": "Your own id for this change. Sent again, byte for byte the same and with the same id, it's saved once, and the answer is AlreadySaved.",
       "in": "header",
       "name": "X-Lastseen-Op",
       "required": false,
@@ -2517,10 +2550,10 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/Saved"
+           "$ref": "#/components/schemas/AlreadySaved"
           },
           {
-           "$ref": "#/components/schemas/AlreadySaved"
+           "$ref": "#/components/schemas/Saved"
           }
          ]
         }
@@ -2546,7 +2579,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "summary": "Pack"
@@ -2595,7 +2628,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "summary": "Upload Photo"
@@ -2627,7 +2660,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "summary": "Get Photo"
@@ -2647,7 +2680,7 @@
       }
      },
      {
-      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "description": "Your own id for this change. Sent again, byte for byte the same and with the same id, it's saved once, and the answer is AlreadySaved.",
       "in": "header",
       "name": "X-Lastseen-Op",
       "required": false,
@@ -2674,10 +2707,10 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/QuickAnswer"
+           "$ref": "#/components/schemas/AlreadySaved"
           },
           {
-           "$ref": "#/components/schemas/AlreadySaved"
+           "$ref": "#/components/schemas/QuickAnswer"
           }
          ]
         }
@@ -2693,7 +2726,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "summary": "Quick"
@@ -2714,16 +2747,6 @@
       }
      },
      {
-      "in": "query",
-      "name": "dry",
-      "required": false,
-      "schema": {
-       "default": false,
-       "title": "Dry",
-       "type": "boolean"
-      }
-     },
-     {
       "in": "header",
       "name": "X-Lastseen",
       "required": true,
@@ -2733,7 +2756,7 @@
       }
      },
      {
-      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "description": "Your own id for this change. Sent again, byte for byte the same and with the same id, it's saved once, and the answer is AlreadySaved.",
       "in": "header",
       "name": "X-Lastseen-Op",
       "required": false,
@@ -2767,10 +2790,10 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/Saved"
+           "$ref": "#/components/schemas/AlreadySaved"
           },
           {
-           "$ref": "#/components/schemas/AlreadySaved"
+           "$ref": "#/components/schemas/Saved"
           }
          ]
         }
@@ -2796,7 +2819,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "summary": "Run Routine"
@@ -2846,7 +2869,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "summary": "Do Search"
@@ -2866,7 +2889,7 @@
       }
      },
      {
-      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "description": "Your own id for this change. Sent again, byte for byte the same and with the same id, it's saved once, and the answer is AlreadySaved.",
       "in": "header",
       "name": "X-Lastseen-Op",
       "required": false,
@@ -2893,10 +2916,10 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/Saved"
+           "$ref": "#/components/schemas/AlreadySaved"
           },
           {
-           "$ref": "#/components/schemas/AlreadySaved"
+           "$ref": "#/components/schemas/Saved"
           }
          ]
         }
@@ -2922,7 +2945,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "summary": "Sighting"
@@ -2942,7 +2965,7 @@
       }
      },
      {
-      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "description": "Your own id for this change. Sent again, byte for byte the same and with the same id, it's saved once, and the answer is AlreadySaved.",
       "in": "header",
       "name": "X-Lastseen-Op",
       "required": false,
@@ -2969,10 +2992,10 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/Saved"
+           "$ref": "#/components/schemas/AlreadySaved"
           },
           {
-           "$ref": "#/components/schemas/AlreadySaved"
+           "$ref": "#/components/schemas/Saved"
           }
          ]
         }
@@ -2998,7 +3021,7 @@
         }
        }
       },
-      "description": "It didn't, and nothing was changed"
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
      }
     },
     "summary": "Bulk"

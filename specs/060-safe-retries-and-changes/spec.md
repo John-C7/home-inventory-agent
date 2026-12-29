@@ -13,8 +13,9 @@ Nothing to see yet. A phone app can now:
 - **give each change its own id** in `X-Lastseen-Op`. However often it's sent, it's saved once, and the later answers say
   `already_saved` with the first one's commit;
 - **ask what changed since the commit it has,** `GET /api/changes?since=<commit>`, and get only that, undos and archived things included;
-- **edit an old copy safely:** `PATCH /api/items/{id}` with `base`, the commit it was edited from. If someone changed the same field since, nothing is
-  saved, and the answer holds both versions;
+- **edit an old copy safely:** `PATCH /api/items/{id}` with `was`, what the edited fields held in that copy. If someone changed the same field since,
+  nothing is saved, and the answer holds both versions;
+- **say when it happened,** for every change it can keep for later. A field that lastseen doesn't know is refused, so a time can't be ignored;
 - **rely on a published description,** [`docs/api/phone-v1.json`](../../docs/api/phone-v1.json), which a test keeps true.
 
 Also: "keys and wallet not in the bag" is one change now, so one Undo takes all of it back. Before, Undo only took back the last thing.
@@ -41,6 +42,7 @@ And   ids don't show in history
 Given a phone with a copy of everything, made at some commit
 When  things are moved, undone, added, archived and edited, and it asks what changed
 Then  it gets those things as they are now and only the lists that changed, and its copy equals a fresh one
+And   that's so while others save, from this program or another
 
 ### SC-060-05 When to start over
 Given a commit lastseen doesn't know: never made here, or gone since a squash
@@ -51,7 +53,8 @@ And   it never holds what a thing cost, its serial number or its receipt
 Given an edit made on an older copy
 When  someone else changed the same field since
 Then  it's 409 `changed_since` with both versions, and nothing is saved
-But   edits to different fields are both kept, and so are two sightings: the one that happened last is where the thing is
+But   edits to different fields are both kept, two edits waiting on one phone follow each other, and of two sightings the one that
+      happened last is where the thing is, however late it arrives
 
 ### SC-060-07 The description is true
 Then  `docs/api/phone-v1.json` is what the code does, and real answers fit it

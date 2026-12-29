@@ -126,9 +126,10 @@ def test_an_id_is_only_used_up_by_a_save(client, world):
     assert client.patch("/api/items/wallet", json={"name": "Wallet"}, headers={OP: A}).json()["commit"] is None
     assert see(client).status_code == 201                                            # neither of those used the id
     reused = see(client, item="house-keys")
-    assert (reused.status_code, reused.json()["error"]) == (422, "op_reused")
+    assert (reused.status_code, reused.json()["error"], reused.json()["commit"]) == (422, "op_reused", world.repo.head())
     assert see(client, "short").status_code == see(client, "with spaces in it!!").status_code == 422
     assert client.post("/api/context/journal/apply", json={"text": "x"}, headers={OP: B}).json()["error"] == "op_not_here"
+    assert client.post("/api/agent/call", json={"tool": "find"}, headers={OP: B}).json()["error"] == "op_not_here"
 
 
 @sc("SC-060-03")
@@ -198,32 +199,79 @@ def test_what_things_cost_stays_on_the_computer(client):
     assert "purchase" not in text and "SAMPLE-0002" not in text
 
 
+@sc("SC-060-04")
+def test_what_another_program_changed_is_in_it(client, world):
+    """The assistant's server or the command line may have added the place a moment ago."""
+    head = copy_of(client)["head"]
+    other = World(world.data_dir)
+    attic = other.create_location({"name": "Attic", "kind": "room", "parent": "home"})["id"]
+    room = next(p for p in other.store.get_list("locations") if p["kind"] == "room" and p["id"] != attic)
+    other.update_location(room["id"], {"name": "Lobby"})
+    new = client.get("/api/changes", params={"since": head}).json()
+    places = {p["id"]: p for p in new["places"]}
+    assert new["head"] == other.repo.head() and places[attic]["path"] == ["Home", "Attic"]
+    assert all(p["path"][1] == "Lobby" for p in places.values() if p["parent"] == room["id"]) and places[room["id"]]["phrase"] == "Lobby"
+    other.store.close()
+
+
+@sc("SC-060-04")
+def test_the_answer_is_one_moment(client, world, monkeypatch):
+    """A save that lands while it's being read is all in it or not at all."""
+    real, late = world.store.commits_since, []
+
+    def commits_since(sha):
+        out = real(sha)
+        t = threading.Thread(target=lambda: late.append(world.create_location({"name": "Late", "kind": "room", "parent": "home"})))
+        t.start(), t.join(20)
+        return out
+    before = copy_of(client)["head"]
+    monkeypatch.setattr(world.store, "commits_since", commits_since)
+    first = client.get("/api/changes", params={"since": before}).json()
+    monkeypatch.undo()
+    assert late and first["head"] == before and first["places"] is None
+    assert late[0]["id"] in {p["id"] for p in client.get("/api/changes", params={"since": first["head"]}).json()["places"]}
+
+
 # ── both sides changed it ───────────────────────────────────────────────────
 @sc("SC-060-06")
-def test_an_edit_cannot_quietly_undo_someone_elses(client, world, tmp_path):
-    base = copy_of(client)["head"]
-    client.patch("/api/items/wallet", json={"notes": "in the drawer", "color": "brown"})
-    ok = client.patch("/api/items/wallet", json={"brand": "Other", "base": base})     # another field: both are kept
+def test_an_edit_cannot_quietly_undo_someone_elses(client, world):
+    edit = lambda op=None, **body: client.patch("/api/items/wallet", json=body, headers={OP: op} if op else {})      # noqa: E731
+    was = {k: next(i for i in copy_of(client)["items"] if i["id"] == "wallet")[k] for k in ("notes", "brand", "tags")}
+    client.patch("/api/items/wallet", json={"notes": "in the drawer", "tags": ["Black"]})                           # someone else
+    ok = edit(brand="Other", was={"brand": was["brand"]})                                 # another field: both are kept
     assert ok.status_code == 200 and (ok.json()["brand"], ok.json()["notes"]) == ("Other", "in the drawer")
     before = commits(world)
-    clash = client.patch("/api/items/wallet", json={"notes": "lost it", "name": "Purse", "base": base}, headers={OP: A})
+    clash = edit(A, notes="lost it", brand="Third", was={"notes": was["notes"], "brand": "Other"})
     assert (clash.status_code, clash.json()["error"]) == (409, "changed_since") and commits(world) == before
     assert clash.json()["fields"] == {"notes": {"now": "in the drawer", "yours": "lost it"}}
-    assert client.patch("/api/items/wallet", json={"notes": "in the drawer", "base": base}).status_code == 200   # you both wrote the same
-    kept = client.patch("/api/items/wallet", json={"notes": "lost it", "base": clash.json()["head"]}, headers={OP: A})
-    assert kept.status_code == 200 and kept.json()["notes"] == "lost it"
-
-    base = world.repo.head()
-    world.archive_history(tmp_path / "old.bundle", squash=True)                       # nothing says who was first any more
-    assert client.patch("/api/items/wallet", json={"notes": "found it", "base": base}).status_code == 409
+    phone_api.ChangedSince.model_validate(clash.json())
+    assert edit(notes=" in the drawer", tags=["black "], was=was).json()["commit"] is None            # you both wrote the same
+    assert edit(A, notes="lost it", was={"notes": "in the drawer"}).json()["notes"] == "lost it"      # you chose yours
 
 
 @sc("SC-060-06")
-def test_where_a_thing_was_seen_never_clashes(client, world):
+def test_two_edits_queued_on_one_phone_follow_each_other(client, world, tmp_path):
+    was = next(i for i in copy_of(client)["items"] if i["id"] == "wallet")["notes"]
+    world.archive_history(tmp_path / "old.bundle", squash=True)                                       # it needs no history
+    for op, new, old in ((A, "one", was), (B, "two", "one"), (C, "", "two")):
+        assert client.patch("/api/items/wallet", json={"notes": new, "was": {"notes": old}}, headers={OP: op}).status_code == 200
+    assert not world.store.item("wallet")["notes"]
+
+
+@sc("SC-060-06")
+def test_what_happened_last_is_where_a_thing_is(client, world):
+    """Changes from a phone arrive late. When they happened comes along, for every call it can queue."""
     see(client, None, location="office", seen_at="2026-12-28T18:00:00+00:00")
-    see(client, A, location="bag", seen_at="2026-12-28T12:00:00+00:00")                # from the phone, later sent but earlier seen
+    early, lid = "2026-12-28T12:00:00+00:00", client.get("/api/lists").json()[0]["id"]
+    client.patch(f"/api/lists/{lid}", json={"items": ["wallet"], "target": "bag"})
+    sent = [("/api/sightings", {"item": "wallet", "location": "bag", "seen_at": early}),
+            ("/api/sightings/bulk", {"items": ["wallet"], "location": "bag", "seen_at": early}),
+            (f"/api/lists/{lid}/pack", {"items": ["wallet"], "at": early})]
+    for path, body in sent:
+        assert client.post(path, json=body).status_code == 201, path
+        assert client.post(path, json=body | {"when": early}).status_code == 422, path                # not quietly ignored
     assert world.store.item("wallet")["last_seen"]["location"] == "office"
-    assert {"office", "bag"} <= {s["location"] for s in world.sightings("wallet")}
+    assert [s["seen_at"] for s in world.sightings("wallet")].count(early) == 3
 
 
 # ── the published description ───────────────────────────────────────────────
@@ -262,6 +310,8 @@ def test_real_answers_match_it(client):
     phone_api.Paired.model_validate(paired)
     phone_api.AlreadySaved.model_validate(
         phone.post("/api/quick", json={"text": "keys in the bag", "apply": True}, headers={OP: A}).json())
+    first = phone_api.describe(client.app)["paths"]["/api/sightings"]["post"]["responses"]["200"]
+    assert first["content"]["application/json"]["schema"]["anyOf"][0]["$ref"].endswith("AlreadySaved")       # or a reader takes it for Saved
     phone_api.Failed.model_validate(phone.get("/api/items/none").json())
     assert set(phone_api.CALLS) - set(answers) == {("/api/commits/{sha}/undo", "post"), ("/api/photos", "post"),
                                                    ("/api/photos/{sha}", "get")}

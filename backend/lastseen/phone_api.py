@@ -1,5 +1,9 @@
 """The part of the API a phone app builds on, as a published description (spec 060): `docs/api/phone-v1.json`, in OpenAPI's format.
 
+Rules for a phone that queues changes: give each one an id and the time it happened, send them in order, and send an edit with `was`, the
+value each field had in your copy. Take a new `head` only from `/api/changes`. A typed sentence (`/api/quick`) carries no time, so send it
+only while the computer answers.
+
 A phone isn't updated together with the computer, so what's described here only grows: a field may be added, never removed, renamed
 or given another meaning. Anything else needs a new `VERSION`. A test compares the file with the code, and real answers with the file.
 
@@ -200,10 +204,10 @@ class Clash(_Exact):
 
 
 class ChangedSince(_Answer):
+    """The fields that no longer held what `was` says."""
     error: Literal["changed_since"]
     detail: str
     fields: dict[str, Clash]
-    head: str
 
 
 # What a phone calls: {(path, method): (the answer when it worked, whether it takes an op id)}.
@@ -226,7 +230,8 @@ CALLS: dict[tuple[str, str], tuple[type[BaseModel] | None, bool]] = {
     ("/api/photos/{sha}", "get"): (None, False),
 }
 OP = {"name": "X-Lastseen-Op", "in": "header", "required": False,
-      "description": "Your own id for this change. Sent again with the same id, it's saved once, and the answer is AlreadySaved.",
+      "description": "Your own id for this change. Sent again, byte for byte the same and with the same id, it's saved once, and the "
+                     "answer is AlreadySaved.",
       "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{16,64}$"}}
 HEADER = {"name": "X-Lastseen", "in": "header", "required": True, "schema": {"type": "string", "const": "1"}}
 REF = "#/components/schemas/"
@@ -248,16 +253,17 @@ def describe(app) -> dict:
         call = json.loads(json.dumps(whole["paths"][path][method]))
         ok = next(code for code in call["responses"] if code.startswith("2"))
         responses = {ok: {"description": "A picture"} if answer is None else {"description": "It worked"} | _json(answer.__name__),
-                     "default": {"description": "It didn't, and nothing was changed"} | _json("Failed")}
-        params = call.get("parameters", [])
+                     "default": {"description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"} | _json("Failed")}
+        params = [p for p in call.get("parameters", []) if p["name"] != "dry"]      # a preview for the dashboard, with another answer
         if method != "get":
             params = [*params, HEADER]
         if takes_op:
             params = [*params, OP]
-            both = {"anyOf": [{"$ref": REF + answer.__name__}, {"$ref": REF + "AlreadySaved"}]}
+            both = {"anyOf": [{"$ref": REF + "AlreadySaved"}, {"$ref": REF + answer.__name__}]}
             responses["200"] = {"description": "It worked, or it was saved before", "content": {"application/json": {"schema": both}}}
         if (path, method) == ("/api/items/{iid}", "patch"):
-            responses["409"] = {"description": "Someone else changed the same thing since `base`"} | _json("ChangedSince")
+            responses["409"] = {"description": "Someone else changed the same field since, or it can't be done now", "content": {
+                "application/json": {"schema": {"anyOf": [{"$ref": REF + "ChangedSince"}, {"$ref": REF + "Failed"}]}}}}
         call["responses"] = dict(sorted(responses.items()))
         if params:
             call["parameters"] = params
@@ -265,7 +271,7 @@ def describe(app) -> dict:
             call["security"] = []
         paths.setdefault(path, {})[method] = call
     return {"openapi": whole["openapi"],
-            "info": {"title": "lastseen for a phone", "version": str(VERSION), "description": " ".join(__doc__.split("\n\n")[1].split())},
+            "info": {"title": "lastseen for a phone", "version": str(VERSION), "description": " ".join(" ".join(__doc__.split("\n\n")[1:3]).split())},
             "security": [{"key": []}], "paths": paths,
             "components": {"securitySchemes": {"key": {"type": "http", "scheme": "bearer", "description": "The key the phone got when it was paired"}},
                            "schemas": _used(paths, schemas)}}

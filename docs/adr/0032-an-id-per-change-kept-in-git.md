@@ -12,20 +12,22 @@ without fetching everything. ADR-0010 also had the phone preview every write, wh
 - **How a phone catches up.** A time ("since 18:02"): clocks differ, and backdated changes slip through. A counter: one more thing to keep right. The
   commit: git already orders every change.
 - **When two edits clash.** Last one wins: simple, and quietly loses one. Merging text: too clever for a name or a note. Ask.
+- **How to see a clash.** By the commit the copy came from: exact, but a phone's second edit clashes with its own first one, and after a squash nothing
+  can be told. By what the field held in the copy: needs nothing but the edit itself.
 
 ## Decision
 - **`ops/YYYY/MM/DD.jsonl`,** written in the same commit as the change, so neither can exist without the other. SQLite holds a copy to look ids up.
 - **The check is in the save gate,** after it has caught up with git. There's no other place where "was it saved?" has one answer.
 - **An id stands for one commit** and one request. The log keeps a short hash of the request, and another request with the same id is refused.
 - **`GET /api/changes?since=<commit>`** gives things and lists as they are now, not the steps in between. An unknown commit gives everything.
-- **A field that both sides changed isn't saved** until you choose. Sightings never clash.
+- **A field that both sides changed isn't saved** until you choose. An edit carries what each field `was`. Sightings never clash.
 - **The phone may save a tap without a preview** (this changes ADR-0010): a known thing and a known place leave nothing to misunderstand, and there's
   Undo. A typed sentence is still previewed.
 - **The phone's part of the API is published and only grows.** Something a phone relies on is never removed or renamed in version 1.
 
 ## Consequences
 - One more line in the world repo per change made on a phone, about 110 bytes, kept for good.
-- After a squash, each phone fetches everything once, and an edit it had waiting asks you to choose, because nothing says who was first.
+- After a squash, each phone fetches everything once.
 - A new route for the phone joins `phone_api.CALLS`, and saves one commit.
 
 ## Revisit when

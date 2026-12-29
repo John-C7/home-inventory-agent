@@ -80,8 +80,9 @@ class SaveGateMixin:
         if saved is None:
             return
         if saved["what"] and saved["what"] != op.what:
-            raise DomainError(422, "op_reused", "That id was used for another change, so this one wasn't saved. Every change "
-                              "needs an id of its own.")
+            raise DomainError(422, "op_reused", "A change with this id was saved before, and it wasn't exactly this one, so this one wasn't "
+                              "saved. Sending again means the same request, and another change needs an id of its own.",
+                              commit=saved["commit"])
         raise AlreadySaved(saved["commit"])
 
     def _in_gate(self) -> bool:

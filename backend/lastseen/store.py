@@ -175,6 +175,18 @@ class Store:
             finally:
                 self._local.writing = False
 
+    @contextmanager
+    def reading(self) -> Iterator[None]:
+        """Several reads of one moment, whatever another program or thread saves in between."""
+        if self.conn.in_transaction:
+            yield
+            return
+        self.conn.execute("BEGIN")
+        try:
+            yield
+        finally:
+            self.conn.rollback()
+
     def close(self) -> None:
         """Close all thread-local SQLite connections (needed on Windows before moving/deleting data_dir)."""
         with self._conns_lock:

@@ -159,7 +159,7 @@ def test_commits_by_filter_and_validation(tmp_path):
 
 
 def test_snapshot_includes_by_and_survives_rebuild(tmp_path):
-    assert SCHEMA_VERSION == "12"
+    assert SCHEMA_VERSION == "13"
     data = tmp_path / "data"
     w = World(data)
     try:
