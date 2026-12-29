@@ -4,6 +4,7 @@ import { AppCtx, type AddItemInit, type ChangeOptions, type Ctx, type LogOptions
 import { CommandPalette, ShortcutsDialog } from "./components/CommandPalette";
 import { AddManySheet } from "./components/AddManySheet";
 import { BackupDialog } from "./components/BackupDialog";
+import { BackupBanner } from "./components/NightlyBackup";
 import { AddItemDialog, CheckDialog, LogSightingDialog } from "./components/Dialogs";
 import { HealthBanner } from "./components/Shell/HealthBanner";
 import { PairScreen } from "./components/PairScreen";
@@ -254,6 +255,7 @@ function Shell({ bumpScopes }: { bumpScopes: (scopes?: Scope[]) => void }) {
         theme={theme} onTheme={setTheme} gitDetails={gitDetails} onGitDetails={setGitDetails} onShortcuts={() => setHelp(true)}
         settingsOpen={settings} setSettingsOpen={setSettings} onBackup={openBackup} />
       <HealthBanner onBack={onHealthBack} />
+      <BackupBanner />
       <main id="main" tabIndex={-1}><PageBoundary key={route.nav}>{page}</PageBoundary></main>
       <TabBar active={active} onLog={() => openLog()} onMore={() => setMore(true)} moreOpen={more} />
       <MoreSheet open={more} onClose={() => setMore(false)} active={active} />

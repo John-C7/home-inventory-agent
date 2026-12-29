@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import reminders, sync
+from . import nightly, reminders, sync
 from .errors import DomainError
 from .proc import Stopped, TookTooLong, time_limit
 from .safefile import locked, read_text, read_to_change, settings_lock, write_atomic
@@ -49,6 +49,7 @@ class Kind:
     limit_s: float
     again: bool = True              # if lastseen was closed or stopped halfway, start it again
     brief: Callable[[dict], str] = lambda _r: "Done."
+    keep: Callable[[dict], dict] = lambda _r: {}        # what Settings needs of the result
 
 
 def _clean(r: dict) -> str:
@@ -66,7 +67,18 @@ def _pushed(r: dict) -> str:
     return "Tried it without sending." if r.get("dry_run") else f"Sent to the branch {r['pushed_branch']}."
 
 
+def _backed_up(r: dict) -> str:
+    gone = len(r["missing"])
+    return (f"{r['items']} things and {r['photos']} photos are safe." if r["new"] else "Nothing changed since the last one.") + (
+        f" {gone} photo{' is' if gone == 1 else 's are'} missing or damaged on this computer and couldn't be backed up." if gone else "")
+
+
 KINDS: dict[str, Kind] = {
+    "backup": Kind("Back up", lambda w, a: nightly.back_up(w, load(w.data_dir)["last"]), 3600, brief=_backed_up,
+                   keep=lambda r: {"missing": len(r["missing"])}),
+    "test": Kind("Test the backup", lambda w, a: nightly.test_restore(w), 3600,
+                 brief=lambda r: f"It restores: {r['counts']['items']} things and {r['blobs']} photos." + (
+                     f" {r['missing']} missing or damaged on this computer aren't in it." if r["missing"] else "")),
     "pack": Kind("Pack the history", lambda w, a: w.compact_storage(), 600,
                  brief=lambda r: f"Packed {r['after']['packed_objects']} objects."),
     "push": Kind("Push to the backup remote", lambda w, a: sync.sync_push(w, dry_run=a.get("dry_run", False),
@@ -157,7 +169,7 @@ def do(world, kind: str, args: dict | None = None, *, stop: Callable[[], bool] =
         try:
             with time_limit(job.limit_s, stop):
                 result = job.run(world, args)
-            note |= {"ok": True, "detail": job.brief(result)}
+            note |= {"ok": True, "detail": job.brief(result), **job.keep(result)}
             return result
         except Stopped:
             note = None
@@ -166,7 +178,7 @@ def do(world, kind: str, args: dict | None = None, *, stop: Callable[[], bool] =
             note["detail"] = f"It took longer than {job.limit_s / 60:g} minutes and was stopped."
             raise DomainError(504, "job_too_slow", f"{job.label}: {note['detail']}") from None
         except Exception as exc:
-            note["detail"] = plain(exc)
+            note |= {"detail": plain(exc), "code": getattr(exc, "code", None)}
             raise
         finally:
             if note is not None and not args.get("dry_run"):
@@ -177,9 +189,12 @@ def _note(data_dir: Path, kind: str, note: dict) -> None:
     try:
         with _changing(data_dir) as state:
             before = state["last"].get(kind) or {}
-            commits, worked = note.pop("commits"), note["ok"]
+            commits, worked, found = note.pop("commits"), note["ok"], note.pop("code", None) == nightly.DAMAGED
+            # Damage a test found stays known until a test passes, whatever goes wrong in between.
+            damage = {} if worked else {"damaged": True, "damage": note["detail"]} if found else {
+                k: before[k] for k in ("damaged", "damage") if k in before}
             # When it last worked, and at how many changes, outlives the failures since.
-            state["last"][kind] = note | {
+            state["last"][kind] = note | damage | {
                 "last_ok_at": note["finished_at"] if worked else before.get("last_ok_at"),
                 "commits_ok": commits if worked else before.get("commits_ok"),
                 "failures": 0 if worked else int(before.get("failures") or 0) + 1}
@@ -384,11 +399,13 @@ class JobRunner:
         state = load(self.world.data_dir)
         asked = {j["kind"] for j in (*state["waiting"], state["running"]) if j}
         for kind in KINDS:                  # one by one: a setting that makes no sense stops only its own job
-            last = state["last"].get(kind) or {}
-            if kind not in asked and self._safely(f"when to {kind}", lambda k=kind, l=last: self._due(k, l)):
+            if kind not in asked and self._safely(f"when to {kind}", lambda k=kind: self._due(k, state["last"])):
                 self._add(kind, {}, "clock")
 
-    def _due(self, kind: str, last: dict) -> bool:
+    def _due(self, kind: str, all_last: dict) -> bool:
+        last = all_last.get(kind) or {}
+        if kind in ("backup", "test"):
+            return nightly_due(last, now()) and nightly.due(self.world.data_dir, kind, all_last)
         if kind == "pack":
             every = _number(os.environ.get("LASTSEEN_AUTO_COMPACT", ""), PACK_EVERY)
             commits, since = self.world.store.count("commits"), int(last.get("commits_ok") or 0)

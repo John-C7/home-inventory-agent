@@ -1,8 +1,7 @@
 # Jobs and backups: improved
 
-> **The job runner is built** (2026-12-29, [spec 057](../../specs/057-job-runner/spec.md)), apart from the nightly backup, which is still proposed.
-> How it works in the code: [running it](../as-built/5-running-it.md#slow-work).
-> It changes one rule, so it needs an ADR: [ADR-0016](../../docs/adr/0016-a-portable-export-and-a-restore-drill.md) keeps settings out of every archive.
+> **Built** on 2026-12-29: the job runner ([spec 057](../../specs/057-job-runner/spec.md)) and the nightly backup
+> ([spec 058](../../specs/058-nightly-backup/spec.md)). How they work in the code: [running it](../as-built/5-running-it.md#slow-work).
 
 Slow work leaves the save path. One worker inside the API does one job at a time, and its list survives a restart.
 

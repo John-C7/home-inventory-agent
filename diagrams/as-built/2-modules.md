@@ -7,7 +7,7 @@ flowchart TB
   subgraph in["Ways in"]
     direction LR
     guard["guard.py<br/>who may call"]
-    api["api.py<br/>131 routes"]
+    api["api.py<br/>137 routes"]
     mcp["mcp_server.py<br/>agent_tools.py"]
     cli["cli.py"]
   end
@@ -35,7 +35,8 @@ flowchart TB
     jobs["jobs.py<br/>slow work, one at a time"]
     rem["reminders.py"]
     sync["sync.py<br/>git remote,<br/>encrypted bundle"]
-    backup["backup.py<br/>export, restore"]
+    backup["backup.py, nightly.py<br/>export, restore,<br/>nightly backup"]
+    crypt["crypt.py<br/>encryption"]
   end
 
   subgraph store["Storage"]
@@ -50,13 +51,14 @@ flowchart TB
   svc --> pure
   svc --> store
   svc --> vision
-  jobs --> rem & sync
+  jobs --> rem & sync & backup
+  backup & sync --> crypt
   side --> svc
   side --> store
 
   classDef app fill:#dbeafe,stroke:#2563eb,color:#0f172a
   classDef data fill:#fef3c7,stroke:#b45309,color:#0f172a
-  class guard,api,mcp,cli,write,read,closet,gate,keep,cl,vision,jobs,search,locator,patterns,rem,sync,backup app
+  class guard,api,mcp,cli,write,read,closet,gate,keep,cl,vision,jobs,crypt,search,locator,patterns,rem,sync,backup app
   class repo,st,cache,photos data
 ```
 

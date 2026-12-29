@@ -275,7 +275,7 @@ def test_nightly_work_catches_up(world, tmp_path):
     jobs.do(world, "push")
     assert not runner._due("push", {})                      # nothing new to send
     build = world.create_location({"name": "Hall", "kind": "room", "parent": "home"})
-    assert build and runner._due("push", {}) and not runner._due("push", last(world, "push"))
+    assert build and runner._due("push", {}) and not runner._due("push", {"push": last(world, "push")})
 
 
 @sc("SC-057-07")

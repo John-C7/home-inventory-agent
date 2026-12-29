@@ -23,6 +23,7 @@ and iteration 6 (specs 036–039, 041+) can run alongside phases 6–7, because 
 | **Before the phone app** | **055** | **One path for every save, so programs can't erase each other's changes: change 1 of the [design note](../diagrams/design-note.md)** | ✅ **built** (2026-12-27) |
 | **Before the phone app** | **056** | **Safe photo and settings files: a cut-off or overlapping write loses nothing: change 2 of the [design note](../diagrams/design-note.md)** | ✅ **built** (2026-12-27) |
 | **Before the phone app** | **057** | **Slow work runs as background jobs and never holds up a save: change 3 of the [design note](../diagrams/design-note.md)** | ✅ **built** (2026-12-29) |
+| **Before the phone app** | **058** | **A nightly encrypted backup of history and photos that tests itself every week: change 4 of the [design note](../diagrams/design-note.md)** | ✅ **built** (2026-12-29) |
 | **Iteration 6** | **036, 038, 042, 044, 045** | **Containers, maintenance and consumables, trips, moving house, a seasonal swap** (see [below](#iteration-6-planned)) | **planned** (PROMPTS.md §11–19) |
 | 8 | 007–012 | Photo ingest, re-ID, detection, negative evidence, place recognition, splats | specified (PROMPTS-perception.md) |
 | 9 | 013 | gatehouse login: households, then OAuth for devices and a possible remote MCP | specified |

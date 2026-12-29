@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { APP_HEADER, api, ApiError, errorText, readActor, saveActor, UNREACHABLE, UNREACHABLE_EVENT, useApi } from "../api";
 import { useApp } from "../app-context";
+import { NightlyBackupSection } from "../components/NightlyBackup";
 import { RunSheet, type RunTarget } from "../components/RunSheet";
 import { Async, Button, Chip, ConfirmDialog, Count, EmptyState, Icon, Mono, Pill, Skeleton } from "../components/ui";
 import { when } from "../format";
@@ -56,6 +57,7 @@ export function SettingsPage() {
       </header>
 
       <StorageAndCacheSection />
+      <NightlyBackupSection />
       <BackgroundWorkSection />
       <BackupSyncSection />
       <RemindersSection />

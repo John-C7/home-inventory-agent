@@ -31,7 +31,7 @@ function Command({ text, label }: { text: string; label: string }) {
 export function BackupDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} title="Back up and restore" onClose={onClose}
-      lead="A backup is one file you can keep on a USB stick or another disk. Make it on the computer lastseen runs on.">
+      lead="A backup is one file you can keep on a USB stick or another disk. Make it on the computer lastseen runs on. For one that runs by itself, see Nightly backup in Settings.">
       <section className="backup-step">
         <h3>Make a backup</h3>
         <p className="small">In a terminal, in the lastseen folder:</p>
@@ -53,7 +53,7 @@ export function BackupDialog({ open, onClose }: { open: boolean; onClose: () => 
           <li>A spreadsheet of your things (<code className="mono">items.csv</code>).</li>
         </ul>
         <p className="small muted">Not in it: this browser's settings, Google imports, and photo maps (they're rebuilt from the
-          photos). The file describes your home, so keep it private.</p>
+          photos). The file isn't encrypted and describes your home, so keep it private.</p>
       </section>
       <div className="form-actions">
         <a className="btn" href="/api/export/items.csv" download>Only the spreadsheet (CSV)</a>
