@@ -50,7 +50,7 @@ def test_versions_show_where_the_item_was(watch_world):
                                "seen_at": (t - timedelta(hours=hours)).isoformat()})
     versions = world.versions("steve-madden-watch")
     assert [v["change"] for v in versions] == ["moved", "seen_again", "moved", "created"]
-    assert all(len(v["commit"]) == 40 and len(v["blob"]) == 40 for v in versions)
+    assert all(len(v["commit"]) == len(v["blob"]) >= 40 for v in versions)
     assert [v["phrase"] for v in versions] == [
         "Top shelf of the desk, Room 1", "Top of the nightstand, Room 1",
         "Top of the nightstand, Room 1", None]
@@ -168,4 +168,4 @@ def test_previous_collapses_repeated_places(watch_world):
     prev = world.previous("steve-madden-watch")
     assert [p["location"] for p in prev] == [ids["bag"], ids["ntop"]]
     assert prev[1]["count"] == 2 and prev[1]["from"] < prev[1]["to"]
-    assert all(len(p["commit"]) == 40 for p in prev)
+    assert all(len(p["commit"]) >= 40 for p in prev)

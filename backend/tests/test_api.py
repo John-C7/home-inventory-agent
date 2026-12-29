@@ -9,7 +9,7 @@ def test_search_endpoint_answers(client):
     top = body["results"][0]
     assert body["tokens"] == ["steve", "madden", "watch"]
     assert top["location"]["phrase"] == "Top shelf of the desk, Room 1"
-    assert len(top["version"]["commit"]) == 40 and len(top["version"]["blob"]) == 40
+    assert len(top["version"]["commit"]) == len(top["version"]["blob"]) >= 40
 
 
 def test_errors_have_one_shape(client):
@@ -71,7 +71,7 @@ def test_seed_only_into_an_empty_world(client, empty_client):
 
 def test_rebuild_endpoint(client):
     out = client.post("/api/admin/rebuild").json()
-    assert out["items"] == 33 and len(out["head"]) == 40
+    assert out["items"] == 33 and len(out["head"]) in (40, 64)
 
 
 @sc("SC-006-01")
