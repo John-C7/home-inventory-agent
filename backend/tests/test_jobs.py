@@ -13,6 +13,7 @@ from .conftest import app_client, build_room, git
 from lastseen import jobs, proc, reminders, sync, worldrepo
 from lastseen.api import create_app
 from lastseen.errors import DomainError
+from lastseen.proc import TookTooLong, check_time, run, time_limit
 from lastseen.service import World
 from lastseen.util import iso, now
 from lastseen.worldrepo import WorldBusyError
@@ -381,3 +382,139 @@ def test_the_command_line_shows_the_jobs(world, capsys):
     cli.main(["--data", str(world.data_dir), "jobs"])
     out = capsys.readouterr().out
     assert "Pack the history: ok" in out and "Push to the backup remote: never" in out
+
+
+# ── what an independent review found (2026-12-29) ───────────────────────────
+@sc("SC-057-01")
+def test_a_slow_program_gets_its_input_once(world):
+    with time_limit(20):
+        done = run([sys.executable, "-c", "import sys, time; time.sleep(1.2); print(sys.stdin.read())"], input="hello", text=True)
+    assert done.stdout.strip() == "hello"
+
+
+@sc("SC-057-08")
+def test_a_squash_after_a_push_really_drops_the_old_history(world, tmp_path):
+    build_room(world)
+    remote = bare(tmp_path / "nas.git")
+    sync.configure_sync(world, str(remote))
+    sync.sync_push(world)
+    old = world.repo.head()
+    world.archive_history(squash=True)
+    assert git(world, "rev-list", "--all", "--count").strip() == "1"
+    assert subprocess.run(["git", "cat-file", "-e", old], cwd=world.repo.root, capture_output=True).returncode != 0
+    world.create_location({"name": "Hall", "kind": "room", "parent": "home"})
+    assert sync.sync_push(world)["up_to_date"] and tip(remote, "main") == old
+
+
+@sc("SC-057-03")
+def test_saves_go_on_while_the_history_is_bundled(world, monkeypatch, tmp_path):
+    """What is saved while a squash writes its bundle is in the bundle in the end."""
+    build_room(world)
+    real, late = world.repo.bundle, []
+
+    def bundle(dest):
+        real(dest)
+        if not late:
+            t = threading.Thread(target=lambda: late.append(world.create_location({"name": "Late", "kind": "room", "parent": "home"})))
+            t.start(), t.join(10)
+            assert late, "a save waited for the bundle"
+    monkeypatch.setattr(world.repo, "bundle", bundle)
+    out = tmp_path / "all.bundle"
+    res = world.archive_history(out, squash=True)
+    assert late[0]["commit"] == res["head_before"] in subprocess.run(["git", "bundle", "list-heads", str(out)], capture_output=True,
+                                                                     text=True, cwd=world.repo.root).stdout
+    assert late[0]["id"] in world.locations and git(world, "rev-list", "HEAD", "--count").strip() == "1"
+
+
+@sc("SC-057-09")
+def test_a_squash_that_runs_out_of_time_says_it_happened(world, monkeypatch):
+    build_room(world)
+    real = world.repo.git
+
+    def git_(*args, **kwargs):
+        if args[0] == "repack":
+            raise TookTooLong("over")
+        return real(*args, **kwargs)
+    monkeypatch.setattr(world.repo, "git", git_)
+    res = jobs.do(world, "archive", {"squash": True})
+    assert res["squashed"] and not res["space_freed"] and world.store.count("commits") == 1
+    assert last(world, "archive")["ok"] and "take up space" in last(world, "archive")["detail"]
+
+
+@sc("SC-057-09")
+def test_locks_that_git_left_when_the_power_went_are_cleared(world):
+    build_room(world)
+    with world.repo.file_lock():
+        world.repo._mark_saving()
+    for name in ("refs/heads/main.lock", "packed-refs.lock"):
+        (world.repo.root / ".git" / name).write_text("")
+    assert world.create_location({"name": "Hall", "kind": "room", "parent": "home"})["commit"]
+
+
+@sc("SC-057-05")
+def test_closing_during_a_squash_says_so_next_time(world, fast, monkeypatch):
+    build_room(world)
+    going = threading.Event()
+
+    def slow(*_a, **_k):
+        going.set()
+        while True:
+            time.sleep(0.02)
+            check_time()
+    monkeypatch.setattr(world, "archive_history", slow)
+    r = jobs.JobRunner(world)
+    r.start()
+    assert "job" in r.ask("archive", {"squash": True}, wait=0.1) and going.wait(5)
+    r.stop()
+    state = jobs.load(world.data_dir)
+    assert not state["running"] and not state["waiting"] and "stopped while" in state["last"]["archive"]["detail"]
+
+
+@sc("SC-057-05")
+def test_a_job_cut_off_waits_for_another_programs_and_isnt_lost(world, runner):
+    with jobs._changing(world.data_dir) as state:
+        state["running"] = {"id": "j_1", "kind": "clean", "args": {"dry_run": False}, "by": "clock", "asked_at": iso(now()), "tries": 0}
+    with jobs.one_at_a_time(world.data_dir):
+        runner.start()
+        runner.add("pack")
+        time.sleep(0.5)
+        assert jobs.load(world.data_dir)["running"]["kind"] == "clean"
+    until(lambda: last(world, "clean").get("ok") and last(world, "pack").get("ok"))
+
+
+@sc("SC-057-05")
+def test_one_bad_setting_or_time_stops_only_itself(world, runner, monkeypatch):
+    monkeypatch.setenv("LASTSEEN_AUTO_COMPACT", "often")
+    monkeypatch.setattr(jobs.reminders, "is_due", lambda *a: 1 / 0)
+    with jobs._changing(world.data_dir) as state:
+        state["waiting"] = [{"id": "j_1", "kind": "pack", "args": {}, "not_before": "soon", "tries": "many"}]
+    runner.start()
+    until(lambda: last(world, "pack").get("ok"))
+    assert runner.ask("clean", {"dry_run": False})["dry_run"] is False and list(runner._warned) == ["when to remind"]
+
+
+@sc("SC-057-06")
+def test_an_end_that_cant_be_written_down_is_written_later(world, runner, monkeypatch):
+    real, broken = jobs._changing, []
+
+    def changing(data_dir):
+        if threading.current_thread().name == "lastseen-jobs" and last(world, "pack") and len(broken) < 2:
+            broken.append(1)
+            raise OSError(28, "No space left on device")
+        return real(data_dir)
+    monkeypatch.setattr(jobs, "_changing", changing)
+    runner.start()
+    runner.add("pack")
+    until(lambda: len(broken) == 2 and not jobs.load(world.data_dir)["running"])
+    assert runner.ask("pack")["head"]
+
+
+@sc("SC-057-04")
+def test_a_button_hears_that_another_job_runs(world):
+    with jobs.one_at_a_time(world.data_dir), pytest.raises(WorldBusyError, match="Another job is running"):
+        jobs.do(world, "pack", wait=0)
+
+
+@sc("SC-057-07")
+def test_a_clock_that_was_ahead_doesnt_stop_nightly_work():
+    assert jobs.nightly_due({"started_at": iso(now() + timedelta(days=900))}, now())

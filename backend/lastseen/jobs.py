@@ -56,6 +56,12 @@ def _clean(r: dict) -> str:
     return f"{'Found' if r['dry_run'] else 'Removed'} {n} unused photo{'' if n == 1 else 's'}."
 
 
+def _archived(r: dict) -> str:
+    if r["squashed"] and not r["space_freed"]:
+        return "Bundled and squashed. The old objects still take up space until the next squash."
+    return "Bundled and squashed." if r["squashed"] else "Bundled."
+
+
 def _pushed(r: dict) -> str:
     return "Tried it without sending." if r.get("dry_run") else f"Sent to the branch {r['pushed_branch']}."
 
@@ -68,7 +74,7 @@ KINDS: dict[str, Kind] = {
     "clean": Kind("Clean up unused photos", lambda w, a: w.prune_orphan_blobs(dry_run=a.get("dry_run", True)), 300, brief=_clean),
     "archive": Kind("Bundle the history", lambda w, a: w.archive_history(Path(a["out"]) if a.get("out") else None,
                                                                          squash=a.get("squash", False)), 1800, again=False,
-                    brief=lambda r: "Bundled and squashed." if r["squashed"] else "Bundled."),
+                    brief=_archived),
     "remind": Kind("Send reminders", lambda w, a: reminders.dispatch_reminders(w), 120,
                    brief=lambda r: "Sent." if r["delivered"] else "Nothing new to send."),
 }
@@ -85,8 +91,21 @@ def _tidy(raw: Any) -> dict:
 
     def ok(j) -> bool:
         return isinstance(j, dict) and j.get("kind") in KINDS and isinstance(j.get("id"), str) and isinstance(j.get("args", {}), dict)
-    return {"waiting": [j for j in waiting if ok(j)], "running": running if ok(running) else None,
+
+    def whole(j: dict) -> dict:
+        tries = j.get("tries")
+        return j | {"args": j.get("args") or {}, "by": "you" if j.get("by") == "you" else "clock",
+                    "tries": tries if isinstance(tries, int) and tries >= 0 else 0, "not_before": _time(j.get("not_before"))}
+    return {"waiting": [whole(j) for j in waiting if ok(j)], "running": whole(running) if ok(running) else None,
             "last": {k: v for k, v in last.items() if k in KINDS and isinstance(v, dict)} if isinstance(last, dict) else {}}
+
+
+def _time(value: Any) -> str | None:
+    try:
+        parse_dt(value)
+        return value
+    except (TypeError, ValueError, AttributeError):
+        return None
 
 
 def load(data_dir: Path) -> dict:
@@ -104,9 +123,23 @@ def _changing(data_dir: Path) -> Iterator[dict]:
         write_atomic(jobs_path(data_dir), (json.dumps(state, indent=1, sort_keys=True) + "\n").encode("utf-8"))
 
 
-def one_at_a_time(data_dir: Path, wait: float = 5.0):
+class AnotherJobError(WorldBusyError):
+    def __init__(self) -> None:
+        RuntimeError.__init__(self, "Another job is running, like packing or a backup. Nothing was started: try again when it's done.")
+
+
+@contextmanager
+def one_at_a_time(data_dir: Path, wait: float = 5.0) -> Iterator[None]:
     """Held by whoever does a job, whichever program that is."""
-    return locked(Path(data_dir) / ".jobs.lock", wait=wait)
+    lock = locked(Path(data_dir) / ".jobs.lock", wait=wait)
+    try:
+        lock.__enter__()
+    except WorldBusyError:
+        raise AnotherJobError() from None
+    try:
+        yield
+    finally:
+        lock.__exit__(None, None, None)
 
 
 def plain(exc: BaseException) -> str:
@@ -154,6 +187,22 @@ def _note(data_dir: Path, kind: str, note: dict) -> None:
         log.warning("Couldn't note how the job %s went: %s", kind, exc)
 
 
+def _cut_off(state: dict, job: dict) -> None:
+    """Say that a job was stopped halfway and won't start again by itself."""
+    state["last"][job["kind"]] = (state["last"].get(job["kind"]) or {}) | {
+        "ok": False, "finished_at": iso(now()), "started_at": job.get("started_at"),
+        "detail": "lastseen stopped while this was running. Start it again if you still want it."}
+
+
+def _number(text: str, otherwise: int) -> int:
+    if text.strip().lower() in ("off", "no", "false", "never"):
+        return 0
+    try:
+        return int(text)
+    except ValueError:
+        return otherwise
+
+
 class JobRunner:
     """The worker inside the API server. Until `start`, a button's job is simply done on the spot."""
 
@@ -163,7 +212,9 @@ class JobRunner:
         self._thread: threading.Thread | None = None
         self._answers: dict[str, dict] = {}         # jobs someone in this program waits for: {id: {"done": Event, …}}
         self._started_at = now()
-        self._warned: str | None = None
+        self._warned: dict[str, str] = {}           # {step: the problem it had last time}
+        self._picked_up = False                     # has the job that was running last time been dealt with?
+        self._unnoted: dict | None = None           # a job that ended while its end couldn't be written down
 
     # ── asking ──────────────────────────────────────────────────────────────
     def ask(self, kind: str, args: dict | None = None, wait: float = ANSWER_S) -> dict:
@@ -232,57 +283,74 @@ class JobRunner:
             answer["done"].set()
 
     def _run(self) -> None:
-        self._safely(self._pick_up)
+        self._picked_up = False
         while not self._stop.is_set():
-            self._safely(self._clock)
-            if not self._safely(self._next):
-                self._wake.wait(self._nap())
+            self._picked_up = self._picked_up or bool(self._safely("pick up", self._pick_up))
+            self._safely("note", self._note_end)
+            self._safely("clock", self._clock)
+            if not self._safely("next", self._next):
+                self._wake.wait(self._safely("nap", self._nap) or TICK_S)
                 self._wake.clear()
 
-    def _safely(self, step: Callable[[], Any]) -> Any:
+    def _safely(self, name: str, step: Callable[[], Any]) -> Any:
         """The worker outlives a full disk or a settings file that's in use. It says so once, not every 20 seconds."""
         try:
             out = step()
-            self._warned = None
+            self._warned.pop(name, None)
             return out
         except Exception as exc:  # noqa: BLE001
-            if self._warned != repr(exc):
-                log.warning("The job worker had a problem and goes on: %s", exc)
-                self._warned = repr(exc)
+            if self._warned.get(name) != repr(exc):
+                log.warning("The job worker had a problem (%s) and goes on: %s", name, exc)
+                self._warned[name] = repr(exc)
             return None
 
     def _nap(self) -> float:
-        times = [parse_dt(j["not_before"]) for j in load(self.world.data_dir)["waiting"] if j.get("not_before")]
+        state = load(self.world.data_dir)
+        if not self._picked_up and state["running"]:
+            return 1.0
+        times = [parse_dt(j["not_before"]) for j in state["waiting"] if j["not_before"]]
         soonest = min(((t - now()).total_seconds() for t in times), default=TICK_S)
         return min(TICK_S, max(0.2, soonest))
 
-    def _pick_up(self) -> None:
-        """A job that was running when lastseen stopped. If another program is doing one right now, leave it be."""
+    def _pick_up(self) -> bool:
+        """A job that was running when lastseen stopped. False while another program is doing one: look again soon."""
+        if not load(self.world.data_dir)["running"]:
+            return True
         try:
             with one_at_a_time(self.world.data_dir, wait=0), _changing(self.world.data_dir) as state:
                 job, state["running"] = state["running"], None
-                if not job:
-                    return
-                if KINDS[job["kind"]].again and job["tries"] < len(RETRY_MIN):
+                if job and KINDS[job["kind"]].again and job["tries"] < len(RETRY_MIN):
                     state["waiting"].insert(0, job | {"tries": job["tries"] + 1, "not_before": None})
-                else:
-                    before = state["last"].get(job["kind"]) or {}
-                    state["last"][job["kind"]] = before | {
-                        "ok": False, "finished_at": iso(now()), "started_at": job.get("started_at"),
-                        "detail": "lastseen stopped while this was running. Start it again if you still want it."}
+                elif job:
+                    _cut_off(state, job)
+                return True
         except WorldBusyError:
-            pass
+            return False
+
+    def _note_end(self) -> None:
+        """No job runs now. If the last one's end couldn't be written down, it still shows as running: write it now."""
+        if (ended := self._unnoted) is None:
+            return
+        with _changing(self.world.data_dir) as state:
+            if state["running"] and state["running"]["id"] == ended["job"]["id"]:
+                state["running"] = None
+                if ended["later"]:
+                    state["waiting"].append(ended["job"] | ended["later"])
+                if ended["cut_off"]:
+                    _cut_off(state, ended["job"])
+        self._unnoted = None
 
     def _next(self) -> bool:
         """Do the first job whose time has come. True if there was one."""
+        if not self._picked_up or self._unnoted or not self._ready(load(self.world.data_dir)):
+            return False
         with _changing(self.world.data_dir) as state:
-            t = now()
-            job = next((j for j in state["waiting"] if not j.get("not_before") or parse_dt(j["not_before"]) <= t), None)
+            t, job = now(), self._ready(state)
             if not job:
                 return False
             state["waiting"] = [j for j in state["waiting"] if j["id"] != job["id"]]
             job = state["running"] = job | {"started_at": iso(t)}
-        answer, later, error, result = self._answers.pop(job["id"], None), None, None, None
+        answer, later, error, result, cut_off = self._answers.pop(job["id"], None), None, None, None, False
         try:
             result = do(self.world, job["kind"], job["args"], stop=self._stop.is_set)
         except WorldBusyError as exc:                           # another program is doing one
@@ -292,6 +360,7 @@ class JobRunner:
         except Stopped:
             error = DomainError(503, "stopping", "lastseen is closing.")
             later = {"not_before": None} if KINDS[job["kind"]].again else None
+            cut_off = later is None
         except Exception as exc:  # noqa: BLE001
             error = exc
             log.warning("The job %s failed: %s", job["kind"], plain(exc))
@@ -301,23 +370,27 @@ class JobRunner:
         if answer is not None:
             answer.update({"error": error} if error else {"result": result})
             answer["done"].set()
-        with _changing(self.world.data_dir) as state:
-            state["running"] = None
-            if later:
-                state["waiting"].append(job | later)
+        self._unnoted = {"job": job, "later": later, "cut_off": cut_off}
+        self._note_end()
         return True
+
+    @staticmethod
+    def _ready(state: dict) -> dict | None:
+        t = now()
+        return next((j for j in state["waiting"] if not j["not_before"] or parse_dt(j["not_before"]) <= t), None)
 
     # ── the clock ───────────────────────────────────────────────────────────
     def _clock(self) -> None:
         state = load(self.world.data_dir)
         asked = {j["kind"] for j in (*state["waiting"], state["running"]) if j}
-        for kind in KINDS:
-            if kind not in asked and self._due(kind, state["last"].get(kind) or {}):
+        for kind in KINDS:                  # one by one: a setting that makes no sense stops only its own job
+            last = state["last"].get(kind) or {}
+            if kind not in asked and self._safely(f"when to {kind}", lambda k=kind, l=last: self._due(k, l)):
                 self._add(kind, {}, "clock")
 
     def _due(self, kind: str, last: dict) -> bool:
         if kind == "pack":
-            every = int(os.environ.get("LASTSEEN_AUTO_COMPACT", "") or PACK_EVERY)
+            every = _number(os.environ.get("LASTSEEN_AUTO_COMPACT", ""), PACK_EVERY)
             commits, since = self.world.store.count("commits"), int(last.get("commits_ok") or 0)
             # Fewer than last time: the history was squashed. A failure waits for its night like the rest.
             return every > 0 and (commits - since if commits >= since else commits) >= every and self._not_tonight_yet(last)
@@ -344,6 +417,7 @@ def last_night(t: datetime) -> datetime:
 def nightly_due(last: dict, t: datetime) -> bool:
     """Not run since the last night began. A night the computer was off is made up for at the next start."""
     try:
-        return parse_dt(last["started_at"]) < last_night(t)
+        ran = parse_dt(last["started_at"])
+        return ran < last_night(t) or ran > t + timedelta(hours=1)      # "in the future": the clock was wrong then
     except (KeyError, TypeError, ValueError):
         return True

@@ -26,6 +26,7 @@ class Stopped(RuntimeError):
     """lastseen is closing, so the work was stopped."""
 
 
+_terminal: ContextVar[bool] = ContextVar("lastseen_terminal", default=False)
 _limit: ContextVar[tuple[float, Callable[[], bool]] | None] = ContextVar("lastseen_limit", default=None)
 
 
@@ -36,6 +37,16 @@ def time_limit(seconds: float, stop: Callable[[], bool] = lambda: False) -> Iter
         yield
     finally:
         _limit.reset(token)
+
+
+@contextmanager
+def at_the_terminal() -> Iterator[None]:
+    """You're at the command line, and what runs inside may ask you something there, like an ssh passphrase."""
+    token = _terminal.set(True)
+    try:
+        yield
+    finally:
+        _terminal.reset(token)
 
 
 def check_time() -> None:
@@ -52,7 +63,9 @@ def run(args: list[str], *, input=None, **how) -> subprocess.CompletedProcess:
     if _limit.get() is None:
         return subprocess.run(args, capture_output=True, input=input, **how)
     check_time()
-    apart = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    group = not _terminal.get()         # a program in a session of its own has no terminal to ask at
+    apart = {} if not group else (
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True})
     proc = subprocess.Popen(args, stdin=subprocess.DEVNULL if input is None else subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, **apart, **how)
     try:
@@ -61,22 +74,26 @@ def run(args: list[str], *, input=None, **how) -> subprocess.CompletedProcess:
                 out, err = proc.communicate(input, timeout=_LOOK_S)
                 return subprocess.CompletedProcess(args, proc.returncode, out, err)
             except subprocess.TimeoutExpired:
+                input = None            # it has it already, and Python refuses to send it twice
                 check_time()
     except BaseException:
-        _stop(proc)
+        _stop(proc, group)
         raise
 
 
-def _stop(proc: subprocess.Popen) -> None:
+def _stop(proc: subprocess.Popen, group: bool = True) -> None:
     """The program and everything it started: a push waits in ssh, not in git."""
     if os.name == "nt":
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
     else:
         for sig, wait in ((signal.SIGTERM, _POLITE_S), (signal.SIGKILL, _POLITE_S)):
             try:
-                os.killpg(proc.pid, sig)
+                if group:
+                    os.killpg(proc.pid, sig)
+                else:
+                    proc.send_signal(sig)
                 proc.wait(wait)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):       # over already; macOS says "not permitted" for that
                 break
             except subprocess.TimeoutExpired:
                 continue

@@ -14,11 +14,15 @@ import json
 import os
 import secrets
 import subprocess
+import sys
 import tempfile
+import threading
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
 from .errors import DomainError
+from .proc import at_the_terminal
 from .safefile import read_text, read_to_change, settings_lock, write_atomic
 from .util import iso, now
 
@@ -154,8 +158,11 @@ def sync_push(world, dry_run: bool = False, ask: bool = False) -> dict[str, Any]
 
 
 def _push(world, head: str, branch: str, dry_run: bool, env: dict[str, str]) -> None:
-    world.repo.git("push", *(["--dry-run"] if dry_run else []), REMOTE_NAME, f"{head}:refs/heads/{branch}",
-                   env={"LC_ALL": "C", **env})
+    # At the command line git and ssh may ask at the terminal. A job of the server's runs in a thread, with no terminal of yours.
+    typing = not env and threading.current_thread() is threading.main_thread() and bool(sys.stdin and sys.stdin.isatty())
+    with at_the_terminal() if typing else nullcontext():
+        world.repo.git("push", *(["--dry-run"] if dry_run else []), REMOTE_NAME, f"{head}:refs/heads/{branch}",
+                       env={"LC_ALL": "C", **env})
 
 
 # ── Encrypted bundle helpers (PBKDF2-SHA256 + SHA256-CTR + Encrypt-then-MAC) ──

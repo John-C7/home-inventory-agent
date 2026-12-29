@@ -56,6 +56,7 @@ Then  the push is due at the next start, and not again until the next night
 Given a history that was pushed and then squashed
 When  it's pushed again
 Then  it goes to a new branch, the old one stays as it was, and later pushes use the new one
+And   the old history is really gone from this computer afterwards, except in the bundle
 
 ### SC-057-09 Squashing is one step
 Given a program killed while it squashes the history

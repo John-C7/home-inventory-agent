@@ -4,12 +4,16 @@ Everything slow here runs as a job (`jobs.py`), one at a time, so none of these 
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path
 
 from .errors import DomainError
 from .photos import blob_files, is_recent, remove_if_old, remove_leftovers
+from .proc import time_limit
 from .util import now
-from .worldrepo import WorldWriteError
+from .worldrepo import WorldBusyError, WorldWriteError, size_of
+
+AFTER_SQUASH_S = 600
 
 
 class StorageMixin:
@@ -22,7 +26,7 @@ class StorageMixin:
             "git": self.repo.storage_stats(),
             "db_bytes": db_path.stat().st_size if db_path.exists() else 0,
             "blob_count": len(blobs),
-            "blob_bytes": sum(p.stat().st_size for p in blobs if p.is_file()),
+            "blob_bytes": sum(map(size_of, blobs)),
             "commits": self.store.count("commits"),
             "items": len(self.store.items()),
             "cache": self.cache.stats(self.store.head()),
@@ -65,20 +69,29 @@ class StorageMixin:
 
     def archive_history(self, out_path: Path | None = None, squash: bool = False) -> dict:
         """Create a lossless git bundle of full history, and optionally squash `data/world` to a single
-        snapshot commit while keeping every file verbatim and rebuilding SQLite. Squashing holds the save gate."""
-        with self.saving():
-            head = self.repo.head()
-            if not head:
-                raise DomainError(409, "empty_world", "World repo has no commits yet.")
-            if out_path is None:
-                stamp = now().strftime("%Y%m%dT%H%M%S")
-                out_path = self.data_dir / "archives" / f"world-{stamp}-{head[:7]}.bundle"
-            try:
-                res = self.repo.archive_history(Path(out_path), squash=squash)
-            except WorldWriteError as exc:
-                raise DomainError(422, "archive_failed", str(exc)) from None
-            if squash:
-                self.rebuild()
+        snapshot commit while keeping every file verbatim and rebuilding SQLite. Saves go on while the bundle is written.
+        Only the squash itself holds the save gate."""
+        self.sync_if_stale()
+        head = self.repo.head()
+        if not head:
+            raise DomainError(409, "empty_world", "World repo has no commits yet.")
+        if out_path is None:
+            stamp = now().strftime("%Y%m%dT%H%M%S")
+            out_path = self.data_dir / "archives" / f"world-{stamp}-{head[:7]}.bundle"
+
+        @contextmanager
+        def gate():
+            with self.saving():
+                yield
+                with time_limit(AFTER_SQUASH_S):        # the history is squashed, so this has to follow, however late it is
+                    self.rebuild()
+        try:
+            res = self.repo.archive_history(Path(out_path), squash=squash, gate=gate)
+        except WorldWriteError as exc:
+            if isinstance(exc, WorldBusyError):
+                raise
+            raise DomainError(422, "archive_failed", str(exc)) from None
+        with time_limit(AFTER_SQUASH_S):
             return res | {"storage": self.storage_stats()}
 
     def prune_orphan_blobs(self, dry_run: bool = True) -> dict:
