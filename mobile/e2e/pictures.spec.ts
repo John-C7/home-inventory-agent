@@ -60,7 +60,7 @@ test("every screen", async ({ page }, info) => {
     await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
     await shot("5-logged-offline");
     await page.goto(`${APP}/this-phone`);                       // as if the app was closed and opened again
-    await expect(page.getByText(/Wallet: seen at/)).toBeVisible();
+    await expect(page.getByText(/^Wallet: At the office/)).toBeVisible();
     await shot("6-waiting");
     away.now = false;
     await page.getByRole("button", { name: "Sync now" }).click();
