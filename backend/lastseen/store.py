@@ -106,7 +106,8 @@ LIST_TABLES = ("categories", "locations", "outfits", "lists", "routines")
 # 9: commits gain happened_at, weekday, hour, routine, returns and moves (spec 049: history you can mine)
 # 10: commits gain by_actor (spec 013: household `By:` trailer)
 # 11: commit_sha indexes on all 7 log tables, sightings_location, and items_active_loc
-SCHEMA_VERSION = "11"
+# 12: the same tables. Homes whose git makes SHA-256 repositories had commits missing from the index: rebuild once (SC-040-29)
+SCHEMA_VERSION = "12"
 
 
 class Store:

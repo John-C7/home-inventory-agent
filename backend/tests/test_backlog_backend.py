@@ -159,7 +159,7 @@ def test_commits_by_filter_and_validation(tmp_path):
 
 
 def test_snapshot_includes_by_and_survives_rebuild(tmp_path):
-    assert SCHEMA_VERSION == "11"
+    assert SCHEMA_VERSION == "12"
     data = tmp_path / "data"
     w = World(data)
     try:
@@ -370,7 +370,7 @@ def test_encrypted_bundle_download_roundtrip_and_zero_data_writes(tmp_path):
         assert res.headers["cache-control"] == "no-store"
 
         plaintext = sync_module.decrypt_bytes(res.content, passphrase)
-        assert plaintext.startswith(b"# v2 git bundle")
+        assert plaintext.startswith((b"# v2 git bundle", b"# v3 git bundle"))
 
         after = _snapshot_tree(data)
         assert after == before

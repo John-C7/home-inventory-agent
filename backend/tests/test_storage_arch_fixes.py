@@ -242,10 +242,10 @@ def test_cache_keyed_on_store_head_and_warm_cache_no_freq_inflation(tmp_path):
             w.store.close()
 
 
-# ── 4. SQLite SCHEMA_VERSION 11 & scaling indexes ───────────────────────────
+# ── 4. SQLite SCHEMA_VERSION and scaling indexes ───────────────────────────
 
 def test_schema_v11_indexes_and_upgrade_from_v10(tmp_path):
-    assert SCHEMA_VERSION == "11"
+    assert SCHEMA_VERSION == "12"
     data = tmp_path / "data"
     w = World(data)
     try:
@@ -267,7 +267,7 @@ def test_schema_v11_indexes_and_upgrade_from_v10(tmp_path):
             "items_active_loc",
         }
         assert expected <= idx_names
-        assert w.store.get_meta("schema") == "11"
+        assert w.store.get_meta("schema") == SCHEMA_VERSION
     finally:
         w.store.close()
 
@@ -281,7 +281,7 @@ def test_schema_v11_indexes_and_upgrade_from_v10(tmp_path):
 
     w2 = World(data)
     try:
-        assert w2.store.get_meta("schema") == "11"
+        assert w2.store.get_meta("schema") == SCHEMA_VERSION
         idx_after = {
             r["name"]
             for r in w2.store.conn.execute(

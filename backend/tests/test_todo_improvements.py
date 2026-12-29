@@ -100,7 +100,7 @@ def test_archive_history_and_squash_preserves_snapshot(tmp_path):
             if isinstance(obj, dict):
                 return {k: _strip_shas(v) for k, v in obj.items() if k not in ("commit_sha", "version_commit", "commit")}
             if isinstance(obj, tuple):
-                return tuple("<sha>" if (isinstance(x, str) and len(x) == 40 and all(c in "0123456789abcdef" for c in x)) else _strip_shas(x) for x in obj)
+                return tuple("<sha>" if (isinstance(x, str) and len(x) in (40, 64) and all(c in "0123456789abcdef" for c in x)) else _strip_shas(x) for x in obj)
             if isinstance(obj, list):
                 return [_strip_shas(x) for x in obj]
             return obj
@@ -185,7 +185,7 @@ def test_private_remote_sync_push_and_encrypted_bundle(tmp_path):
 
         sync_module.decrypt_bundle_file(enc_path, dec_path, "super-secret-pass")
         assert dec_path.is_file()
-        assert dec_path.read_bytes().startswith(b"# v2 git bundle")
+        assert dec_path.read_bytes().startswith((b"# v2 git bundle", b"# v3 git bundle"))
     finally:
         w.store.close()
 
