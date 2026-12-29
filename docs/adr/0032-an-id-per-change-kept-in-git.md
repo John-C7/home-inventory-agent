@@ -17,6 +17,7 @@ without fetching everything. ADR-0010 also had the phone preview every write, wh
 
 ## Decision
 - **`ops/YYYY/MM/DD.jsonl`,** written in the same commit as the change, so neither can exist without the other. SQLite holds a copy to look ids up.
+  Each line also names the things the change was about (since 061), so a new thing's id survives a squash.
 - **The check is in the save gate,** after it has caught up with git. There's no other place where "was it saved?" has one answer.
 - **An id stands for one commit** and one request. The log keeps a short hash of the request, and another request with the same id is refused.
 - **`GET /api/changes?since=<commit>`** gives things and lists as they are now, not the steps in between. An unknown commit gives everything.

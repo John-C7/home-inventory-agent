@@ -1,7 +1,7 @@
 # Devices and sync: improved
 
 > **Pairing and keys are built** ([spec 054](../../specs/054-phone-app/spec.md), [spec 059](../../specs/059-a-key-per-device/spec.md)), and so
-> is the computer's half of working offline ([spec 060](../../specs/060-safe-retries-and-changes/spec.md)). The phone's half, the outbox and the last copy, comes with the app.
+> is the computer's half of working offline ([spec 060](../../specs/060-safe-retries-and-changes/spec.md)). The phone's half, the outbox and the last copy, is in the [phone app](../../mobile/README.md) ([spec 061](../../specs/061-the-phone-app/spec.md)).
 > It changed one rule ([ADR-0032](../../docs/adr/0032-an-id-per-change-kept-in-git.md)): [ADR-0010](../../docs/adr/0010-phone-and-assistants-through-local-mcp-and-a-tailnet-pwa.md) had the phone preview every write. Now a tap on a known thing and place saves at once, with Undo. Typed sentences still preview first.
 
 ## Pairing a phone

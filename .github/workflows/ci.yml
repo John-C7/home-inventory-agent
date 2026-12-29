@@ -81,6 +81,50 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  phone:
+    name: Phone app
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      # This repository uses SHA-256 object ids, which actions/checkout (v5) can't fetch: it always makes a SHA-1 clone.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Install
+        run: |
+          (cd backend && uv sync --locked)
+          cd mobile && npm ci && npx playwright install --with-deps chromium
+      - name: Git identity for the backend
+        run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      - run: npm --prefix mobile run typecheck
+      - run: npm --prefix mobile test
+      - run: npm --prefix mobile run test:screens
+      - run: npm --prefix mobile run bundle
+      - run: npm --prefix mobile run pictures
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: phone-screenshots
+          path: |
+            mobile/dist/shots/
+            mobile/dist/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # The programs that save share one folder through the operating system's locks, and Windows has its own kind (spec 055).
   windows:
     name: Saving, jobs and backups, on Windows
@@ -109,7 +153,7 @@ jobs:
   # show them. Only for pull requests from this repository: a fork's token can't write, and shouldn't.
   pictures:
     name: Screenshots on a branch
-    needs: browser
+    needs: [browser, phone]
     if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -120,6 +164,10 @@ jobs:
         with:
           name: screenshots
           path: pictures
+      - uses: actions/download-artifact@v5
+        with:
+          name: phone-screenshots
+          path: pictures/phone-app
       - name: Push them
         env:
           TOKEN: ${{ github.token }}

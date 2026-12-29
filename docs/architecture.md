@@ -414,6 +414,8 @@ phone ── https, your tailnet ──> tailscale serve ──> 127.0.0.1:8000 
 - 060 (ADR-0032): the middleware `once` turns `X-Lastseen-Op` into `repo.as_op(Op)`, the save gate looks it up (`_not_again` raises
   `AlreadySaved`), and `transaction` writes it to `ops/` in the same commit. `changes.py` answers "what changed since" from the commit
   index. `phone_api.py` writes and checks `docs/api/phone-v1.json`.
+- 061 (ADR-0033): `mobile/` is the React Native app. `src/core`: `client.ts` (fetch, pairing), `copy.ts` (the copy, with your waiting changes on top),
+  `outbox.ts` (what to send and what an answer means), `phone.ts` (one sync at a time: send, then pull), `search.ts`. `src/app` holds the screens.
 - `web/public/sw.js`: page from the computer first and the kept one after 4 s; hashed files from the cache first; `/api/` never.
   Registered by `lib/pwa.ts` only in a build opened under another name.
 - `components/PairScreen.tsx` replaces the whole shell on any `not_paired` answer. `components/PhotoPick.tsx` is every photo field.

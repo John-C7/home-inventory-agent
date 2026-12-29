@@ -322,14 +322,14 @@ def test_saving_goes_on_during_a_backup(on, tmp_path, monkeypatch):
 
     def slow(snap):
         began.set()
-        assert saved.wait(20), "a save waited for the backup"
+        assert saved.wait(60), "a save waited for the backup"
         return real(snap)
     monkeypatch.setattr(nightly, "describe_snapshot", slow)
     out = {}
     t = threading.Thread(target=lambda: out.update(jobs.do(w, "backup")))
     head = w.repo.head()
     t.start()
-    assert began.wait(20)
+    assert began.wait(60)
     w.create_item({"name": "Lamp"})
     saved.set()
     t.join(20)

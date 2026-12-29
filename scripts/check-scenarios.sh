@@ -9,7 +9,7 @@ for spec in specs/*/spec.md; do
   grep -q '^\*\*Repo:\*\*.*\*\*Status:\*\* done' "$spec" || continue
   while read -r id; do
     checked=$((checked + 1))
-    if ! grep -rqF "\"$id\"" backend/tests web/src 2>/dev/null; then
+    if ! grep -rqE "\"$id[\": ]" backend/tests web/src mobile/test mobile/screens 2>/dev/null; then
       echo "✗ $id ($spec) has no test"; missing=1
     fi
   done < <(grep -E '^### SC-[0-9]{3}-[0-9]{2} ' "$spec" | grep -v '(manual)' | grep -v '(retired' | awk '{print $2}')

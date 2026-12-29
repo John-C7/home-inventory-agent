@@ -7,7 +7,7 @@ The same shape: one app, one computer, git first. It gains one door for every sa
 ```mermaid
 flowchart TB
   browser["Dashboard"]
-  phone["Phone app<br/>later, keeps an outbox"]
+  phone["Phone app (first version)<br/>keeps an outbox"]
   ai["AI assistant<br/>on this computer"]
 
   subgraph computer["Your computer (or a small always-on one)"]

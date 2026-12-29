@@ -80,10 +80,10 @@ class ChangesMixin:
             raise DomainError(409, "changed_since", f"{doc['name']} was changed on another device since. Choose which to keep.",
                               fields=clashes)
 
-    def saved_before(self, commit: str) -> dict:
+    def saved_before(self, commit: str, items: list[str]) -> dict:
         """The answer to a change that was sent again after it had been saved. The commit says what it was, unless the history was
-        squashed since: then only that it's saved."""
+        squashed since: then only that it's saved, and which things it was about."""
         row = self.store.commit(commit) or {}
         squashed = row.get("kind") == "system"
-        return {"already_saved": True, "commit": commit, "items": [] if squashed else row.get("items") or [],
+        return {"already_saved": True, "commit": commit, "items": items or ([] if squashed else row.get("items") or []),
                 "event": row.get("event"), "message": None if squashed else row.get("subject")}
