@@ -1115,6 +1115,21 @@ export interface SyncStatus {
   pushed_branch?: string | null;
 }
 
+/** The nightly encrypted backup (spec 058). `recovery_key` is in the answer that made it, and never again. */
+export interface BackupStatus {
+  on: boolean;
+  place: string | null;
+  folder: string | null;
+  same_disk: boolean | null;
+  made_at: string | null;
+  last_ok_at: string | null;
+  tested_at: string | null;
+  key_checked_at: string | null;
+  check_key: boolean;
+  problem: string | null;
+  recovery_key?: string | null;
+}
+
 /** Slow work that's still going: it was asked for and goes on by itself (spec 057). */
 export interface StillRunning { job: Job }
 

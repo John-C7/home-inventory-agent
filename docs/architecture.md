@@ -392,6 +392,14 @@ command line ─ cli.py ─────┘            └───────�
 - `storage.py`: packing, archiving, photo clean-up and the numbers in Settings, as `StorageMixin`.
 - Nothing slow holds a lock that a save needs, except squashing.
 
+## The nightly backup (058, ADR-0030)
+
+- `nightly.py`: `Vault` is one backup folder (`photos/`, `backups/<when>/history` and `manifest`), `setup`, `status`, `restore_folder`;
+  its settings and the recovery key are in `data/config/backup.json`.
+- `crypt.py`: `Keys` (the recovery key: `seal`, `unseal`, `name`) and `lock` / `unlock` (a passphrase). All of it `cryptography`.
+- `backup.py`: `take_snapshot` (bundle, clone, rebuild, count, find the photos) and `put_back` (clone, photos, rebuild, compare) serve
+  the export, the nightly backup and both restores.
+
 ## Iteration 6, phone slice (054, ADR-0026)
 
 ```

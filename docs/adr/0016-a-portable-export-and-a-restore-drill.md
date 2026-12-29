@@ -1,6 +1,6 @@
 # ADR-0016: A portable export and a restore drill
 
-**Status:** accepted · **Date:** 2026-10-03
+**Status:** accepted (the nightly backup of ADR-0030 reuses its checks, and takes a few settings along) · **Date:** 2026-10-03
 
 ## Context
 lastseen's source of truth is the world repo (ADR-0002), but photos live outside git in `data/blobs` (spec 003, SC-003-07),

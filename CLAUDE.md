@@ -3,7 +3,7 @@
 Home object memory: catalogue + places + git-versioned sightings + search + a probabilistic locator,
 plus a 2D floor plan, a usage tracker, a wardrobe, checklists, events, a browsable commit history, habits learnt from
 history and an assistant pack (one file for a phone's AI chat, and its journal imported back), with a React dashboard.
-Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 037, 039–041, 043, and 046–057 are built;
+Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 037, 039–041, 043, and 046–058 are built;
 015, 019 and 022 were retired by 048; 024–026 are planned, and iteration 6 reserves 036, 038, 042, 044 and 045 with no spec folder
 yet: see `docs/roadmap.md`). `docs/architecture.md` explains the modules iteration by iteration; read its "Iteration 5"
 section before changing undo, lost mode, loans, bulk add or the web shell, and "Iteration 6, first slice" before changing
@@ -55,6 +55,9 @@ patterns, the pack, the journal import or Get started.
 - Homes and loans (034, ADR-0015): a person is a place of kind `person`; only a loan puts a thing there (`_sighting_fields`, events and lists refuse one with `use_loans`, pickers leave people out). A loan is a sighting at the person plus a `loans/` record; it's open while no live close record (`closes`) names it, so undoing a return reopens it. `with_person` certainty lives in `service.likely()`, not `locator.py`.
 - Bulk add (035): preview → apply, and apply checks every row again (the browser's rows are untrusted); a batch is one `item: add` commit through `_write_sightings(…, new_items=, patches=)`, all or nothing. Undoing an `item: add` archives what it created and takes back the names and tags it merged (`UndoMixin._undo_add`).
 - Backups (035, ADR-0016): `backup.py` exports a whitelist (bundle, referenced photos, items.csv, MANIFEST.json) checked from a temporary clone, and never opens `data/` for writing; restore writes only to a new or empty folder and empties it again on any mismatch. Never put `data/config`, `data/imports`, `data/maps` or models in an archive.
+- Nightly backup (058, ADR-0030): a setting goes into it only if it can't hold a secret (`nightly.SETTINGS`). A new kind of photo reference
+  goes in `backup.referenced_blobs`, and both backups have it. Encrypt only through `crypt.py`. The recovery key is in one answer, the one
+  that makes it: never in a log, a status or another file.
 - Assistant pack (046, ADR-0019): the pack never holds photos, prices, coordinates, geometry or tokens, and people follow
   the `people` option everywhere (places, loans, the diary). A habit needs `MIN_SUPPORT` cases and states its "n of m".
   The journal speaks the quick log's sentences; an import is preview → apply, one commit per line at its time inside
@@ -95,5 +98,5 @@ patterns, the pack, the journal import or Get started.
 - Tests use real git and real SQLite in temp dirs (see `tests/conftest.py`). No mocks of the world repo.
 - **Never commit `data/`, real photos of a home, or anything personal.** Screenshots only show the sample home.
 - Learner-owned code: `backend/lastseen/locator.py` is the owner's exercise to rewrite (spec 010). Don't rewrite it unless asked. Propose changes as a diff with reasoning. Tasks tagged [HAND] in `specs/*/tasks.md` are the owner's too.
-- Record non-obvious decisions as ADRs in `docs/adr/` (context, options, decision, consequences, revisit-when). The next free number is 0030; 0008 is reserved for merging duplicates (PROMPTS.md §3). Check the folder before naming one in a plan: the iteration-5 drafts guessed numbers that were taken.
+- Record non-obvious decisions as ADRs in `docs/adr/` (context, options, decision, consequences, revisit-when). The next free number is 0031; 0008 is reserved for merging duplicates (PROMPTS.md §3). Check the folder before naming one in a plan: the iteration-5 drafts guessed numbers that were taken.
 - Finishing a spec: set its status line to done, record anything that differs from the plan under "Deviations" in its plan.md, add its row to the README table and `docs/roadmap.md`, its modules, data and verbs to `docs/architecture.md`, and any new rule here. Run the full `uv run pytest -q`, `npx tsc -b && npm run build` in `web/`, and `scripts/check-scenarios.sh`.

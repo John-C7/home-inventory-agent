@@ -19,6 +19,7 @@ flowchart LR
     export["lastseen export<br/>history + photos, checked"]
     bundle["Encrypted bundle<br/>history only"]
   end
+  safe["Your backup folder<br/>encrypted, nightly"]
   push["Private git remote<br/>history only,<br/>nightly if you like"]
 
   hook["Webhook"]
@@ -28,6 +29,7 @@ flowchart LR
   api -.-> models
   worker -.-> hook
   worker -.-> push
+  worker -.-> safe
   worker --> data
   data --> export
   data --> bundle
@@ -37,7 +39,7 @@ flowchart LR
   classDef outside fill:#e5e7eb,stroke:#6b7280,color:#0f172a
   class models,api,worker,serve,export,bundle app
   class data data
-  class phone,browser,hook,push outside
+  class phone,browser,hook,push,safe outside
 ```
 
 | Who's calling | What the guard asks for | What they can do |
@@ -64,6 +66,7 @@ flowchart LR
     clean["Clean up photos"]
     archive["Bundle, squash"]
     remind["Send reminders"]
+    backup["Back up,<br/>test the backup"]
   end
   note["How it went,<br/>shown in Settings"]
 
@@ -75,11 +78,39 @@ flowchart LR
 
   classDef app fill:#dbeafe,stroke:#2563eb,color:#0f172a
   classDef data fill:#fef3c7,stroke:#b45309,color:#0f172a
-  class clock,button,worker,cli,lock,pack,push,clean,archive,remind,note,wait,later app
+  class clock,button,worker,cli,lock,pack,push,clean,archive,remind,backup,note,wait,later app
   class list data
 ```
 
 - **Saving goes on during all of them,** except while the history is squashed.
 - **The push** runs every night if you tick the box, and after you press Compact. After a squash it goes to a new branch.
 - A night the computer was off is made up for at the next start.
-- Photos are only in `lastseen export`. No automatic backup includes them.
+
+## The nightly backup
+
+```mermaid
+flowchart LR
+  subgraph make["Every night"]
+    snap["Bundle the history,<br/>rebuild it, count"] --> new{"Photo there<br/>already?"}
+    new -- "no" --> photo["Seal it, write it"]
+    photo --> hist["Seal the history"]
+    new -- "yes" --> hist
+    hist --> man["Manifest, last:<br/>now it counts"] --> old["Remove what's older than<br/>7 days, 5 weeks, 12 months"]
+  end
+  place[("lastseen-‹key id›/<br/>photos/ · backups/")]
+  subgraph check["Once a week"]
+    open["Open the newest one<br/>with the key"] --> back["Restore it in a<br/>temporary folder"] --> same{"Same commit, counts<br/>and photos?"}
+    same -- "yes" --> good["Settings: tested, and when"]
+    same -- "no" --> bad["A warning on every page.<br/>Tonight repairs it"]
+  end
+  man --> place --> open
+
+  classDef app fill:#dbeafe,stroke:#2563eb,color:#0f172a
+  classDef data fill:#fef3c7,stroke:#b45309,color:#0f172a
+  class snap,new,photo,hist,man,old,open,back,same,good,bad app
+  class place data
+```
+
+- **In it:** the whole history, every photo in use, reminder choices, the label address. **Not in it:** the webhook, the git remote, phones.
+- **The recovery key** is shown once. This computer keeps a copy so it can back up alone. On another computer you type it.
+- `lastseen export` still makes one unencrypted file by hand.

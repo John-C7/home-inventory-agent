@@ -73,8 +73,13 @@ def main(argv: list[str] | None = None) -> None:
     export = sub.add_parser("export", help="write a self-checked backup: history, photos, a CSV and a manifest")
     export.add_argument("--out", type=Path, help="the archive to write (default: ~/lastseen-YYYYMMDD.tar.gz)")
     restore = sub.add_parser("restore", help="restore a backup into an empty folder and check it")
-    restore.add_argument("archive", type=Path)
+    restore.add_argument("archive", type=Path, help="an archive from `export`, or the folder of the nightly backup")
+    restore.add_argument("--backup", help="which nightly backup, like 20261229T030000 (default: the newest)")
     restore.add_argument("--into", type=Path, required=True, help="a new or empty folder (it becomes a data directory)")
+    nb = sub.add_parser("backup", help="the nightly encrypted backup (spec 058)")
+    nb.add_argument("backup_cmd", choices=["status", "setup", "now", "test", "off"], default="status", nargs="?")
+    nb.add_argument("--place", type=str, help="the folder to keep backups in (for setup)")
+    nb.add_argument("--fresh-key", action="store_true", help="start again with a new recovery key (for setup)")
     context = sub.add_parser("context", help="write the assistant pack: LASTSEEN.md (or JSON) for an AI chat (spec 046)")
     context.add_argument("--out", type=Path, help="the file to write (default: ~/LASTSEEN.md, or ~/lastseen-context.json with --json)")
     context.add_argument("--json", action="store_true", help="write the JSON pack instead of Markdown")
@@ -121,7 +126,15 @@ def main(argv: list[str] | None = None) -> None:
                       f"(commit {m['head'][:7]}) to {out}.\nIt was checked: the history in it rebuilds to the same counts. "
                       f"Restore it with: make restore ARCHIVE={out} INTO=<a new or empty folder>")
             else:
-                r = restore_archive(args.archive, args.into)
+                if args.archive.expanduser().is_dir():
+                    from getpass import getpass
+                    from .nightly import restore_folder
+                    key = os.environ.get("LASTSEEN_RECOVERY_KEY") or getpass("Recovery key: ")
+                    r = restore_folder(args.archive, key, args.into, args.backup)
+                    if r["missing"]:
+                        print(f"{_plural(r['missing'], 'photo was', 'photos were')} already missing when it was made ({r['made_at']}).")
+                else:
+                    r = restore_archive(args.archive, args.into)
                 print(f"Restored {_plural(r['counts']['items'], 'thing', 'things')}, "
                       f"{_plural(r['counts']['sightings'], 'sighting', 'sightings')} and "
                       f"{_plural(r['blobs'], 'photo', 'photos')} at commit {r['head'][:7]} into {r['into']}, and checked "
@@ -198,6 +211,26 @@ def main(argv: list[str] | None = None) -> None:
         except (DomainError, OSError, WorldWriteError) as exc:
             print(f"lastseen journal: {getattr(exc, 'detail', exc)}", file=sys.stderr)
             raise SystemExit(1) from None
+        return
+    if args.cmd == "backup":
+        from . import nightly
+        try:
+            if args.backup_cmd == "setup":
+                key = nightly.setup(world.data_dir, args.place or "", args.fresh_key)["recovery_key"]
+                if key:
+                    print(f"Your recovery key, shown only now:\n\n    {key}\n\nKeep it somewhere other than this computer. "
+                          "Without it a backup can't be opened.")
+            elif args.backup_cmd == "off":
+                nightly.turn_off(world.data_dir)
+            elif args.backup_cmd in ("now", "test"):
+                kind = "backup" if args.backup_cmd == "now" else "test"
+                print(jobs.KINDS[kind].brief(_job(world, kind)))
+        except DomainError as exc:
+            print(f"lastseen backup: {exc.detail}", file=sys.stderr)
+            raise SystemExit(1) from None
+        st = nightly.status(world.data_dir, jobs.load(world.data_dir)["last"])
+        print(f"Nightly backup: {'on, in ' + st['folder'] if st['on'] else 'off'}. Last good one: {st['last_ok_at'] or 'none yet'}. "
+              f"Last test: {st['tested_at'] or 'none yet'}." + (f"\n{st['problem']}" if st["problem"] else ""))
         return
     if args.cmd == "jobs":
         state = jobs.load(world.data_dir)

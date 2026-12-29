@@ -131,11 +131,51 @@ def _rmtree(path: Path) -> None:
     shutil.rmtree(path, onexc=_clear_readonly)
 
 
+def take_snapshot(data_dir: Path, tmp_dir: Path, seen: frozenset[str] | set[str] = frozenset()) -> dict:
+    """The world as it is at this moment, checked: `tmp_dir/world.bundle`, and what a clone of it rebuilds to. Reads
+    `data_dir` only, so saving goes on. `files` are the photos it refers to; the ones that aren't there, or whose bytes don't
+    match their name, are in `missing` and `damaged`. Photos in `seen` aren't read again."""
+    from .service import World
+    from .worldrepo import WorldRepo
+
+    bundle = tmp_dir / "world.bundle"
+    try:
+        WorldRepo(data_dir / "world").bundle(bundle)
+    except subprocess.CalledProcessError as exc:
+        raise BackupError(f"git couldn't bundle the world repo: {(exc.stderr or '').strip()}") from None
+    # The self-check: the bundle, cloned and rebuilt, is what the manifest describes.
+    check_dir = tmp_dir / "check"
+    head = _clone(bundle, check_dir / "world")
+    check = World(check_dir)
+    try:
+        if check.repo.head() != head:
+            raise BackupError("The bundle's clone didn't come back at the same commit. Nothing was written.")
+        counts, csv_text = _counts(check), check.export_csv()
+    finally:
+        _close(check)
+    blobs = sorted(referenced_blobs(check_dir / "world"))
+    files = {s: find_blob(data_dir / "blobs", s) for s in blobs}
+    missing = [s for s in blobs if not files[s]]
+    damaged = []
+    for sha in blobs:
+        procs.check_time()
+        if files[sha] and sha not in seen and sha256_of(files[sha]) != sha:
+            damaged.append(sha)
+    return {"head": head, "counts": counts, "csv": csv_text, "blobs": blobs, "files": files, "missing": missing,
+            "damaged": damaged}
+
+
+def describe_snapshot(snap: dict) -> dict:
+    """What every kind of backup says about itself."""
+    from .store import SCHEMA_VERSION
+    from .util import iso, now
+    counts = snap["counts"]
+    return {"lastseen": _version(), "created_at": iso(now()), "head": snap["head"], "schema": SCHEMA_VERSION,
+            "items": counts["items"], "sightings": counts["sightings"], "counts": counts, "blobs": snap["blobs"]}
+
+
 def export_archive(data_dir: Path, out: Path) -> dict:
     """Write a self-checked archive of `data_dir` to `out` (which must not exist). Returns the manifest."""
-    from .service import SCHEMA_VERSION, World
-    from .util import iso, now
-
     data_dir, out = Path(data_dir).expanduser(), Path(out).expanduser()
     world_dir = data_dir / "world"
     if not (world_dir / ".git").exists():
@@ -149,41 +189,20 @@ def export_archive(data_dir: Path, out: Path) -> dict:
     part = out.with_name(out.name + ".part")
     with tempfile.TemporaryDirectory(prefix="lastseen-export-") as tmp:
         tmp_dir = Path(tmp)
-        bundle = tmp_dir / "world.bundle"
-        from .worldrepo import WorldRepo
-        try:
-            WorldRepo(world_dir).bundle(bundle)
-        except subprocess.CalledProcessError as exc:
-            raise BackupError(f"git couldn't bundle the world repo: {(exc.stderr or '').strip()}") from None
-        # The self-check: the bundle, cloned and rebuilt, is what the manifest describes.
-        check_dir = tmp_dir / "check"
-        head = _clone(bundle, check_dir / "world")
-        check = World(check_dir)
-        try:
-            if check.repo.head() != head:
-                raise BackupError("The bundle's clone didn't come back at the same commit. Nothing was written.")
-            counts = _counts(check)
-            csv_text = check.export_csv()
-        finally:
-            _close(check)
-        blobs = sorted(referenced_blobs(check_dir / "world"))
-        source = data_dir / "blobs"
-        files = {s: find_blob(source, s) for s in blobs}
-        missing = [s for s in blobs if not files[s]]
-        if missing:
+        snap = take_snapshot(data_dir, tmp_dir)
+        blobs, files = snap["blobs"], snap["files"]
+        if snap["missing"]:
+            missing, source = snap["missing"], data_dir / "blobs"
             more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
             raise BackupError(f"{len(missing)} {'photo' if len(missing) == 1 else 'photos'} the world refers to "
                               f"{'is' if len(missing) == 1 else 'are'} missing from {source}: "
                               f"{', '.join(missing[:3])}{more}. Nothing was written.")
-        damaged = [s for s in blobs if sha256_of(files[s]) != s]
-        if damaged:
-            raise BackupError(f"The photo {damaged[0]} in {source} doesn't match its name (sha256): it's damaged. "
-                              "Nothing was written.")
-        (tmp_dir / "items.csv").write_text(csv_text, encoding="utf-8", newline="\n")
+        if snap["damaged"]:
+            raise BackupError(f"The photo {snap['damaged'][0]} in {data_dir / 'blobs'} doesn't match its name (sha256): it's "
+                              "damaged. Nothing was written.")
+        (tmp_dir / "items.csv").write_text(snap["csv"], encoding="utf-8", newline="\n")
         manifest = {
-            "format": FORMAT, "lastseen": _version(), "created_at": iso(now()), "head": head,
-            "schema": SCHEMA_VERSION, "items": counts["items"], "sightings": counts["sightings"],
-            "counts": counts, "blobs": blobs,
+            "format": FORMAT, **describe_snapshot(snap),
             "parts": {p: {"sha256": sha256_of(tmp_dir / p), "bytes": (tmp_dir / p).stat().st_size} for p in PARTS},
         }
         (tmp_dir / "MANIFEST.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n",
@@ -210,46 +229,61 @@ def export_archive(data_dir: Path, out: Path) -> dict:
 def restore_archive(archive: Path, into: Path) -> dict:
     """Restore an archive into an empty (or new) folder, and prove it: the commit and every count must match the
     manifest. On any failure the folder is left as it was found (empty or absent)."""
-    from .service import World
-
     archive, into = Path(archive).expanduser(), Path(into).expanduser()
     if not archive.is_file():
         raise BackupError(f"There's no file at {archive}.")
-    if into.exists() and (not into.is_dir() or any(into.iterdir())):
-        raise BackupError(f"{into} isn't empty. Restore into a new or empty folder, so nothing in it is overwritten.")
-    existed = into.exists()
+    refuse_full(into)
     with tempfile.TemporaryDirectory(prefix="lastseen-restore-") as tmp:
         stage = Path(tmp)
         manifest = _unpack(archive, stage)
-        world = None
-        try:
-            (into / "blobs").mkdir(parents=True, exist_ok=True)
-            head = _clone(stage / "world.bundle", into / "world")
-            if head != manifest["head"]:
-                raise BackupError(f"The bundle is at {head[:7]}, but the manifest says {manifest['head'][:7]}.")
-            for sha in manifest["blobs"]:
-                kept = find_blob(stage / "blobs", sha)
-                dest = into / "blobs" / sha[:2] / kept.name
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(kept, dest)
-            world = World(into)                 # a new projection: World rebuilds it from the clone
-            counts = _counts(world)
-            off = [f"{k} {counts.get(k)} instead of {v}" for k, v in sorted(manifest["counts"].items())
-                   if counts.get(k) != v]
-            if off:
-                raise BackupError("The restored world doesn't match the backup: " + "; ".join(off) + ".")
-            missing = [s for s in referenced_blobs(into / "world") if not find_blob(into / "blobs", s)]
-            if missing:
-                raise BackupError(f"The world refers to {len(missing)} photos the archive doesn't have: {missing[0]}.")
-        except BaseException as exc:
-            if world is not None:
-                _close(world)
-            _empty(into, keep=existed)
-            if isinstance(exc, (BackupError, KeyboardInterrupt, SystemExit)):
-                raise
-            raise BackupError(f"Restore stopped: {exc}. {into} was left empty.") from exc
-        _close(world)
-    return {"head": manifest["head"], "counts": counts, "blobs": len(manifest["blobs"]), "into": str(into.resolve())}
+
+        def photo(sha: str, folder: Path) -> None:
+            kept = find_blob(stage / "blobs", sha)
+            shutil.copyfile(kept, folder / kept.name)
+        return put_back(manifest, stage / "world.bundle", photo, into)
+
+
+def refuse_full(into: Path) -> None:
+    if into.exists() and (not into.is_dir() or any(into.iterdir())):
+        raise BackupError(f"{into} isn't empty. Restore into a new or empty folder, so nothing in it is overwritten.")
+
+
+def put_back(manifest: dict, bundle: Path, photo, into: Path) -> dict:
+    """The second half of every restore. `photo(sha, folder)` puts one photo in a folder. Photos the backup says it doesn't
+    have (`missing`) stay missing; anything else that differs stops it."""
+    from .service import World
+
+    refuse_full(into)
+    existed, world, known = into.exists(), None, set(manifest.get("missing") or [])
+    try:
+        (into / "blobs").mkdir(parents=True, exist_ok=True)
+        head = _clone(bundle, into / "world")
+        if head != manifest["head"]:
+            raise BackupError(f"The bundle is at {head[:7]}, but the manifest says {manifest['head'][:7]}.")
+        photos = [s for s in manifest["blobs"] if s not in known]
+        for sha in photos:
+            procs.check_time()
+            folder = into / "blobs" / sha[:2]
+            folder.mkdir(parents=True, exist_ok=True)
+            photo(sha, folder)
+        world = World(into)                 # a new projection: World rebuilds it from the clone
+        counts = _counts(world)
+        off = [f"{k} {counts.get(k)} instead of {v}" for k, v in sorted(manifest["counts"].items())
+               if counts.get(k) != v]
+        if off:
+            raise BackupError("The restored world doesn't match the backup: " + "; ".join(off) + ".")
+        missing = [s for s in referenced_blobs(into / "world") if s not in known and not find_blob(into / "blobs", s)]
+        if missing:
+            raise BackupError(f"The world refers to {len(missing)} photos the archive doesn't have: {missing[0]}.")
+    except BaseException as exc:
+        if world is not None:
+            _close(world)
+        _empty(into, keep=existed)
+        if isinstance(exc, (BackupError, procs.TookTooLong, procs.Stopped, KeyboardInterrupt, SystemExit)):
+            raise
+        raise BackupError(f"Restore stopped: {exc}. {into} was left empty.") from exc
+    _close(world)
+    return {"head": manifest["head"], "counts": counts, "blobs": len(photos), "into": str(into.resolve())}
 
 
 def _unpack(archive: Path, stage: Path) -> dict:

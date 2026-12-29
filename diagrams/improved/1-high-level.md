@@ -1,6 +1,6 @@
 # High level: improved
 
-> **Proposed. The green parts aren't built,** apart from the save gate and the job runner. For today's system see [as-built](../as-built/1-high-level.md).
+> **Proposed. The green parts aren't built,** apart from the save gate, the job runner and the backup. For today's system see [as-built](../as-built/1-high-level.md).
 
 The same shape: one app, one computer, git first. It gains one door for every save, a place for slow work, known devices, and backups that run by themselves.
 
@@ -53,8 +53,8 @@ flowchart TB
   classDef new fill:#dcfce7,stroke:#15803d,color:#0f172a,stroke-width:2px
   class api,mcp,cli,views,gate,jobs app
   class git,db,blobs data
-  class browser,ai outside
-  class guard,feed,safe,phone new
+  class browser,ai,safe outside
+  class guard,feed,phone new
 ```
 
 **What stays, on purpose:** git as the truth, SQLite as a copy, one program, no cloud account, no second database server. In a test with 2,000 made-up things a thing's page took about 20 ms, so speed isn't the problem to solve.

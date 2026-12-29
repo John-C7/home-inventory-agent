@@ -48,7 +48,7 @@ PAIR = "/api/devices/pair"
 DEVICES = "/api/devices"
 # What can't be undone or changes where data goes. Reads under these stay open to a paired phone, but not the list of phones.
 COMPUTER_WRITES = ("/api/admin/", "/api/storage/", "/api/setup/leave-sample", "/api/reminders/config", "/api/reminders/dispatch",
-                   "/api/labels/base")
+                   "/api/labels/base", "/api/backup")
 
 
 def is_remote(host_name: str, headers: dict[bytes, bytes]) -> bool:

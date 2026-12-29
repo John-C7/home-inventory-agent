@@ -24,6 +24,7 @@ from . import reminders as reminders_module
 from . import seed as seed_module
 from . import sync as sync_module
 from . import labels as labels_module
+from . import nightly
 from .guard import LocalOnly, access_status, allowed_from_env
 from .photos import MAX_BYTES, SUFFIXES, PhotoError, find_blob, store_photo
 from .service import DomainError, World
@@ -446,6 +447,15 @@ class EncryptedBundleIn(BaseModel):
     passphrase: str = Field(min_length=8, max_length=256)
 
 
+class BackupSetupIn(BaseModel):
+    place: str = Field(min_length=1, max_length=400)
+    fresh_key: StrictBool = False
+
+
+class RecoveryKeyIn(BaseModel):
+    key: str = Field(min_length=1, max_length=120)
+
+
 class ReminderConfigPatch(BaseModel):
     enabled: StrictBool | None = None
     interval_minutes: StrictInt | None = Field(default=None, ge=5, le=10_080)
@@ -646,6 +656,35 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
                 "Cache-Control": "no-store",
             },
         )
+
+    # ── the nightly backup (spec 058) ────────────────────────────────────────
+    @app.get("/api/backup")
+    def backup_status():
+        return nightly.status(world.data_dir, jobs_module.load(world.data_dir)["last"])
+
+    @app.put("/api/backup")
+    def backup_setup(body: BackupSetupIn, response: Response):
+        response.headers["Cache-Control"] = "no-store"          # the one answer that holds the recovery key
+        out = nightly.setup(world.data_dir, body.place, body.fresh_key)
+        jobs.add("backup")
+        return out | backup_status()
+
+    @app.delete("/api/backup")
+    def backup_off():
+        nightly.turn_off(world.data_dir)
+        return backup_status()
+
+    @app.post("/api/backup/run")
+    def backup_run(response: Response):
+        return job(response, "backup")
+
+    @app.post("/api/backup/test")
+    def backup_test(response: Response):
+        return job(response, "test")
+
+    @app.post("/api/backup/check-key")
+    def backup_check_key(body: RecoveryKeyIn):
+        return nightly.check_key(world.data_dir, body.key)
 
     @app.get("/api/organise")
     def organise():

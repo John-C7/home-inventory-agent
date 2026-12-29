@@ -3,16 +3,11 @@
 Config lives in `data/config/sync.json` (never inside `data/world`, never in `export_archive`).
 Supports:
 - Pushing `data/world` to a configured private git remote (`backup` remote: local bare repo, NAS, SSH, or private HTTPS).
-- Writing/restoring passphrase-encrypted `world.bundle.enc` files (HMAC-SHA256 + PBKDF2-SHA256 + SHA256-CTR, stdlib only)
-  for zero-trust cloud storage (Drive/Dropbox/iCloud).
+- Writing/restoring passphrase-encrypted `world.bundle.enc` files (`crypt.py`) for cloud storage (Drive/Dropbox/iCloud).
 """
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
-import os
-import secrets
 import subprocess
 import sys
 import tempfile
@@ -21,6 +16,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
+from . import crypt
 from .errors import DomainError
 from .proc import at_the_terminal
 from .safefile import read_text, read_to_change, settings_lock, write_atomic
@@ -28,7 +24,6 @@ from .util import iso, now
 
 REMOTE_NAME = "backup"
 PUBLIC_HOST_HINTS = ("github.com", "gitlab.com", "bitbucket.org")
-ENC_MAGIC = b"LSE1"  # 4-byte header + 16-byte salt + 16-byte nonce + ciphertext + 32-byte HMAC-SHA256
 MIN_PASSPHRASE_LENGTH = 8
 MAX_PASSPHRASE_LENGTH = 256
 
@@ -165,51 +160,19 @@ def _push(world, head: str, branch: str, dry_run: bool, env: dict[str, str]) -> 
                        env={"LC_ALL": "C", **env})
 
 
-# ── Encrypted bundle helpers (PBKDF2-SHA256 + SHA256-CTR + Encrypt-then-MAC) ──
-
-def _derive_keys(passphrase: str, salt: bytes) -> tuple[bytes, bytes]:
-    dk = hashlib.pbkdf2_hmac("sha256", passphrase.encode("utf-8"), salt, 200_000, dklen=64)
-    return dk[:32], dk[32:]
-
-
-def _ctr_xor(data: bytes, enc_key: bytes, nonce: bytes) -> bytes:
-    out = bytearray(len(data))
-    counter = 0
-    pos = 0
-    while pos < len(data):
-        block = hashlib.sha256(enc_key + nonce + counter.to_bytes(8, "big")).digest()
-        chunk = data[pos:pos + 32]
-        for i, b in enumerate(chunk):
-            out[pos + i] = b ^ block[i]
-        pos += len(chunk)
-        counter += 1
-    return bytes(out)
-
+# ── Encrypted bundle (crypt.py) ─────────────────────────────────────────────
 
 def encrypt_bytes(plaintext: bytes, passphrase: str) -> bytes:
     if not passphrase:
         raise DomainError(422, "validation_error", "Passphrase must not be empty.")
-    salt = secrets.token_bytes(16)
-    nonce = secrets.token_bytes(16)
-    enc_key, mac_key = _derive_keys(passphrase, salt)
-    ct = _ctr_xor(plaintext, enc_key, nonce)
-    header = ENC_MAGIC + salt + nonce
-    tag = hmac.new(mac_key, header + ct, hashlib.sha256).digest()
-    return header + ct + tag
+    return crypt.lock(plaintext, passphrase)
 
 
 def decrypt_bytes(blob: bytes, passphrase: str) -> bytes:
-    if len(blob) < 4 + 16 + 16 + 32 or not blob.startswith(ENC_MAGIC):
-        raise DomainError(422, "invalid_encrypted_bundle", "File is not a valid lastseen encrypted bundle.")
-    salt = blob[4:20]
-    nonce = blob[20:36]
-    ct = blob[36:-32]
-    tag = blob[-32:]
-    enc_key, mac_key = _derive_keys(passphrase, salt)
-    expected = hmac.new(mac_key, blob[:-32], hashlib.sha256).digest()
-    if not hmac.compare_digest(tag, expected):
-        raise DomainError(422, "decryption_failed", "Wrong passphrase or damaged encrypted bundle.")
-    return _ctr_xor(ct, enc_key, nonce)
+    try:
+        return crypt.unlock(blob, passphrase)
+    except crypt.WontOpen as exc:
+        raise DomainError(422, "decryption_failed" if "assphrase" in str(exc) else "invalid_encrypted_bundle", str(exc)) from None
 
 
 def build_encrypted_bundle_bytes(world, passphrase: str) -> bytes:

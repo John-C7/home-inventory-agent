@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import reminders, sync
+from . import nightly, reminders, sync
 from .errors import DomainError
 from .proc import Stopped, TookTooLong, time_limit
 from .safefile import locked, read_text, read_to_change, settings_lock, write_atomic
@@ -66,7 +66,16 @@ def _pushed(r: dict) -> str:
     return "Tried it without sending." if r.get("dry_run") else f"Sent to the branch {r['pushed_branch']}."
 
 
+def _backed_up(r: dict) -> str:
+    gone = len(r["missing"])
+    return (f"{r['items']} things and {r['photos']} photos are safe." if r["new"] else "Nothing changed since the last one.") + (
+        f" {gone} photo{' is' if gone == 1 else 's are'} missing or damaged on this computer and couldn't be backed up." if gone else "")
+
+
 KINDS: dict[str, Kind] = {
+    "backup": Kind("Back up", lambda w, a: nightly.back_up(w, load(w.data_dir)["last"].get("test")), 3600, brief=_backed_up),
+    "test": Kind("Test the backup", lambda w, a: nightly.test_restore(w), 3600,
+                 brief=lambda r: f"It restores: {r['counts']['items']} things and {r['blobs']} photos."),
     "pack": Kind("Pack the history", lambda w, a: w.compact_storage(), 600,
                  brief=lambda r: f"Packed {r['after']['packed_objects']} objects."),
     "push": Kind("Push to the backup remote", lambda w, a: sync.sync_push(w, dry_run=a.get("dry_run", False),
@@ -384,11 +393,13 @@ class JobRunner:
         state = load(self.world.data_dir)
         asked = {j["kind"] for j in (*state["waiting"], state["running"]) if j}
         for kind in KINDS:                  # one by one: a setting that makes no sense stops only its own job
-            last = state["last"].get(kind) or {}
-            if kind not in asked and self._safely(f"when to {kind}", lambda k=kind, l=last: self._due(k, l)):
+            if kind not in asked and self._safely(f"when to {kind}", lambda k=kind: self._due(k, state["last"])):
                 self._add(kind, {}, "clock")
 
-    def _due(self, kind: str, last: dict) -> bool:
+    def _due(self, kind: str, all_last: dict) -> bool:
+        last = all_last.get(kind) or {}
+        if kind in ("backup", "test"):
+            return nightly_due(last, now()) and nightly.due(self.world.data_dir, kind, all_last)
         if kind == "pack":
             every = _number(os.environ.get("LASTSEEN_AUTO_COMPACT", ""), PACK_EVERY)
             commits, since = self.world.store.count("commits"), int(last.get("commits_ok") or 0)

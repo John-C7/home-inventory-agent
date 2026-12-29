@@ -57,6 +57,7 @@ Location: Top shelf of the desk, Room 1 · Last seen: Tue 29 Sep 2026, 21:40 · 
 | ✅ | [055 One path for every save](specs/055-one-save-gate/spec.md) | The dashboard, your assistant and the command line can save at the same moment and every change is kept. A program that dies halfway through a save harms nothing ([ADR-0027](docs/adr/0027-one-save-gate.md)) |
 | ✅ | [056 Safe photos and settings](specs/056-safe-photo-and-settings/spec.md) | A write that's cut off or overlaps another loses no photo and no setting. Clean-up leaves photos you uploaded in the last day ([ADR-0028](docs/adr/0028-safe-photo-and-settings-files.md)) |
 | ✅ | [057 Slow work, away from saving](specs/057-job-runner/spec.md) | Packing, pushing and cleaning up run one at a time in the background, with a time limit. The push runs by itself every night if you want, and Settings shows how each job went ([ADR-0029](docs/adr/0029-slow-work-is-a-job.md)) |
+| ✅ | [058 Nightly backup](specs/058-nightly-backup/spec.md) | Choose a folder, and every night an encrypted copy of your history and photos goes there. Once a week it restores the newest one to check it. One recovery key opens it on any computer ([ADR-0030](docs/adr/0030-the-nightly-backup-is-sealed-files-in-a-folder.md)) |
 | 🗺️ | [024 Google Timeline](specs/024-google-timeline/spec.md) · [025 Google Calendar](specs/025-google-calendar/spec.md) · [026 Phone & assistants](specs/026-phone-and-assistants/spec.md) | Planned: see the [roadmap](docs/roadmap.md). Timeline exports become suggested events; your events go to a "lastseen" calendar; a local MCP server (which could serve the 046 pack live), and a phone PWA over your tailnet |
 | 🗺️ | Iteration 6: [038, 042, 044+](docs/roadmap.md#iteration-6-planned) | Planned: maintenance and consumables, trips, and more. Each has a ready prompt in [PROMPTS.md](PROMPTS.md#iteration-6) |
 | 📝 | 007–013 | Photo ingest, item enrolment and re-ID, detection, coverage-based negative evidence, place recognition, splats, gatehouse login. See [PROMPTS-perception.md](PROMPTS-perception.md) |
@@ -125,6 +126,15 @@ data/
 
 ### Back up and restore
 
+**By itself, every night:** Settings, Nightly backup. Give it a folder (a USB drive, or one your cloud app syncs) and keep the recovery
+key it shows you somewhere other than this computer. To get everything back on any computer:
+
+```bash
+uv run --project backend lastseen restore "/media/usb" --into ~/lastseen-restored     # asks for the recovery key
+```
+
+**By hand, one file, not encrypted:**
+
 ```bash
 make export                                   # ~/lastseen-YYYYMMDD.tar.gz: the world repo (git bundle), photos, items.csv, MANIFEST.json
 make restore ARCHIVE=~/lastseen-20261003.tar.gz INTO=~/lastseen-restored   # into a new or empty folder, then checked
@@ -132,7 +142,7 @@ LASTSEEN_DATA=~/lastseen-restored make api    # run the restored copy
 ```
 
 An export checks itself before it finishes (it rebuilds its own bundle and counts), and a restore compares the commit and
-every count with the manifest, and leaves the folder empty if anything differs. Settings and Google imports are never in an
+every count with the manifest, and leaves the folder empty if anything differs. Settings and Google imports are never in this
 archive. It describes your home: keep it private (ADR-0016).
 
 Try it yourself:
