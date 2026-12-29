@@ -1,0 +1,43 @@
+{
+  "name": "lastseen-phone",
+  "version": "0.1.0",
+  "main": "expo-router/entry",
+  "dependencies": {
+    "expo": "~58.1.5",
+    "expo-camera": "~58.0.15",
+    "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
+    "expo-linking": "~58.0.18",
+    "expo-router": "~58.1.2",
+    "expo-secure-store": "~58.0.4",
+    "expo-sqlite": "~58.0.20",
+    "expo-status-bar": "~58.0.6",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.31.0",
+    "react-native-svg": "15.16.0",
+    "react-native-web": "~0.21.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@testing-library/react-native": "^14.2.0",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "~19.3.0",
+    "jest": "^30.5.2",
+    "jest-expo": "~58.0.18",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  },
+  "scripts": {
+    "start": "expo start",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run test",
+    "test:screens": "jest",
+    "bundle": "expo export -p android --output-dir dist/android",
+    "pictures": "expo export -p web --output-dir dist/web && playwright test"
+  },
+  "private": true
+}

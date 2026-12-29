@@ -1,0 +1,54 @@
+import { useState } from "react";
+import { ScrollView, View } from "react-native";
+import { names } from "../core/copy";
+import type { Op } from "../core/types";
+import { ago, said } from "../core/words";
+import { Button, Card, Note, T } from "../ui/parts";
+import { phone, usePhone } from "../ui/phone";
+
+const value = (v: unknown) => (v === null || v === undefined || v === "" ? "nothing" : `“${Array.isArray(v) ? v.join(", ") : String(v)}”`);
+
+/** What waits for the computer, what needs you, and which computer this is. */
+export default function ThisPhone() {
+  const s = usePhone(), [sure, setSure] = useState(false);
+  const words = (o: Op) => said(o.change, s.items, s.copy?.places ?? [], names(s.ops));
+  const refused = s.ops.filter((o) => o.state === "refused"), waiting = s.ops.filter((o) => o.state === "waiting");
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 120 }}>
+      {refused.map((o) => (
+        <Note key={o.id} tone="crit">
+          <T style={{ fontWeight: "600" }}>{words(o)}</T>
+          {o.clashes ? <>
+            <T kind="small">It was changed on another device too. Which one stays?</T>
+            {Object.entries(o.clashes).map(([field, c]) => (
+              <View key={field} style={{ gap: 2 }}><T kind="small">Now: {value(c.now)}</T><T kind="small">Yours: {value(c.yours)}</T></View>
+            ))}
+            <Button label="Keep mine" onPress={() => void phone.keepMine(o.id)} />
+            <Button label="Keep what's there" onPress={() => void phone.dismiss(o.id)} />
+          </> : <>
+            <T kind="small">{o.why}</T>
+            <Button label="OK, leave it out" onPress={() => void phone.dismiss(o.id)} />
+          </>}
+        </Note>
+      ))}
+      <Card>
+        <T kind="head">Waiting for your computer</T>
+        {waiting.length ? waiting.map((o) => <T key={o.id}>{words(o)}<T kind="small" colour="ink-3">  {ago(o.at)}</T></T>) : <T colour="ink-2">Nothing. It has everything you did here.</T>}
+      </Card>
+      <Card>
+        <T kind="head">Your computer</T>
+        {s.computer && <T selectable colour="ink-2">{s.computer.address}</T>}
+        <T colour="ink-2">{s.copy ? `This phone's copy is from ${ago(s.copy.syncedAt)}.` : "No copy yet."}</T>
+        {s.problem ? <Note>{s.problem}</Note> : null}
+        <Button label="Sync now" busy={s.syncing} onPress={() => void phone.sync()} />
+        <T kind="small" colour="ink-3">What you do here is signed “{s.computer?.name}”. Rename this phone on the computer.</T>
+      </Card>
+      <Card>
+        <T kind="head">Leave</T>
+        <T colour="ink-2">Forgets the computer and removes everything lastseen keeps on this phone{waiting.length ? `, ${waiting.length === 1 ? "the change" : `the ${waiting.length} changes`} it's still waiting to send too` : ""}. Remove the phone on the computer as well.</T>
+        {sure ? <><Button label="Yes, forget everything here" onPress={() => void phone.leave()} /><Button kind="quiet" label="Cancel" onPress={() => setSure(false)} /></>
+          : <Button label="Forget this computer" onPress={() => setSure(true)} />}
+      </Card>
+    </ScrollView>
+  );
+}

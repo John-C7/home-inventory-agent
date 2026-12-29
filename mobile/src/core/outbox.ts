@@ -1,0 +1,87 @@
+import type { Client } from "./client";
+import { NEW, names } from "./copy";
+import type { Change, Clash, Op } from "./types";
+
+/** Changes wait here until the computer has them. Pure functions: `Phone` keeps the result before it does anything else. */
+
+export function add(ops: Op[], id: string, change: Change, at: Date): Op[] {
+  if (change.kind === "undo") {
+    const target = ops.find((o) => o.id === change.of);
+    // Never tried: it's as if it never happened. Otherwise the computer may have it, and has to take it back.
+    if (target && target.state === "waiting" && !target.request) return ops.filter((o) => o.id !== target.id && !needs(o, target.id));
+    if (target?.state === "refused") return drop(ops, target.id);
+  }
+  return [...ops, { id, change, at: at.toISOString(), state: "waiting" }];
+}
+
+/** `o` is about the thing that `id` added. */
+const needs = (o: Op, id: string) => "item" in o.change && o.change.item === NEW + id;
+
+export function drop(ops: Op[], id: string): Op[] {
+  return ops.filter((o) => o.id !== id && !needs(o, id));
+}
+
+/** The next change to send. Always the oldest: later ones may build on it. */
+export const next = (ops: Op[]) => ops.find((o) => o.state === "waiting");
+
+const NOTICEABLE_MS = 60_000;
+
+/** Fix the request before its first try. `behind`: with a clock that's wrong, a time could be refused as "in the future". */
+export function prepare(ops: Op[], op: Op, behind: number): Op {
+  if (op.request) return op;
+  const at = Math.abs(behind) > NOTICEABLE_MS ? new Date(Date.parse(op.at) + behind).toISOString() : op.at;
+  const real = names(ops), c = op.change;
+  const post = (path: string, body: object) => ({ method: "POST" as const, path, body: JSON.stringify(body) });
+  switch (c.kind) {
+    case "seen": return { ...op, request: post("/api/sightings", { item: real(c.item), location: c.place, seen_at: at }) };
+    case "not-here": return { ...op, request: post("/api/checks", { item: real(c.item), location: c.place, checked_at: at }) };
+    case "add": return { ...op, request: post("/api/items", { name: c.name, ...(c.place && { location: c.place, seen_at: at }) }) };
+    case "edit": return { ...op, request: { method: "PATCH", path: `/api/items/${encodeURIComponent(real(c.item))}`, body: JSON.stringify({ ...c.fields, was: c.was }) } };
+    case "undo": return { ...op, request: post(`/api/commits/${toUndo(ops, c)}/undo`, {}) };
+  }
+}
+
+const toUndo = (ops: Op[], c: { of: string; commit?: string }) => c.commit ?? ops.find((o) => o.id === c.of)?.commit;
+
+/** A change that can't be sent any more, because what it's about never came to be. */
+export function hopeless(ops: Op[], op: Op): string | null {
+  const c = op.change;
+  if ("item" in c && c.item.startsWith(NEW) && names(ops)(c.item) === c.item) return "The thing it's about wasn't added.";
+  if (c.kind === "undo" && !toUndo(ops, c)) return "There was nothing to undo.";
+  return null;
+}
+
+const CRASHES = 5;
+
+export type Outcome = "sent" | "refused" | "later" | "not paired";
+
+/** Send one change. The caller has already kept `op.request`. */
+export async function send(client: Client, op: Op): Promise<{ op: Op; outcome: Outcome; why?: string }> {
+  const { method, path, body } = op.request!;
+  const r = await client.call(method, path, body, op.id);
+  if (r.type === "nothing") {
+    const crashes = (op.crashes ?? 0) + Number(!!r.crashed);
+    // One change that always goes wrong mustn't hold up all the others for good.
+    if (crashes >= CRASHES) return { op: { ...op, crashes, state: "refused", why: r.why }, outcome: "refused" };
+    return { op: { ...op, crashes }, outcome: "later", why: r.why };
+  }
+  if (r.type === "ok") {
+    const item = op.change.kind !== "add" ? undefined : r.body.already_saved ? r.body.items?.[0] : r.body.id;
+    return { op: { ...op, state: "saved", commit: r.body.commit ?? undefined, item }, outcome: "sent" };
+  }
+  if (r.status === 401) return { op, outcome: "not paired", why: r.body.detail };
+  if (r.body.error === "bad_host") return { op, outcome: "later", why: r.body.detail };
+  // Undone already, on the computer or by an earlier try: that's what you wanted.
+  if (op.change.kind === "undo" && r.body.error === "already_undone") return { op: { ...op, state: "saved" }, outcome: "sent" };
+  const clashes = r.body.error === "changed_since" ? (r.body.fields as Record<string, Clash>) : undefined;
+  return { op: { ...op, state: "refused", why: r.body.detail, clashes }, outcome: "refused" };
+}
+
+/** You chose your own version in a clash: a new change, made on what the computer has now. */
+export function insist(ops: Op[], id: string, newId: string, now: Date): Op[] {
+  return ops.map((o) => {
+    if (o.id !== id || o.change.kind !== "edit" || !o.clashes) return o;
+    const was = { ...o.change.was, ...Object.fromEntries(Object.entries(o.clashes).map(([k, c]) => [k, c.now])) };
+    return { id: newId, change: { ...o.change, was }, at: now.toISOString(), state: "waiting" };
+  });
+}

@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "lastseen",
+    "slug": "lastseen",
+    "scheme": "lastseen",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#f6f4ef",
+    "android": {
+      "package": "app.lastseen.phone",
+      "adaptiveIcon": { "backgroundColor": "#1e1a17", "foregroundImage": "./assets/adaptive.png" },
+      "allowBackup": false,
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+    },
+    "ios": { "bundleIdentifier": "app.lastseen.phone" },
+    "web": { "output": "single" },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-sqlite",
+      ["expo-camera", { "cameraPermission": "To scan the pairing code on your computer.", "microphonePermission": false, "recordAudioAndroid": false }]
+    ]
+  }
+}

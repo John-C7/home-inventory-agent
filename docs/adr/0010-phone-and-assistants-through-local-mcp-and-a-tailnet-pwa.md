@@ -1,6 +1,6 @@
 # ADR-0010: Phone and assistants use the same local API: MCP over stdio, a PWA over the tailnet
 
-**Status:** accepted (MCP + HTTP Agent Bridge built in spec 052; tailnet PWA remains phase 7) · **Date:** 2026-10-01 (updated 2026-12-05)   (the preview of every phone write: changed by ADR-0032)
+**Status:** accepted (MCP + HTTP Agent Bridge built in spec 052; tailnet PWA remains phase 7) · **Date:** 2026-10-01 (updated 2026-12-05)   (the preview of every phone write: changed by ADR-0032; the native app: added by ADR-0033)
 
 ## Context
 The owner wants to control lastseen from their phone and from Claude or Gemini, while it keeps running locally. Facts as of 1 Oct 2026 (sources in spec 026):
