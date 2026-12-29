@@ -8,6 +8,7 @@ Supports:
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,7 @@ from .safefile import read_text, read_to_change, settings_lock, write_atomic
 from .util import iso, now
 
 REMOTE_NAME = "backup"
+SIGN_IN_MASK = "•••"
 PUBLIC_HOST_HINTS = ("github.com", "gitlab.com", "bitbucket.org")
 MIN_PASSPHRASE_LENGTH = 8
 MAX_PASSPHRASE_LENGTH = 256
@@ -59,6 +61,16 @@ def load_sync_config(data_dir: Path) -> dict[str, Any]:
     }
 
 
+def mask_sign_in(url: str) -> str:
+    """"https://me:token@nas/home.git" → "https://•••@nas/home.git": the sign-in in an address never leaves this computer's files.
+    A name alone is one only on the web, where it can be a token; in ssh://me@nas it's just a name."""
+    return re.sub(r"(https?://)[^/@\s]+@|(://)[^/@:\s]*:[^/@\s]*@", lambda m: f"{m[1] or m[2]}{SIGN_IN_MASK}@", url)
+
+
+def masked(answer: dict[str, Any]) -> dict[str, Any]:
+    return answer | {"remote_url": mask_sign_in(answer["remote_url"])} if answer.get("remote_url") else answer
+
+
 def _save_sync_config(data_dir: Path, cfg: dict[str, Any]) -> None:
     """Call with `settings_lock` held."""
     write_atomic(sync_config_path(data_dir), (json.dumps(cfg, indent=2, sort_keys=True) + "\n").encode("utf-8"))
@@ -75,6 +87,11 @@ def configure_sync(
     url = (remote_url or "").strip()
     if not url:
         raise DomainError(422, "validation_error", "remote_url is required.")
+    if SIGN_IN_MASK in url:                         # the form sent back what it was shown
+        known = load_sync_config(world.data_dir)["remote_url"]
+        if not known or mask_sign_in(known) != url:
+            raise DomainError(422, "validation_error", "Type the whole address again, with its sign-in.")
+        url = known
     if any(host in url.lower() for host in PUBLIC_HOST_HINTS) and not confirm_private:
         raise DomainError(
             422,

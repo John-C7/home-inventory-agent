@@ -1,6 +1,7 @@
 # Devices and sync: improved
 
-> **Proposed. Not built.** It extends the pairing in [spec 026](../../specs/026-phone-and-assistants/spec.md). It has to exist before a phone app does.
+> **Pairing and keys are built** ([spec 054](../../specs/054-phone-app/spec.md), [spec 059](../../specs/059-a-key-per-device/spec.md)). Using the phone
+> while the computer sleeps is still proposed, and has to exist before a phone app does.
 > It changes one rule, so it needs an ADR: [ADR-0010](../../docs/adr/0010-phone-and-assistants-through-local-mcp-and-a-tailnet-pwa.md) has the phone preview every write. Here a tap on a known thing and place saves at once, with Undo. Typed sentences still preview first.
 
 ## Pairing a phone
@@ -33,8 +34,8 @@ flowchart LR
   where -- "no" --> key{"A key that's<br/>still allowed?"}
   key -- "no" --> refuse["Only the empty app page<br/>and pairing with a code"]
   key -- "yes" --> what{"What does<br/>it want?"}
-  what -- "look, log, undo,<br/>edit a thing" --> ok["Allowed"]
-  what -- "delete, archive, settings,<br/>backup, clean-up, rebuild" --> only["Refused: only on<br/>the computer"]
+  what -- "look, log, undo,<br/>edit, delete a list" --> ok["Allowed"]
+  what -- "phones, reminders, backup,<br/>clean-up, rebuild" --> only["Refused: only on<br/>the computer"]
 
   classDef app fill:#dbeafe,stroke:#2563eb,color:#0f172a
   classDef new fill:#dcfce7,stroke:#15803d,color:#0f172a,stroke-width:2px

@@ -1,7 +1,7 @@
 """Phones that may use lastseen (spec 054, ADR-0026).
 
-Pairing: the computer shows a one-time code, the phone sends it back with a name and gets its own key in a cookie. Only the
-key's hash is kept, in data/config/devices.json: a setting of this computer, outside git and backups.
+Pairing: the computer shows a one-time code, the phone sends it back with a name and gets its own key: a browser in
+a cookie, the phone app in the answer, to send as `Authorization: Bearer`. Only the key's hash is kept, in data/config/devices.json: a setting of this computer, outside git and backups.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .errors import DomainError
 from .safefile import locked, read_text, read_to_change, settings_lock, write_atomic
-from .worldrepo import WorldWriteError
+from .worldrepo import SAFE_BY, WorldWriteError
 
 COOKIE = "lastseen_device"
 COOKIE_AGE = 400 * 24 * 3600                              # the longest Chrome keeps a cookie
@@ -100,7 +100,6 @@ class Devices:
 
     def pair(self, code: str, name: str, old_key: str | None = None) -> tuple[dict, str]:
         """A device and its key, for the right code. `old_key`: the same phone pairing again replaces itself."""
-        name = " ".join(name.split())[:40] or "Phone"
         with self._lock:
             wanted = self._code
             if not wanted or self.clock() > wanted[1]:
@@ -117,11 +116,30 @@ class Devices:
                 if len(kept) >= MAX_DEVICES:
                     raise DomainError(409, "too_many_devices", f"lastseen knows {MAX_DEVICES} phones already. Remove one first.")
                 self._code = None
+                name = self._own_name(name, kept)
                 key, today = secrets.token_urlsafe(32), date.today().isoformat()
                 device = {"id": secrets.token_hex(4), "name": name, "hash": _hash(key), "paired_at": today, "last_used": today}
                 self._devices = [*kept, device]
                 self._write()
         return {"id": device["id"], "name": name}, key
+
+    @staticmethod
+    def _own_name(name: str, others: list[dict]) -> str:
+        """The name signs what the device changes, so it's written in a way git's trailers can hold, and no two share one."""
+        base = " ".join("".join(c if SAFE_BY.fullmatch(c) else " " for c in name).split())[:40].strip() or "Phone"
+        taken, n, out = {d["name"].casefold() for d in others}, 2, base
+        while out.casefold() in taken:
+            out, n = f"{base} {n}", n + 1
+        return out
+
+    def rename(self, device_id: str, name: str) -> dict:
+        with self._lock, self._changing():
+            device = next((d for d in self._devices if d["id"] == device_id), None)
+            if device is None:
+                raise DomainError(404, "not_found", "That phone isn't paired any more.")
+            device["name"] = self._own_name(name, [d for d in self._devices if d is not device])
+            self._write()
+            return {"id": device_id, "name": device["name"]}
 
     def _find(self, key: str | None) -> dict | None:
         if not key:
@@ -130,12 +148,16 @@ class Devices:
         return next((d for d in self._devices if hmac.compare_digest(d["hash"], h)), None)
 
     def knows(self, key: str | None) -> bool:
+        return self.who(key) is not None
+
+    def who(self, key: str | None) -> dict | None:
+        """The device this key belongs to, `{id, name}`."""
         with self._lock:
             self._refresh()
             d = self._find(key)
             if d and d.get("last_used") != date.today().isoformat():
                 self._note_use(d["id"])
-            return d is not None
+            return {"id": d["id"], "name": d["name"]} if d else None
 
     def _note_use(self, device_id: str) -> None:
         """Only the "last used" day, so it is skipped rather than waited for: the phone is paired either way."""

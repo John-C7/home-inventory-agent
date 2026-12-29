@@ -11,7 +11,8 @@ lastseen listens on 127.0.0.1 and has no login yet (013), so two things must not
   second check, a write whose `Origin` is another host, or whose `Sec-Fetch-Site` is `cross-site`, is
   refused even with the header.
 
-Any device but this computer also needs to be paired (spec 054, ADR-0026) or to send the API token. "This computer" is a loopback
+Any device but this computer also needs to be paired (spec 054, ADR-0026) or to send the API token. What it changes is signed with the
+name its key was given, not with a name it claims, and the computer's own controls stay out of reach of both (spec 059). "This computer" is a loopback
 name with no sign of a proxy: `tailscale serve` passes requests on from other devices, whatever name they claim.
 
 A pure ASGI middleware, so uploads stream through untouched and nothing is read before the checks.
@@ -44,6 +45,7 @@ NOT_PAIRED = {"error": "not_paired",
 COMPUTER_ONLY = {"error": "computer_only", "detail": "That's done on the computer lastseen runs on, not from a phone."}
 
 FORWARDED = (b"forwarded", b"x-forwarded-for", b"x-forwarded-host", b"x-forwarded-proto", b"x-real-ip")
+API_TOKEN_NAME = "API token"
 PAIR = "/api/devices/pair"
 DEVICES = "/api/devices"
 # What can't be undone or changes where data goes. Reads under these stay open to a paired phone, but not the list of phones.
@@ -56,11 +58,19 @@ def is_remote(host_name: str, headers: dict[bytes, bytes]) -> bool:
 
 
 def device_key(headers: dict[bytes, bytes]) -> str | None:
+    """A browser keeps its key in a cookie. The phone app sends it in a header (spec 059)."""
+    if (key := bearer(headers)) is not None:
+        return key
     try:
         morsel = SimpleCookie(headers.get(b"cookie", b"").decode("latin-1")).get(COOKIE)
     except CookieError:
         return None
     return morsel.value if morsel else None
+
+
+def bearer(headers: dict[bytes, bytes]) -> str | None:
+    auth = headers.get(b"authorization", b"").decode("latin-1").strip()
+    return auth[7:].strip() if auth.lower().startswith("bearer ") else None
 
 
 def api_token_from_env(value: str | None = None) -> str | None:
@@ -84,7 +94,7 @@ def access_status(allowed_hosts: Iterable[str] | None = None, port: int = 8000) 
             "env_unix": f'LASTSEEN_ALLOWED_HOSTS="*.ts.net" lastseen serve --port {port}',
             "env_powershell": f'$env:LASTSEEN_ALLOWED_HOSTS="*.ts.net"; lastseen serve --port {port}',
         },
-        "household_actor_headers": ["X-Lastseen-Actor", "Tailscale-User-Name", "Tailscale-User-Login"],
+        "household_actor_headers": ["X-Lastseen-Actor"],
     }
 
 
@@ -145,9 +155,9 @@ def origin_allowed(origin: str, host: str) -> bool:
 
 class LocalOnly:
     def __init__(self, app, allowed_hosts: Iterable[str] | None = None, api_token: str | None = None,
-                 paired: Callable[[str | None], bool] = lambda _key: False):
+                 who: Callable[[str | None], dict | None] = lambda _key: None):
         self.app = app
-        self.paired = paired
+        self.who = who
         self.extra = allowed_from_env(None if allowed_hosts is None else ",".join(allowed_hosts))
         self.api_token = api_token_from_env(api_token)
 
@@ -161,20 +171,19 @@ class LocalOnly:
             if scope["type"] == "websocket":
                 return await send({"type": "websocket.close", "code": 1008})
             return await _refuse(send, 400, BAD_HOST)
-        auth = headers.get(b"authorization", b"").decode("latin-1").strip()
-        bearer_ok = False
-        if self.api_token and auth.lower().startswith("bearer "):
-            presented = auth[7:].strip()
-            bearer_ok = hmac.compare_digest(presented, self.api_token)
+        presented = bearer(headers)
+        bearer_ok = bool(self.api_token and presented) and hmac.compare_digest(presented.encode(), self.api_token.encode())
         path = scope.get("path", "")
         remote = scope["lastseen_remote"] = is_remote(host_name, headers)
         reads = scope.get("method", "GET").upper() in SAFE_METHODS
         if remote and path.startswith("/api/") and path not in ("/api/health", PAIR):
-            if not bearer_ok and not self.paired(device_key(headers)):
+            device = None if bearer_ok else self.who(device_key(headers))
+            if not bearer_ok and device is None:
                 return await _refuse(send, 401, NOT_PAIRED)
+            scope["lastseen_by"] = device["name"] if device else API_TOKEN_NAME      # who changes something, by its key
             if path == DEVICES or path.startswith(DEVICES + "/"):
                 return await _refuse(send, 403, COMPUTER_ONLY)
-            if not bearer_ok and not reads and path.startswith(COMPUTER_WRITES):
+            if not reads and path.startswith(COMPUTER_WRITES):
                 return await _refuse(send, 403, COMPUTER_ONLY)
         if scope["type"] == "http" and scope.get("method", "GET").upper() not in SAFE_METHODS:
             origin = headers.get(b"origin")

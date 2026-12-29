@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { APP_HEADER, api, ApiError, errorText, readActor, saveActor, UNREACHABLE, UNREACHABLE_EVENT, useApi } from "../api";
+import { APP_HEADER, api, ApiError, errorText, onAPhone, readActor, saveActor, UNREACHABLE, UNREACHABLE_EVENT, useApi } from "../api";
 import { useApp } from "../app-context";
 import { NightlyBackupSection } from "../components/NightlyBackup";
 import { RunSheet, type RunTarget } from "../components/RunSheet";
@@ -1037,6 +1037,7 @@ function RemoteAccessSection() {
     <section className="panel pack-panel" aria-labelledby="access-settings-title">
       <h2 className="panel-title" id="access-settings-title">Remote Access &amp; Household Actor</h2>
 
+      {onAPhone() ? <p className="small muted">Changes from this phone are signed with the name it was paired under. You can change that name on your computer, under Your phone.</p> : (
       <div className="settings-subgroup">
         <h3 className="sub-title">Household actor (this browser)</h3>
         <p className="small muted">
@@ -1069,6 +1070,7 @@ function RemoteAccessSection() {
           </div>
         )}
       </div>
+      )}
 
       <Async q={q} inline skeleton={<Skeleton variant="line" count={2} label="Loading remote access status" />}>{(a) => (
         <div className="stack">
@@ -1104,7 +1106,7 @@ function RemoteAccessSection() {
           </div>
           <p><a href="#/phone">Your phone</a> has the steps from here to an icon on your home screen, and the phones that may come in.</p>
           <p className="small muted">
-            Accepted actor headers: {a.household_actor_headers.join(", ")} · PWA manifest: <a href={a.pwa_manifest}>{a.pwa_manifest}</a>
+            PWA manifest: <a href={a.pwa_manifest}>{a.pwa_manifest}</a>
           </p>
         </div>
       )}</Async>

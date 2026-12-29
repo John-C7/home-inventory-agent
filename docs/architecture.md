@@ -409,6 +409,8 @@ phone ── https, your tailnet ──> tailscale serve ──> 127.0.0.1:8000 
 
 - `devices.py`: a one-time code in memory, a key per phone kept as a hash in `data/config/devices.json`.
 - `guard.py`: decides what is this computer (loopback `Host`, no forwarding header), then pairing, then the older write checks.
+- 059 (ADR-0031): the guard runs before `household_actor` and leaves the paired name in `scope["lastseen_by"]`. An app pairs with
+  `"app": true` and sends its key as `Authorization: Bearer`.
 - `web/public/sw.js`: page from the computer first and the kept one after 4 s; hashed files from the cache first; `/api/` never.
   Registered by `lib/pwa.ts` only in a build opened under another name.
 - `components/PairScreen.tsx` replaces the whole shell on any `not_paired` answer. `components/PhotoPick.tsx` is every photo field.

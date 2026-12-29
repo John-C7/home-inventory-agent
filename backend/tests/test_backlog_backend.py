@@ -109,7 +109,7 @@ def test_commits_via_any_empty_returns_full_counts(tmp_path):
 
 def test_commits_by_filter_and_validation(tmp_path):
     data = tmp_path / "data"
-    client = app_client(create_app(data, web_dist=tmp_path / "no-dist", api_token="tok"))
+    client = app_client(create_app(data, web_dist=tmp_path / "no-dist"))
     try:
         r_room = client.post("/api/locations", json={"name": "Hall", "kind": "room", "parent": "home"})
         assert r_room.status_code == 201
@@ -126,7 +126,7 @@ def test_commits_by_filter_and_validation(tmp_path):
         r_move_john = client.post(
             "/api/sightings",
             json={"item": item_id, "location": hall},
-            headers={"Tailscale-User-Name": "John", "Authorization": "Bearer tok"},
+            headers={"X-Lastseen-Actor": "John"},
         )
         assert r_move_john.status_code == 201
         sha_john = r_move_john.json()["commit"]
