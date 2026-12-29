@@ -533,7 +533,7 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
         """Sign a change with `By:`. Another device is known by its key, whatever it calls itself (spec 059). On this computer it's
         the name the dashboard was given (spec 013)."""
         if request.method.upper() not in ("GET", "HEAD", "OPTIONS"):
-            raw_actor = request.scope.get("lastseen_by") or request.headers.get("x-lastseen-actor") or ""
+            raw_actor = request.scope.get("lastseen_by", request.headers.get("x-lastseen-actor") or "")      # never the header of another device
             clean = " ".join(raw_actor.split())
             if clean and SAFE_BY.fullmatch(clean):
                 with world.repo.by(clean):

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from lastseen import cli, sync
 from lastseen.api import create_app
-from lastseen.devices import COOKIE
+from lastseen.devices import COOKIE, _hash
 from lastseen.guard import COMPUTER_WRITES
 
 sc = pytest.mark.scenario
@@ -121,3 +121,54 @@ def test_a_sign_in_in_the_backup_address_stays_here(app, computer, capsys):
     assert sync.mask_sign_in("ssh://john@nas/home.git") == "ssh://john@nas/home.git"
     assert sync.mask_sign_in("ssh://john:pw@nas/x https://ghp_token@github.com/x") == "ssh://•••@nas/x https://•••@github.com/x"
     assert json.loads((world.data_dir / "config" / "sync.json").read_text(encoding="utf-8"))["remote_url"] == url
+
+
+# ── what an independent review found (2026-12-29) ───────────────────────────
+@sc("SC-059-05")
+@pytest.mark.parametrize("url", ["https://me:SECRET@p@nas/x.git", "https://me:pa/SECRET@nas/x.git", "https://nas/x.git?private_token=SECRET",
+                                 "https://SECRET@nas/x.git", "ssh://me:SECRET@nas/x.git"])
+def test_no_part_of_a_sign_in_shows(url):
+    assert "SECRET" not in sync.mask_sign_in(f"fatal: unable to access '{url}': it said no")
+    assert "it said no" in sync.mask_sign_in(f"fatal: unable to access '{url}': it said no")
+
+
+@sc("SC-059-05")
+def test_ordinary_addresses_show():
+    for url in ("https://nas/x.git", "ssh://me@nas:22/x.git", "me@nas:x.git", "/media/usb/x.git"):
+        assert sync.mask_sign_in(url) == url
+
+
+@sc("SC-059-02")
+def test_phones_paired_before_names_were_tidied(tmp_path):
+    """Spec 054 kept a name as it was typed."""
+    data = tmp_path / "data"
+    (data / "config").mkdir(parents=True)
+    names, keys = ["John's 📱", "a/b, phone", "Pixel", "pixel", "", "API token"], [f"key-{n}" for n in range(6)]
+    (data / "config" / "devices.json").write_text(json.dumps({"devices": [
+        {"id": str(n), "name": name, "hash": _hash(key), "paired_at": "2026-12-27", "last_used": "2026-12-27"}
+        for n, (name, key) in enumerate(zip(names, keys))]}))
+    app = create_app(data, web_dist=tmp_path / "none", allowed_hosts=["*.ts.net"])
+    signed = []
+    for n, key in enumerate(keys):
+        phone = TestClient(app, base_url=PHONE, headers=H | {"Authorization": f"Bearer {key}", "X-Lastseen-Actor": "Priya"})
+        signed.append(by(app, phone, f"Thing {n}"))
+    assert signed == ["John's", "a b phone", "Pixel", "pixel 2", "Phone", "API token 2"]
+    app.state.world.store.close()
+
+
+@sc("SC-059-04")
+def test_what_belongs_to_the_computer(app):
+    """Written out, so a new route that changes where data goes, or that git can't bring back, has to be thought about here."""
+    changes = {(m, r.path) for r in app.routes for m in getattr(r, "methods", None) or () if m not in ("GET", "HEAD", "OPTIONS")}
+    phone, _ = pair(app, TestClient(app, base_url="http://127.0.0.1:8000", headers=H), "Pixel")
+    only_here = {p for m, p in changes if p != "/api/devices/pair"
+                 and phone.request(m, p.replace("{", "").replace("}", "")).json().get("error") == "computer_only"}
+    assert only_here == {
+        "/api/admin/rebuild", "/api/admin/seed", "/api/backup", "/api/backup/check-key", "/api/backup/run", "/api/backup/test",
+        "/api/devices/code", "/api/devices/{device_id}", "/api/labels/base", "/api/reminders/config", "/api/reminders/dispatch",
+        "/api/setup/leave-sample", "/api/storage/archive", "/api/storage/blobs/prune", "/api/storage/cache/save", "/api/storage/cache/warm",
+        "/api/storage/compact", "/api/storage/sync/configure", "/api/storage/sync/encrypted-bundle", "/api/storage/sync/push"}
+    left = {p.split("/")[2] for _, p in changes if p not in only_here}
+    assert left == {"agent", "categories", "checks", "closet", "containers", "context", "commits", "devices", "events", "integrations",
+                    "items", "laundry", "lists", "loans", "locations", "lost", "outfits", "photos", "places", "plan", "put-back", "quick",
+                    "reminders", "routines", "setup", "sightings", "uses", "wardrobe"}

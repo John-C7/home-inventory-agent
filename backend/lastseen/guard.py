@@ -26,7 +26,7 @@ from collections.abc import Callable, Iterable
 from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlsplit
 
-from .devices import COOKIE
+from .devices import API_TOKEN_NAME, COOKIE
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 ENV = "LASTSEEN_ALLOWED_HOSTS"
@@ -45,7 +45,6 @@ NOT_PAIRED = {"error": "not_paired",
 COMPUTER_ONLY = {"error": "computer_only", "detail": "That's done on the computer lastseen runs on, not from a phone."}
 
 FORWARDED = (b"forwarded", b"x-forwarded-for", b"x-forwarded-host", b"x-forwarded-proto", b"x-real-ip")
-API_TOKEN_NAME = "API token"
 PAIR = "/api/devices/pair"
 DEVICES = "/api/devices"
 # What can't be undone or changes where data goes. Reads under these stay open to a paired phone, but not the list of phones.

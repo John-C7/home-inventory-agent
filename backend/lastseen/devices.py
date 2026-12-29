@@ -26,6 +26,7 @@ ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"              # no 0/O, 1/I/L
 CODE_SECONDS = 600
 MAX_TRIES = 5
 MAX_DEVICES = 20
+API_TOKEN_NAME = "API token"                              # who signs what a script with the token changes: no phone's name
 
 BAD_CODE = "That code doesn't work. It may be mistyped, used or over 10 minutes old. Show a new one on your computer."
 
@@ -52,8 +53,11 @@ class Devices:
     @staticmethod
     def _valid(raw) -> list[dict]:
         rows = raw.get("devices") if isinstance(raw, dict) else None
-        return [d for d in rows if isinstance(d, dict) and all(isinstance(d.get(k), str) for k in ("id", "name", "hash"))] \
-            if isinstance(rows, list) else []
+        out: list[dict] = []
+        for d in rows if isinstance(rows, list) else []:
+            if isinstance(d, dict) and all(isinstance(d.get(k), str) for k in ("id", "name", "hash")):
+                out.append(d | {"name": Devices._own_name(d["name"], out)})     # spec 054 kept names as they were typed
+        return out
 
     def _stamp(self) -> tuple | None:
         try:
@@ -127,7 +131,7 @@ class Devices:
     def _own_name(name: str, others: list[dict]) -> str:
         """The name signs what the device changes, so it's written in a way git's trailers can hold, and no two share one."""
         base = " ".join("".join(c if SAFE_BY.fullmatch(c) else " " for c in name).split())[:40].strip() or "Phone"
-        taken, n, out = {d["name"].casefold() for d in others}, 2, base
+        taken, n, out = {API_TOKEN_NAME.casefold(), *(d["name"].casefold() for d in others)}, 2, base
         while out.casefold() in taken:
             out, n = f"{base} {n}", n + 1
         return out
