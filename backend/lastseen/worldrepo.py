@@ -88,7 +88,7 @@ TRAILER = re.compile(r"^([A-Z][A-Za-z-]*): (.+)$")
 # Who asked for a change, when it wasn't you at the dashboard (spec 046, 052): journal, mcp, or agent.
 SAFE_VIA = re.compile(r"(?:journal [0-9a-f]{12}|(?:mcp|agent) [a-z0-9_-]{1,24}(?: [0-9a-f]{8,12})?)")
 # Multi-person household attribution (spec 013): `By: <name>` trailer.
-SAFE_BY = re.compile(r"[\w .@+-]{1,64}")
+SAFE_BY = re.compile(r"[\w .@+'’()-]{1,64}")
 
 
 def commit_verb(subject: str) -> str:

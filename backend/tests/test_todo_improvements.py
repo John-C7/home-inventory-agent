@@ -317,7 +317,7 @@ def test_household_by_trailer_and_tailnet_access_api(tmp_path):
     assert item["id"] == "blender"
 
     commits = app.state.world.store.commits(limit=5)
-    assert commits[0]["by"] == "John"
+    assert commits[0]["by"] == "API token"          # what another device calls itself doesn't count (spec 059)
     assert commits[1]["by"] == "Priya"
 
     # Non-loopback Tailscale host to /api/agent/briefing requires Bearer token when api_token is set

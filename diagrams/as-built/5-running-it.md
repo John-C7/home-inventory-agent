@@ -45,8 +45,9 @@ flowchart LR
 | Who's calling | What the guard asks for | What they can do |
 |---|---|---|
 | This computer | A known host name, and a header on every write | Everything |
-| A host name you allowed, no API token set | The same | Everything, storage and backup settings included |
-| A host name you allowed, API token set | One shared token | Everything. But the dashboard doesn't send a token, so it stops working on the phone |
+| A paired phone | Its own key: a browser's in a cookie, an app's in a header | Look, log, edit, undo, signed with its name. Not phones, reminders, backup, clean-up or rebuild |
+| A script on another device | The API token, if you set one | The same as a phone, signed "API token" |
+| Any other device | – | Only the empty app page, and pairing with a code |
 
 ## Slow work
 

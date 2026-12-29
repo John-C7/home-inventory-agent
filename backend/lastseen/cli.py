@@ -293,18 +293,18 @@ def main(argv: list[str] | None = None) -> None:
                     auto_push_on_compact=args.auto_push,
                     confirm_private=args.confirm_private,
                 )
-                print(f"Configured private backup remote -> {res['remote_url']} (branch {res['branch']}).")
+                print(f"Configured private backup remote -> {sync_module.mask_sign_in(res['remote_url'])} (branch {res['branch']}).")
             elif args.sync_cmd == "push":
                 res = _job(world, "push", dry_run=args.dry_run, ask=sys.stdin.isatty())
                 tag = " (dry-run)" if args.dry_run else ""
-                print(f"Synced {res['head'][:7]} to {res['remote_url']}{tag}.")
+                print(f"Synced {res['head'][:7]} to {sync_module.mask_sign_in(res['remote_url'])}{tag}.")
             else:
                 res = sync_module.sync_status(world)
                 if not res["configured"]:
                     print("Backup sync is not configured. Run: lastseen sync configure --url <private-repo-url>")
                 else:
                     state = "up to date" if res["up_to_date"] else "pending push"
-                    print(f"Remote: {res['remote_url']} (branch {res['branch']}, {state}; last synced {res['last_synced_at'] or 'never'}).")
+                    print(f"Remote: {sync_module.mask_sign_in(res['remote_url'])} (branch {res['branch']}, {state}; last synced {res['last_synced_at'] or 'never'}).")
         except DomainError as exc:
             print(f"lastseen sync: {exc.detail}", file=sys.stderr)
             raise SystemExit(1) from None

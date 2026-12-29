@@ -1,6 +1,6 @@
 # ADR-0026: A phone is let in by pairing, and its key is a cookie
 
-**Status:** accepted   **Date:** 2026-12-27   **Spec:** 054
+**Status:** accepted (ADR-0031 adds who signs a change, and a key for an app)   **Date:** 2026-12-27   **Spec:** 054
 
 ## Context
 `tailscale serve` passes your own devices' requests to 127.0.0.1. Until now the name in `Host` decided who was local, and any

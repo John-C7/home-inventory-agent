@@ -7,7 +7,7 @@ flowchart TB
   subgraph in["Ways in"]
     direction LR
     guard["guard.py<br/>who may call"]
-    api["api.py<br/>137 routes"]
+    api["api.py<br/>138 routes"]
     mcp["mcp_server.py<br/>agent_tools.py"]
     cli["cli.py"]
   end

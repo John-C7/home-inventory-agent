@@ -25,7 +25,7 @@ from . import seed as seed_module
 from . import sync as sync_module
 from . import labels as labels_module
 from . import nightly
-from .guard import LocalOnly, access_status, allowed_from_env
+from .guard import LocalOnly, access_status, allowed_from_env, bearer
 from .photos import MAX_BYTES, SUFFIXES, PhotoError, find_blob, store_photo
 from .service import DomainError, World
 from .util import now
@@ -123,9 +123,14 @@ class StockIn(BaseModel):
 
 
 class PairIn(BaseModel):
-    """A phone's answer to the code on the computer's screen (spec 054)."""
+    """A phone's answer to the code on the computer's screen (spec 054). `app`: it's the phone app, which keeps the key itself."""
     code: str = Field(min_length=1, max_length=20)
     name: str = Field(default="Phone", max_length=80)
+    app: StrictBool = False
+
+
+class DeviceNameIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
 
 
 class AgentCallIn(BaseModel):
@@ -522,23 +527,21 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     app.state.jobs = jobs
     devices = devices_module.Devices(data_dir)
     app.state.devices = devices
-    app.add_middleware(LocalOnly, allowed_hosts=allowed_hosts, api_token=api_token, paired=devices.knows)
 
     @app.middleware("http")
     async def household_actor(request: Request, call_next):
-        """Record `By: <actor>` trailer on writes when a household header or Tailscale user is sent (spec 013)."""
+        """Sign a change with `By:`. Another device is known by its key, whatever it calls itself (spec 059). On this computer it's
+        the name the dashboard was given (spec 013)."""
         if request.method.upper() not in ("GET", "HEAD", "OPTIONS"):
-            raw_actor = (
-                request.headers.get("x-lastseen-actor")
-                or request.headers.get("tailscale-user-name")
-                or request.headers.get("tailscale-user-login")
-                or ""
-            )
+            raw_actor = request.scope.get("lastseen_by", request.headers.get("x-lastseen-actor") or "")      # never the header of another device
             clean = " ".join(raw_actor.split())
             if clean and SAFE_BY.fullmatch(clean):
                 with world.repo.by(clean):
                     return await call_next(request)
         return await call_next(request)
+
+    # Added after it, so it runs before it: `household_actor` signs with the name the guard found.
+    app.add_middleware(LocalOnly, allowed_hosts=allowed_hosts, api_token=api_token, who=devices.who)
 
     @app.exception_handler(DomainError)
     async def _domain(_: Request, exc: DomainError):
@@ -627,21 +630,21 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
 
     @app.get("/api/storage/sync")
     def get_sync():
-        return sync_module.sync_status(world)
+        return sync_module.masked(sync_module.sync_status(world))
 
     @app.post("/api/storage/sync/configure")
     def configure_sync(body: SyncConfigIn):
-        return sync_module.configure_sync(
+        return sync_module.masked(sync_module.configure_sync(
             world,
             remote_url=body.remote_url,
             branch=body.branch,
             auto_push_on_compact=body.auto_push_on_compact,
             confirm_private=body.confirm_private,
-        )
+        ))
 
     @app.post("/api/storage/sync/push")
     def push_sync(response: Response, body: SyncPushIn | None = None):
-        return job(response, "push", dry_run=bool(body and body.dry_run), ask=True)
+        return sync_module.masked(job(response, "push", dry_run=bool(body and body.dry_run), ask=True))
 
     @app.post("/api/storage/sync/encrypted-bundle")
     def download_encrypted_bundle(body: EncryptedBundleIn):
@@ -779,11 +782,19 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
 
     @app.post("/api/devices/pair", status_code=201)
     def device_pair(body: PairIn, request: Request, response: Response):
-        device, key = devices.pair(body.code, body.name, request.cookies.get(devices_module.COOKIE))
+        device, key = devices.pair(body.code, body.name, bearer({k.lower(): v for k, v in request.scope["headers"]})
+                                   or request.cookies.get(devices_module.COOKIE))
+        response.headers["Cache-Control"] = "no-store"
+        if body.app:
+            return device | {"key": key}
         secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https"
         response.set_cookie(devices_module.COOKIE, key, max_age=devices_module.COOKIE_AGE, path="/",
                             httponly=True, samesite="strict", secure=secure)
         return device
+
+    @app.patch("/api/devices/{device_id}")
+    def device_rename(device_id: str, body: DeviceNameIn):
+        return devices.rename(device_id, body.name)
 
     @app.delete("/api/devices/{device_id}", status_code=204)
     def device_remove(device_id: str):

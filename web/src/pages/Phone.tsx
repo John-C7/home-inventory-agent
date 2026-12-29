@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { api, onAPhone, useApi } from "../api";
 import { useApp } from "../app-context";
-import { Async, Button, ConfirmDialog, Icon, Skeleton } from "../components/ui";
+import { Async, Button, ConfirmDialog, Icon, PromptDialog, Skeleton } from "../components/ui";
 import { labelCode } from "../lib/labels";
 import { isInstalled, useInstall } from "../lib/pwa";
 import { useTitle } from "../lib/route";
@@ -142,6 +142,7 @@ function CodeCard({ code, onEnd }: { code: Code; onEnd: () => void }) {
 function Paired({ devices, reload, watching, onNew }: { devices: Device[]; reload: () => void; watching: boolean; onNew: () => void }) {
   const { toast, fail } = useApp();
   const [removing, setRemoving] = useState<Device | null>(null);
+  const [renaming, setRenaming] = useState<Device | null>(null);
   // While a code is showing, look every 2 s for the phone that used it.
   const newest = devices[devices.length - 1]?.id;
   const [seen, setSeen] = useState(newest);
@@ -159,10 +160,17 @@ function Paired({ devices, reload, watching, onNew }: { devices: Device[]; reloa
           <li key={d.id}>
             <Icon name="phone" />
             <span><b>{d.name}</b><span className="muted small">Paired {d.paired_at}, last used {d.last_used}</span></span>
+            <Button size="sm" variant="ghost" onClick={() => setRenaming(d)} aria-label={`Rename ${d.name}`}>Rename</Button>
             <Button size="sm" variant="ghost" onClick={() => setRemoving(d)} aria-label={`Remove ${d.name}`}>Remove</Button>
           </li>))}
         </ul>
       )}
+      {devices.length > 0 && <p className="muted small">Changes from a phone are signed with its name in History.</p>}
+      <PromptDialog open={!!renaming} title="Rename this phone" label="Name" confirmLabel="Rename" maxLength={40} defaultValue={renaming?.name}
+        lead="Its next changes are signed with this name." onClose={() => setRenaming(null)}
+        onConfirm={async (name) => {
+          try { await api.patch(`/api/devices/${renaming!.id}`, { name }); reload(); } catch (e) { fail(e); throw e; }
+        }} />
       <ConfirmDialog open={!!removing} title={`Remove ${removing?.name ?? ""}?`} confirmLabel="Remove" danger body="It loses access at once. You can pair it again later." onClose={() => setRemoving(null)}
         onConfirm={async () => {
           try { await api.del(`/api/devices/${removing!.id}`); toast(`${removing!.name} can't open lastseen any more`); setRemoving(null); reload(); } catch (e) { fail(e); }

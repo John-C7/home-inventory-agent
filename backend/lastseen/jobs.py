@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import secrets
 import threading
 import time
@@ -157,7 +156,7 @@ def one_at_a_time(data_dir: Path, wait: float = 5.0) -> Iterator[None]:
 def plain(exc: BaseException) -> str:
     """Why a job failed, without a password that a remote's address may hold."""
     text = exc.detail if isinstance(exc, DomainError) else str(exc) or type(exc).__name__
-    return re.sub(r"(://)[^/@\s]+@", r"\1•••@", text)[:500]
+    return sync.mask_sign_in(text)[:500]
 
 
 def do(world, kind: str, args: dict | None = None, *, stop: Callable[[], bool] = lambda: False, wait: float = 5.0) -> dict:
