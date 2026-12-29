@@ -185,3 +185,9 @@ the place it names and flashes its outline, besides the message. After a save th
 both rooms and the area, with a Dismiss button. Suggested rooms are paler and drawn under the drawn ones. In "From photos",
 an undrawn room says "Draw Study on the plan first, or press Keep suggested layout." with a button that does it, instead
 of letting you place a photo that would be refused. Works at 375 px, by keyboard, and in light and dark themes.
+
+### SC-040-29 A home whose git makes SHA-256 repositories works like any other
+Given a git set up to make SHA-256 repositories, whose commit ids have 64 characters instead of 40
+When  I add a thing, move it, undo the move and open its history
+Then  every commit is in the index, the undo works, and `rebuild()` equals `snapshot()`
+And   a home whose index missed commits because of this is rebuilt from git once, on start

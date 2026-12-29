@@ -107,7 +107,7 @@ class UndoMixin:
         """Checked and written inside the save gate: a double tap, or two programs, undo once."""
         if not SAFE_REV.fullmatch(sha or ""):
             raise DomainError(422, "validation_error",
-                              "A change is named by its commit id: 7 to 40 characters, 0–9 and a–f.", field="sha")
+                              "A change is named by its commit id: 7 to 64 characters, 0–9 and a–f.", field="sha")
         from .service import item_doc, item_yaml       # service imports this module
         recorded = when or now()
         row = self._commit(sha)

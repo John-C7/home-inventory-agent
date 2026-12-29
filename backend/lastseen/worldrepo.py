@@ -51,7 +51,7 @@ GIT_IDENTITY = ["-c", "user.name=lastseen", "-c", "user.email=lastseen@localhost
                 "-c", "core.autocrlf=false", "-c", "core.quotepath=false"]
 
 
-SAFE_REV = re.compile(r"[0-9a-f]{7,40}")
+SAFE_REV = re.compile(r"[0-9a-f]{7,64}")      # 40 characters, or 64 where git makes SHA-256 repositories (SC-040-29)
 SAFE_PATH = re.compile(r"(items|sightings|checks|uses|laundry|scans|events|searches|loans)/[A-Za-z0-9._/-]+"
                        r"|(categories|locations|outfits|lists|routines)\.yaml")
 

@@ -149,7 +149,7 @@ AGENT_TOOLS: list[dict[str, Any]] = [
                 "person": {"type": "string", "description": "Person name or id for action='record_loan'"},
                 "due": {"type": "string", "description": "Optional due date (YYYY-MM-DD or words like 'tomorrow') for action='record_loan'"},
                 "direction": {"type": "string", "enum": ["out", "in"], "default": "out", "description": "Loan direction: 'out' (lent) or 'in' (borrowed)"},
-                "commit": {"type": "string", "description": "Commit SHA (7-40 hex chars) for action='undo_commit'"},
+                "commit": {"type": "string", "description": "Commit SHA (7-64 hex chars) for action='undo_commit'"},
                 "journal_text": {"type": "string", "description": "Journal lines or LASTSEEN.md text for action='import_journal'"},
             },
         },
@@ -573,7 +573,7 @@ def _preview_action(world, args: dict[str, Any]) -> dict[str, Any]:
     elif action == "undo_commit":
         sha = str(args.get("commit") or "").strip()
         if not SAFE_REV.fullmatch(sha):
-            raise DomainError(422, "validation_error", "commit must be a 7-40 character hex SHA.")
+            raise DomainError(422, "validation_error", "commit must be a 7-64 character hex SHA.")
         row = world._commit(sha)
         problem = world._undo_problem(row)
         if problem:
