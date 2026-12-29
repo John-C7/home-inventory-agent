@@ -1,7 +1,6 @@
 # Saving: improved
 
-> **Built** on 2026-12-27 ([spec 055](../../specs/055-one-save-gate/spec.md)), except the op id, which comes with change 6, and moving packing out,
-> which is change 3. How it works in the code: [saving and reading](../as-built/3-saving-and-reading.md).
+> **Built** on 2026-12-27 ([spec 055](../../specs/055-one-save-gate/spec.md)), except the op id, which comes with change 6. How it works in the code: [saving and reading](../as-built/3-saving-and-reading.md).
 
 One gate that every save goes through, whichever program asks: dashboard, phone, assistant or command line. It takes both locks **before it reads anything**, so what it checks is still true when it commits. The order is always the program's own lock, then the shared one. Mixing the order could freeze both.
 

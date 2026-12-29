@@ -14,11 +14,15 @@ import json
 import os
 import secrets
 import subprocess
+import sys
 import tempfile
+import threading
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
 from .errors import DomainError
+from .proc import at_the_terminal
 from .safefile import read_text, read_to_change, settings_lock, write_atomic
 from .util import iso, now
 
@@ -43,6 +47,7 @@ def load_sync_config(data_dir: Path) -> dict[str, Any]:
             "auto_push_on_compact": False,
             "last_synced_at": None,
             "last_synced_head": None,
+            "pushed_branch": None,
         }
     try:
         raw = json.loads(read_text(path))
@@ -55,6 +60,7 @@ def load_sync_config(data_dir: Path) -> dict[str, Any]:
         "auto_push_on_compact": bool(raw.get("auto_push_on_compact", False)),
         "last_synced_at": raw.get("last_synced_at"),
         "last_synced_head": raw.get("last_synced_head"),
+        "pushed_branch": raw.get("pushed_branch") or raw.get("branch") or "main",
     }
 
 
@@ -84,7 +90,7 @@ def configure_sync(
     branch = (branch or "main").strip()
     if not branch or any(c.isspace() for c in branch):
         raise DomainError(422, "validation_error", "branch must be a valid git branch name.")
-    with world._lock, settings_lock(world.data_dir):
+    with settings_lock(world.data_dir):
         remotes = world.repo.git("remote", check=False).splitlines()
         if REMOTE_NAME in remotes:
             world.repo.git("remote", "set-url", REMOTE_NAME, url)
@@ -100,6 +106,7 @@ def configure_sync(
             "auto_push_on_compact": bool(auto_push_on_compact),
             "last_synced_at": prev.get("last_synced_at") if same else None,
             "last_synced_head": prev.get("last_synced_head") if same else None,
+            "pushed_branch": (prev.get("pushed_branch") if same else None) or branch,
         }
         _save_sync_config(world.data_dir, cfg)
         return cfg
@@ -114,32 +121,48 @@ def sync_status(world) -> dict[str, Any]:
     }
 
 
-def sync_push(world, dry_run: bool = False) -> dict[str, Any]:
-    """Push `data/world` to the configured private `backup` remote."""
+def sync_push(world, dry_run: bool = False, ask: bool = False) -> dict[str, Any]:
+    """Push `data/world` to the configured private `backup` remote. Holds no lock, so saving goes on (spec 057).
+    `ask`: someone is at the computer, so git may ask them to sign in."""
     cfg = load_sync_config(world.data_dir)
     if not cfg["configured"] or not cfg["remote_url"]:
         raise DomainError(409, "sync_not_configured", "No backup remote is configured yet.")
-    branch = cfg["branch"] or "main"
     head = world.repo.head()
     if not head:
         raise DomainError(409, "empty_world", "World repo has no commits to push.")
-    args = ["push", REMOTE_NAME, f"HEAD:refs/heads/{branch}"]
-    if dry_run:
-        args.insert(1, "--dry-run")
-    with world._lock:
+    branch, before = cfg["pushed_branch"], cfg["last_synced_head"]
+    fresh = f"{cfg['branch']}-{now():%Y%m%d-%H%M%S}"
+    if before and not world.repo.is_ancestor(before, head):
+        branch = fresh                              # the history was squashed: the old one stays on its own branch
+    env = {} if ask else {"GCM_INTERACTIVE": "never", "GIT_ASKPASS": "true", "SSH_ASKPASS": "true"}
+    try:
         try:
-            world.repo.git(*args)
+            _push(world, head, branch, dry_run, env)
         except subprocess.CalledProcessError as exc:
-            detail = (exc.stderr or exc.stdout or str(exc)).strip()
-            raise DomainError(502, "sync_push_failed", f"Backup push failed: {detail}") from None
-        if not dry_run:
-            cfg["last_synced_at"] = iso(now())
-            cfg["last_synced_head"] = head
-            with settings_lock(world.data_dir):
-                current = load_sync_config(world.data_dir)        # the remote may have been changed during the push
-                if (current["remote_url"], current["branch"]) == (cfg["remote_url"], cfg["branch"]):
-                    _save_sync_config(world.data_dir, current | {k: cfg[k] for k in ("last_synced_at", "last_synced_head")})
-    return cfg | {"head": head, "dry_run": dry_run, "up_to_date": True}
+            if branch == fresh or "[rejected]" not in (exc.stderr or ""):
+                raise
+            branch = fresh                          # it holds a history that isn't this one: never write over it
+            _push(world, head, branch, dry_run, env)
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or str(exc)).strip()
+        raise DomainError(502, "sync_push_failed", f"Backup push failed: {detail}") from None
+    done = {"last_synced_at": iso(now()), "last_synced_head": head, "pushed_branch": branch}
+    if not dry_run:
+        with settings_lock(world.data_dir):
+            current = load_sync_config(world.data_dir)        # the remote may have been changed during the push
+            if (current["remote_url"], current["branch"]) == (cfg["remote_url"], cfg["branch"]):
+                _save_sync_config(world.data_dir, current | done)
+        cfg |= done
+    return cfg | {"head": head, "dry_run": dry_run, "pushed_branch": branch,
+                  "up_to_date": cfg["last_synced_head"] == world.repo.fast_head()}
+
+
+def _push(world, head: str, branch: str, dry_run: bool, env: dict[str, str]) -> None:
+    # At the command line git and ssh may ask at the terminal. A job of the server's runs in a thread, with no terminal of yours.
+    typing = not env and threading.current_thread() is threading.main_thread() and bool(sys.stdin and sys.stdin.isatty())
+    with at_the_terminal() if typing else nullcontext():
+        world.repo.git("push", *(["--dry-run"] if dry_run else []), REMOTE_NAME, f"{head}:refs/heads/{branch}",
+                       env={"LC_ALL": "C", **env})
 
 
 # ── Encrypted bundle helpers (PBKDF2-SHA256 + SHA256-CTR + Encrypt-then-MAC) ──
@@ -202,13 +225,12 @@ def build_encrypted_bundle_bytes(world, passphrase: str) -> bytes:
             422, "validation_error",
             f"Passphrase must be at most {MAX_PASSPHRASE_LENGTH} characters.",
         )
-    with world._lock:
-        if not world.repo.head():
-            raise DomainError(409, "empty_world", "World repo has no commits to export.")
-        with tempfile.TemporaryDirectory(prefix="lastseen-enc-") as tmp:
-            raw_bundle = Path(tmp) / "world.bundle"
-            world.repo.bundle(raw_bundle)
-            return encrypt_bytes(raw_bundle.read_bytes(), passphrase)
+    if not world.repo.head():
+        raise DomainError(409, "empty_world", "World repo has no commits to export.")
+    with tempfile.TemporaryDirectory(prefix="lastseen-enc-") as tmp:
+        raw_bundle = Path(tmp) / "world.bundle"
+        world.repo.bundle(raw_bundle)
+        return encrypt_bytes(raw_bundle.read_bytes(), passphrase)
 
 
 def export_encrypted_bundle(world, out_path: Path, passphrase: str) -> dict[str, Any]:

@@ -56,6 +56,7 @@ Location: Top shelf of the desk, Room 1 · Last seen: Tue 29 Sep 2026, 21:40 · 
 | ✅ | [054 On your phone](specs/054-phone-app/spec.md) | **Your phone** walks you from nothing to an icon on the home screen, over your own Tailscale network. Pair a phone with a one-time code, remove it at once. **Take a photo** wherever a photo goes. Every other device gets nothing until it's paired ([ADR-0026](docs/adr/0026-a-phone-is-let-in-by-pairing.md)) |
 | ✅ | [055 One path for every save](specs/055-one-save-gate/spec.md) | The dashboard, your assistant and the command line can save at the same moment and every change is kept. A program that dies halfway through a save harms nothing ([ADR-0027](docs/adr/0027-one-save-gate.md)) |
 | ✅ | [056 Safe photos and settings](specs/056-safe-photo-and-settings/spec.md) | A write that's cut off or overlaps another loses no photo and no setting. Clean-up leaves photos you uploaded in the last day ([ADR-0028](docs/adr/0028-safe-photo-and-settings-files.md)) |
+| ✅ | [057 Slow work, away from saving](specs/057-job-runner/spec.md) | Packing, pushing and cleaning up run one at a time in the background, with a time limit. The push runs by itself every night if you want, and Settings shows how each job went ([ADR-0029](docs/adr/0029-slow-work-is-a-job.md)) |
 | 🗺️ | [024 Google Timeline](specs/024-google-timeline/spec.md) · [025 Google Calendar](specs/025-google-calendar/spec.md) · [026 Phone & assistants](specs/026-phone-and-assistants/spec.md) | Planned: see the [roadmap](docs/roadmap.md). Timeline exports become suggested events; your events go to a "lastseen" calendar; a local MCP server (which could serve the 046 pack live), and a phone PWA over your tailnet |
 | 🗺️ | Iteration 6: [038, 042, 044+](docs/roadmap.md#iteration-6-planned) | Planned: maintenance and consumables, trips, and more. Each has a ready prompt in [PROMPTS.md](PROMPTS.md#iteration-6) |
 | 📝 | 007–013 | Photo ingest, item enrolment and re-ID, detection, coverage-based negative evidence, place recognition, splats, gatehouse login. See [PROMPTS-perception.md](PROMPTS-perception.md) |
@@ -92,7 +93,7 @@ On Windows PowerShell, use `./dev.ps1`:
 .\dev.ps1 install   # backend (uv sync) + web (npm install)
 .\dev.ps1 build     # build web/dist
 .\dev.ps1 seed      # seed sample inventory into data/
-.\dev.ps1 compact   # delta-pack git objects & build commit-graph
+.\dev.ps1 compact   # delta-pack git objects & build commit-graph (the server does it by itself every 250 changes)
 .\dev.ps1 api       # serve API + dashboard on http://127.0.0.1:8000
 .\dev.ps1 mcp       # run local stdio MCP server for AI agents
 .\dev.ps1 check     # pytest + vitest + tsc + scripts/check_scenarios.py
@@ -240,7 +241,7 @@ from the logs: an undo is a new commit that appends a retraction, and every read
 
 ```bash
 make check                    # pytest + vitest + tsc + scenario coverage
-make test                     # backend pytest (376 tests, about 30 min: seeded tests make real commits) and vitest (107)
+make test                     # backend pytest (about 580 tests: seeded tests make real commits) and vitest (183)
 scripts/check-scenarios.sh    # every SC-id in a finished spec has a test, unless it's tagged (manual)
 ```
 

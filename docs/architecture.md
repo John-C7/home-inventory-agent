@@ -384,6 +384,14 @@ command line ─ cli.py ─────┘            └───────�
   blobs younger than `GRACE_S` (a day) and removes old temporary files.
 - `POST /api/photos` and `/api/events/photo` are plain `def`s, so shrinking a picture doesn't hold up other requests.
 
+## Slow work (057, ADR-0029)
+
+- `jobs.py`: `KINDS` (pack, push, clean, archive, remind), each with a time limit; `do` runs one, in turn with other programs
+  (`data/.jobs.lock`), and notes how it went; `JobRunner` is the worker in the API server, with its list in `data/config/jobs.json`.
+- `proc.py`: `time_limit` and `run`. `WorldRepo.git` goes through it, so any git inside a job is stopped when the time is over.
+- `storage.py`: packing, archiving, photo clean-up and the numbers in Settings, as `StorageMixin`.
+- Nothing slow holds a lock that a save needs, except squashing.
+
 ## Iteration 6, phone slice (054, ADR-0026)
 
 ```

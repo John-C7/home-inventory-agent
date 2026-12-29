@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Item, Place, ReminderItem } from "../types";
+import type { Item, JobList, Place, ReminderItem } from "../types";
 import {
   agentBriefingCommand,
   buildReminderPatch,
@@ -9,6 +9,8 @@ import {
   defaultEncryptedBundleFilename,
   formatBytes,
   householdPeople,
+  isStillRunning,
+  jobLines,
   parseDownloadFilename,
   parseSnoozedEntries,
   toggleMutedKind,
@@ -261,5 +263,26 @@ describe("settings & organise helpers", () => {
     expect(agentBriefingCommand(undefined)).toBe("curl -s http://127.0.0.1:8000/api/agent/briefing");
     expect(agentBriefingCommand("")).toBe("curl -s http://127.0.0.1:8000/api/agent/briefing");
     expect(agentBriefingCommand("null")).toBe("curl -s http://127.0.0.1:8000/api/agent/briefing");
+  });
+
+  it("says how each slow job is going, or went last", () => {
+    const kinds = ["pack", "push", "clean", "archive", "remind"].map((kind) => ({ kind, label: kind.toUpperCase(), last: null as JobList["kinds"][0]["last"] }));
+    const job = { id: "j", by: "clock" as const, asked_at: "a", started_at: null, not_before: null, tries: 0, label: "" };
+    kinds[1].last = { ok: false, detail: "No route to host.", started_at: null, finished_at: "T2", last_ok_at: "T1", failures: 2 };
+    kinds[2].last = { ok: true, detail: "Removed 2 unused photos.", started_at: null, finished_at: "T3", last_ok_at: "T3", failures: 0 };
+    kinds[3].last = { ...kinds[1].last, last_ok_at: null };
+    const at = (t: string) => `at ${t}`;
+    const list: JobList = { worker: true, running: { ...job, kind: "pack" }, waiting: [{ ...job, kind: "push", tries: 1, not_before: "T9" }], kinds };
+    expect(jobLines(list, at).map((l) => [l.state, l.detail])).toEqual([
+      ["Running", ""],
+      ["Failed", "No route to host. Trying again after at T9."],
+      ["OK", "Removed 2 unused photos. at T3"],
+      ["Failed", "No route to host. at T2."],
+      ["Not yet", ""],
+    ]);
+    expect(jobLines({ ...list, waiting: [{ ...job, kind: "push" }] }, at)[1].state).toBe("Waiting");
+    expect(jobLines({ ...list, waiting: [] }, at)[1].detail).toBe("No route to host. at T2. It last worked at T1.");
+    expect(isStillRunning({ job })).toBe(true);
+    expect(isStillRunning({ head: "x" })).toBe(false);
   });
 });

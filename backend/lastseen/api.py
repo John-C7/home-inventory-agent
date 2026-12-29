@@ -19,6 +19,7 @@ from . import agent_tools
 from . import context as context_module
 from . import devices as devices_module
 from . import integrations as integrations_module
+from . import jobs as jobs_module
 from . import reminders as reminders_module
 from . import seed as seed_module
 from . import sync as sync_module
@@ -494,21 +495,21 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     data_dir = Path(data_dir or os.environ.get("LASTSEEN_DATA")
                     or Path(__file__).resolve().parents[2] / "data")
     world = World(data_dir)
-    scheduler = reminders_module.ReminderScheduler(world)
+    jobs = jobs_module.JobRunner(world)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        scheduler.start()
+        jobs.start()
         try:
             yield
         finally:
-            scheduler.stop()
+            jobs.stop()
 
     app = FastAPI(title="lastseen", version="0.1.0",
                   description="Where did I last see it? A git-versioned memory of your things.",
                   lifespan=lifespan)
     app.state.world = world
-    app.state.reminder_scheduler = scheduler
+    app.state.jobs = jobs
     devices = devices_module.Devices(data_dir)
     app.state.devices = devices
     app.add_middleware(LocalOnly, allowed_hosts=allowed_hosts, api_token=api_token, paired=devices.knows)
@@ -577,9 +578,23 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     def storage_stats():
         return world.storage_stats()
 
+    def job(response: Response, kind: str, **args) -> dict:
+        """Slow work: its result, or 202 and `{"job": …}` while it's still going (spec 057)."""
+        out = jobs.ask(kind, args)
+        if set(out) == {"job"}:
+            response.status_code = 202
+        return out
+
+    @app.get("/api/storage/jobs")
+    def job_list():
+        return jobs.status()
+
     @app.post("/api/storage/compact")
-    def compact_storage():
-        return world.compact_storage()
+    def compact_storage(response: Response):
+        out = job(response, "pack")
+        if "job" not in out and sync_module.load_sync_config(world.data_dir)["auto_push_on_compact"]:
+            jobs.add("push")
+        return out
 
     @app.post("/api/storage/cache/save")
     def save_cache_stats():
@@ -590,14 +605,15 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
         return world.warm_cache(top_queries=max(0, min(top_queries, 50)))
 
     @app.post("/api/storage/archive")
-    def archive_history(body: ArchiveIn | None = None):
+    def archive_history(response: Response, body: ArchiveIn | None = None):
         b = body or ArchiveIn()
-        return world.archive_history(out_path=Path(b.out) if b.out else None, squash=b.squash)
+        return job(response, "archive", out=b.out, squash=b.squash)
 
     @app.post("/api/storage/blobs/prune")
-    def prune_blobs(body: PruneBlobsIn | None = None):
-        b = body or PruneBlobsIn()
-        return world.prune_orphan_blobs(dry_run=not b.apply)
+    def prune_blobs(response: Response, body: PruneBlobsIn | None = None):
+        if not (body and body.apply):
+            return world.prune_orphan_blobs(dry_run=True)       # only looks, so it needn't wait for a job
+        return job(response, "clean", dry_run=False)
 
     @app.get("/api/storage/sync")
     def get_sync():
@@ -614,13 +630,13 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
         )
 
     @app.post("/api/storage/sync/push")
-    def push_sync(body: SyncPushIn | None = None):
-        b = body or SyncPushIn()
-        return sync_module.sync_push(world, dry_run=b.dry_run)
+    def push_sync(response: Response, body: SyncPushIn | None = None):
+        return job(response, "push", dry_run=bool(body and body.dry_run), ask=True)
 
     @app.post("/api/storage/sync/encrypted-bundle")
     def download_encrypted_bundle(body: EncryptedBundleIn):
-        blob = sync_module.build_encrypted_bundle_bytes(world, body.passphrase)
+        with jobs_module.one_at_a_time(world.data_dir):         # a squash would take away what it's reading
+            blob = sync_module.build_encrypted_bundle_bytes(world, body.passphrase)
         stamp = now().strftime("%Y%m%d")
         return Response(
             blob,
