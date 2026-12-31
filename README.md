@@ -9,7 +9,7 @@
 ## What it does
 
 - **Find:** type "water bottle", typos included, and see where it is, when you last saw it and where else it may be.
-- **Log in seconds:** tap, type "keys on the sofa", or record a whole trip at once. Every change can be undone.
+- **Log in seconds:** tap, type "keys on the sofa", or record a whole trip at once. Everyday changes can be undone for a day.
 - **Catalog:** turn photos into a digital wardrobe, shoe rack and desk, with outfits, wears and cost per wear.
 - **Map:** draw your home, open a piece of furniture and see what is on each shelf.
 - **Buy again or share:** keep the brand, product code and shop link of a thing, and send it to a friend.
@@ -83,7 +83,7 @@ flowchart LR
   class web,phone,ai,backup outside
 ```
 
-**Every change is a git commit.** That gives each thing a full history, makes undo safe, and means the database can always be rebuilt.
+**Every change is a git commit.** That gives each thing a full history, makes undo safe and means the database can always be rebuilt.
 
 ```mermaid
 sequenceDiagram
@@ -125,4 +125,4 @@ The same code can also [serve several homes from one server](deploy/README.md). 
 
 ## Contributing
 
-Write the spec first, then the tests, then the code. `make check` runs them all, and [CLAUDE.md](CLAUDE.md) holds the conventions.
+Write the spec first, then the tests, then the code. `make check` tests the backend and the web app, and `npm --prefix mobile test` the phone app. [CLAUDE.md](CLAUDE.md) holds the conventions, and [PROMPTS.md](PROMPTS.md) has ready prompts for Claude Code.

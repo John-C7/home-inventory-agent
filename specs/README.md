@@ -1,6 +1,6 @@
 # Specs
 
-Every feature starts here as a short spec with numbered scenarios, and each scenario has a test. What comes next is in the [roadmap](../docs/roadmap.md).
+Every feature starts here as a short spec with numbered scenarios, and each scenario has a test, unless it is tagged *(manual)*. What comes next is in the [roadmap](../docs/roadmap.md).
 
 ✅ built · 🗺️ planned · 🗄️ retired
 
@@ -62,4 +62,4 @@ Every feature starts here as a short spec with numbered scenarios, and each scen
 | ✅ | [066 Shop-style pictures](066-shop-style-pictures/spec.md) | Clean pictures made by your own AI app; the original is kept |
 | ✅ | [067 The real product](067-the-real-product/spec.md) | Product details, shop links, buy again and share |
 
-Specs 007 to 013 (recognising things in photos) are ideas in [PROMPTS-perception.md](../PROMPTS-perception.md).
+Specs 007 to 013 (mostly about recognising things in photos) are ideas in [PROMPTS-perception.md](../PROMPTS-perception.md).

@@ -16,7 +16,19 @@ Use `dev.ps1` in PowerShell:
 .\dev.ps1 check     # pytest + vitest + tsc + scripts/check_scenarios.py
 ```
 
+## Two optional extras
+
+- `make models` fetches two small models (66 MB, checked) that name the clothes in your photos, on your own computer.
+- For work on the web app, run `make api` and `make web` together, then open http://127.0.0.1:5173.
+
 ## Where it answers
+
+Ask it from a script, too:
+
+```
+$ curl -s 'localhost:8000/api/search?q=Steve%20madden%20watch' | jq -r '.results[0].answer'
+Location: Top shelf of the desk, Room 1 · Last seen: Tue 29 Sep 2026, 21:40 · Version 0e0abd6
+```
 
 lastseen only answers on this computer: `127.0.0.1`, `localhost` or `[::1]`. To reach it by another name (your
 tailnet name, for example), set `LASTSEEN_ALLOWED_HOSTS=mac.tail1234.ts.net` (comma-separated; `*.ts.net` allows
@@ -115,8 +127,8 @@ uv run --project backend lastseen log --out ~/lastseen-log.jsonl   # the whole h
 ## Privacy in detail
 
 - lastseen listens on this computer only. Another device gets in through your own Tailscale network, and only once you've
-  paired it with a code (open Your phone). The phone keeps the app's empty shell, never your things.
-- `data/` never leaves your machine, and the `.gitignore` keeps it out of this repo.
+  paired it with a code (open Your phone). A phone's browser keeps only the app's empty shell. The phone app keeps its own copy of your things, without prices, receipts or history.
+- `data/` stays on your machine unless you set up a backup folder, a git remote or the phone app, and the `.gitignore` keeps it out of this repo.
 - **LASTSEEN.md does leave it, on purpose**: you give it to an AI chat. It holds names of things and places, times, and
   habits, never photos, prices, coordinates or the plan's geometry; people can be initials or left out, notes left out.
   Treat it like a diary page: share it with an assistant you trust, not in public.
