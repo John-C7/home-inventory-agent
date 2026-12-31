@@ -259,7 +259,7 @@ def test_the_labels_fit_the_vectors(world, monkeypatch):
 
 @pytest.mark.scenario("SC-053-14")
 def test_colours_are_the_same_words_on_both_sides():
-    ts = (Path(__file__).parents[2] / "web/src/lib/closet.ts").read_text()
+    ts = (Path(__file__).parents[2] / "web/src/lib/colours.ts").read_text()
     table = ts[ts.index("COLOURS: Record"):ts.index("};")]
     pairs = {(a or b): c for a, b, c in re.findall(r'(?:"([a-z ]+)"|(\w+)): "(#[0-9a-f]{6})"', table)}
     assert pairs == closet.COLOURS
