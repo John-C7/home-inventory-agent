@@ -77,6 +77,46 @@ it("SC-064-01 and 02: start on this phone, fill the shoe rack, move a pair, make
   net.lose = null;
 });
 
+it("SC-067-09: scan a barcode while adding, then link, share, change and take away on the thing itself", async () => {
+  net.lose = "request";
+  const { Linking, Share } = jest.requireActual("react-native") as typeof import("react-native");
+  const shared = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction", activityType: undefined }), opened = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+  await renderRouter("./src/app");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Start on this phone" })).toBeTruthy());
+  await press("Start on this phone");
+  await press("Start");
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "Add a thing" }).length).toBeGreaterThan(0));
+  await act(async () => { fireEvent.press(screen.getAllByRole("button", { name: "Add a thing" })[0]!); });
+  await act(async () => { fireEvent.changeText(screen.getByLabelText("What is it?"), "White sneakers"); });
+  await press("Product details");
+  await act(async () => { fireEvent.changeText(screen.getByLabelText("Brand"), "Adidas"); });
+  await press("Scan the barcode");
+  await act(async () => mockQr({ data: "WIFI:S:home;P:secret;;" }));
+  expect(screen.getByText(/isn't a product's/)).toBeTruthy();
+  await act(async () => mockQr({ data: "4066746633801" }));
+  await waitFor(() => expect(screen.getByLabelText("Product code").props.value).toBe("4066746633801"));
+  await press("Done");
+  expect(screen.getByRole("button", { name: "Product details (2)" })).toBeTruthy();
+  await press("Add it without a place");
+  await waitFor(() => expect(Object.values(thePhone.state.items)).toMatchObject([{ name: "White sneakers", brand: "Adidas", product: { code: "4066746633801" } }]));
+  await waitFor(() => expect(screen.getByRole("button", { name: /White sneakers/ })).toBeTruthy());
+  await press(/White sneakers/);
+  await press("Change details");
+  await act(async () => { fireEvent.changeText(screen.getByLabelText("Shop link"), "http://192.168.0.1/x"); });
+  await press("Save details");
+  expect(screen.getByText(/isn't a web address/)).toBeTruthy();
+  await act(async () => { fireEvent.changeText(screen.getByLabelText("Shop link"), "adidas.co.uk/samba?utm_source=x"); });
+  await press("Save details");
+  await press("Buy again");
+  expect(opened).toHaveBeenCalledWith("https://adidas.co.uk/samba");
+  await press("Share");
+  expect(shared).toHaveBeenCalledWith({ message: "White sneakers: Adidas\nProduct code 4066746633801\nhttps://adidas.co.uk/samba" });
+  await press("Remove adidas.co.uk");
+  expect(Object.values(thePhone.state.items)[0]!.product).toEqual({ code: "4066746633801" });
+  await act(async () => { await thePhone.leave(); });
+  net.lose = null;
+});
+
 it("SC-061-01 to 06: pair, find, log, undo, add and work offline", async () => {
   await renderRouter("./src/app");
   await waitFor(() => expect(screen.getByRole("button", { name: "I use lastseen on a computer" })).toBeTruthy());

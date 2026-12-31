@@ -707,6 +707,16 @@
       "title": "Pinned",
       "type": "boolean"
      },
+     "product": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ProductCopy"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "tags": {
       "items": {
        "type": "string"
@@ -730,6 +740,7 @@
      "container",
      "collection",
      "picture",
+     "product",
      "tags",
      "aliases",
      "pinned",
@@ -915,6 +926,16 @@
        }
       ],
       "title": "Picture"
+     },
+     "product": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ProductIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "purchase": {
       "anyOf": [
@@ -1184,6 +1205,16 @@
       ],
       "title": "Pinned"
      },
+     "product": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ProductIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "purchase": {
       "anyOf": [
        {
@@ -1300,6 +1331,81 @@
      "photo"
     ],
     "title": "LastSeen",
+    "type": "object"
+   },
+   "LinkCopy": {
+    "additionalProperties": false,
+    "properties": {
+     "similar": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Similar"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Title"
+     },
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url"
+    ],
+    "title": "LinkCopy",
+    "type": "object"
+   },
+   "LinkIn": {
+    "properties": {
+     "similar": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Similar"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "maxLength": 400,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "url": {
+      "maxLength": 2000,
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url"
+    ],
+    "title": "LinkIn",
     "type": "object"
    },
    "ListCopy": {
@@ -1555,6 +1661,61 @@
      "ids"
     ],
     "title": "PlacesSaved",
+    "type": "object"
+   },
+   "ProductCopy": {
+    "additionalProperties": false,
+    "properties": {
+     "code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Code"
+     },
+     "links": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/LinkCopy"
+      },
+      "title": "Links",
+      "type": "array"
+     }
+    },
+    "title": "ProductCopy",
+    "type": "object"
+   },
+   "ProductIn": {
+    "description": "The real product behind a thing (spec 067).",
+    "properties": {
+     "code": {
+      "anyOf": [
+       {
+        "maxLength": 40,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Code"
+     },
+     "links": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/LinkIn"
+      },
+      "maxItems": 12,
+      "title": "Links",
+      "type": "array"
+     }
+    },
+    "title": "ProductIn",
     "type": "object"
    },
    "PurchaseIn": {

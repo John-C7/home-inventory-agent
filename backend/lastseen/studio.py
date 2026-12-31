@@ -149,6 +149,9 @@ QUARTERS = ("top left", "top right", "bottom left", "bottom right")
 _KEEP = ("Keep it exactly the garment in my photo: the same colour, fabric, pattern, print, logo, lettering, collar, buttons, zips, "
          "pockets, seams, length and fit. Don't add, remove or redesign anything. Where something is hidden or unclear, leave it "
          "plain instead of inventing it.")
+# Said only when product details go along (spec 067).
+KNOWN = ("Where I say which product it is, that's so. Use what you know about it to get right what my photo shows unclearly, like a logo, "
+         "stitching or a sole. Where the two disagree, my photo is right: mine may be older or worn in another way.")
 _LOOK = ("Make it look like a photo in an online shop: clean, ironed and smooth, with no creases, dust or stains. Clothes are laid "
          "flat and symmetrical, seen from the front. Shoes and accessories keep the angle of my photo. Soft, even light, true colours, "
          "realistic fabric. No person, hanger, mannequin, props, shadow, text or watermark. The whole thing is in the picture, centred, "
@@ -159,24 +162,25 @@ def instructions(rows: list[dict], together: bool = False) -> str:
     """The words to paste. `rows` are {name, color, file, background}; `together` is one sheet of four."""
     def what(r: dict) -> str:
         colour = r.get("color") or ""
-        return r["name"] + (f" ({colour})" if colour and colour.lower() not in r["name"].lower() else "")
+        return r["name"] + (f" ({colour})" if colour and colour.lower() not in r["name"].lower() else "") + (f": {r['about']}" if r.get("about") else "")
 
+    keep = _KEEP + ("\n\n" + KNOWN if any(r.get("about") for r in rows) else "")
     if together:
         where = "\n".join(f"- {QUARTERS[i].capitalize()}: {what(r)}" for i, r in enumerate(rows))
         empty = "" if len(rows) == 4 else " Leave the empty quarters empty."
         return (f"Edit the attached picture. It shows {len(rows)} of my own things, one in each quarter.\n\n"
                 f"Give me back one square picture, as large as you can, with the same things in the same quarters, none touching "
-                f"another.{empty}\n{where}\n\n{_KEEP}\n\n{_LOOK}\n\nThe background is {rows[0]['background']} everywhere, with no "
+                f"another.{empty}\n{where}\n\n{keep}\n\n{_LOOK}\n\nThe background is {rows[0]['background']} everywhere, with no "
                 "lines between the quarters.")
     if len(rows) == 1:
         head, tail = "Edit the attached photo of something I own, and give me back one square picture, as large as you can.", ""
-        items = f"It's a {what(rows[0])}. The background is {rows[0]['background']}, flat and even."
+        items = f"It's this: {what(rows[0])}. The background is {rows[0]['background']}, flat and even."
     else:
         head = (f"Edit the {len(rows)} attached photos of things I own. Give me back {len(rows)} separate square pictures, as large as "
                 "you can: one for each photo, in the same order. Never put two in one picture.")
         items = "\n".join(f"{i}. {r['file']}: {what(r)}. Background: {r['background']}, flat and even." for i, r in enumerate(rows, 1))
         tail = "\n\nIf you can name the files you give me, use the names above. If you can't make them all at once, make the first and go on when I say so."
-    return f"{head}\n\n{items}\n\n{_KEEP}\n\n{_LOOK}{tail}"
+    return f"{head}\n\n{items}\n\n{keep}\n\n{_LOOK}{tail}"
 
 
 # ── coming back ───────────────────────────────────────────────────────────────

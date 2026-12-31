@@ -16,6 +16,7 @@ from PIL import Image
 from . import catalog, closet
 from .errors import DomainError
 from .photos import PhotoError, find_blob, open_upload, store_image
+from .products import product
 from .savegate import saves
 from .util import iso, now, slugify
 from .vision import Vision
@@ -166,7 +167,8 @@ class DigitiseMixin:
             iid = self._unique(slugify(name, "item"), taken)
             taken.add(iid)
             doc = item_doc({
-                "id": iid, "name": name, "brand": "", "model": "", "category": category, "category_source": source,
+                "id": iid, "name": name, "brand": _clean(row.get("brand"))[:80], "model": _clean(row.get("model"))[:80],
+                "product": product(row.get("product")), "category": category, "category_source": source,
                 "tags": _norm_list(row.get("tags"))[:30], "aliases": [], "color": _clean(row.get("color"))[:40],
                 "importance": "normal", "notes": "", "photo": row.get("photo") or None,
                 "wardrobe": ({"size": "", "material": "", "seasons": [], "occasions": [], "picture": row["picture"]}

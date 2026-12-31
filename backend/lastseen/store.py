@@ -111,7 +111,7 @@ LIST_TABLES = ("categories", "locations", "outfits", "lists", "routines")
 # 13: ops, the ids of changes that must not be saved twice (spec 060)
 # 14: ops know their items (spec 061)
 # 15: items know their `picture` and `collection` (spec 062)
-SCHEMA_VERSION = "15"
+SCHEMA_VERSION = "16"
 
 
 class Store:

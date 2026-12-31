@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image
 
 from . import closet
+from .studio import KNOWN
 
 
 def palette(picture: Image.Image, most: int = 5) -> list[tuple[str, int]]:
@@ -85,6 +86,8 @@ def ask(rows: list[dict]) -> str:
             said.append("colours measured " + ", ".join(f"{c} {p}%" for c, p in r["palette"]))
         if r.get("proportions"):
             said.append(f"width ÷ height in the photo {r['proportions']}")
+        if r.get("about"):
+            said.append(r["about"])
         lines.append(f"{n}. {what}: {'; '.join(said)}")
     head = ("Attached is a photo of something I own." if len(rows) == 1 else f"Attached are {len(rows)} photos of things I own, in this order.")
     shape = "\n".join([f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {1000 * len(rows)} 1000">',
@@ -92,7 +95,7 @@ def ask(rows: list[dict]) -> str:
                          for n, r in enumerate(rows)), "</svg>"])
     squares = "One square of 1000 × 1000, an <svg>" if len(rows) == 1 else f"{len(rows)} squares of 1000 × 1000 side by side, each an <svg>"
     return (f"{head} Draw {'it' if len(rows) == 1 else 'each one'} for my wardrobe app as a detailed SVG illustration that looks like a product "
-            f"picture in an online shop.\n\n" + "\n".join(lines) + f"\n\n{_HOW}\n\n{_FILE.format(squares=squares, shape=shape)}")
+            f"picture in an online shop.\n\n" + "\n".join(lines) + ("\n\n" + KNOWN if any(r.get("about") for r in rows) else "") + f"\n\n{_HOW}\n\n{_FILE.format(squares=squares, shape=shape)}")
 
 
 # ── coming back ───────────────────────────────────────────────────────────────

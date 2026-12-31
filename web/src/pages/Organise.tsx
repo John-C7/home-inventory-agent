@@ -347,6 +347,7 @@ function RemindersPanel({ rows, busy, onRestock, onReturn, onConfirm, onSnooze, 
               {r.kind === "low_stock" && (
                 <Button size="sm" busy={busy(`restock:${r.item_id}`)} onClick={() => onRestock(r)}>+1 Restock</Button>
               )}
+              {r.link && <a className="btn btn-small" href={r.link} target="_blank" rel="noopener noreferrer">Buy again</a>}
               {r.kind === "checkup_due" && (
                 <>
                   {r.location_id && (

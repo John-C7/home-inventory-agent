@@ -24,7 +24,7 @@ export function said(change: Change, items: Record<string, Item>, places: Place[
     case "add": return `New: ${change.name}`;
     case "place": return `New place: ${change.name}`;
     case "photo": return `${name(change.item)}: a new photo`;
-    case "edit": return `${name(change.item)}: ${"archived" in change.fields ? (change.fields.archived ? "removed" : "back") : `${Object.keys(change.fields).join(" and ")} changed`}`;
+    case "edit": return `${name(change.item)}: ${"archived" in change.fields ? (change.fields.archived ? "removed" : "back") : `${[...new Set(Object.keys(change.fields).map((k) => (["brand", "model", "product"].includes(k) ? "product details" : k)))].join(" and ")} changed`}`;
     case "undo": return change.what ? `Undo “${said(change.what, items, places, real)}”` : "Undo";
   }
 }

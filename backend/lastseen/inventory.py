@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 from .errors import DomainError
+from .products import link_of
 from .savegate import saves
 from .util import iso, now, parse_dt
 
@@ -253,6 +254,7 @@ class InventoryMixin:
                     "title": f"{d['name']} is {'out of stock' if qty == 0 else 'running low'} ({qty}{unit})",
                     "detail": f"Threshold {min_qty}{unit}" + (f" · at {loc['phrase']}" if loc else ""),
                     "action": "restock",
+                    "link": link_of(d),
                     "quantity": qty,
                     "min_quantity": min_qty,
                 })

@@ -74,7 +74,7 @@ export function prepare({ ops, ids, behind }: Box, op: Op, now: number): Op {
     case "seen": return post("/api/sightings", { item: real(c.item), location: real(c.place), seen_at: at });
     case "not-here": return post("/api/checks", { item: real(c.item), location: real(c.place), checked_at: at });
     case "add": return post("/api/items", { name: c.name, ...(c.category && { category: c.category }), ...(c.collection && { collection: c.collection }),
-      ...(c.color && { color: c.color }), ...(c.place && { location: real(c.place), seen_at: at }) });
+      ...(c.color && { color: c.color }), ...(c.brand && { brand: c.brand }), ...(c.model && { model: c.model }), ...(c.product && { product: c.product }), ...(c.place && { location: real(c.place), seen_at: at }) });
     case "place": return post("/api/setup/places", { places: [{ key: "mine", name: c.name, kind: c.is, parent: real(c.parent) }] });
     case "photo": return { ...op, at, request: { method: "PATCH", path: `/api/items/${encodeURIComponent(real(c.item))}`, body: JSON.stringify(op.uploaded) } };
     case "edit": return { ...op, at, request: { method: "PATCH", path: `/api/items/${encodeURIComponent(real(c.item))}`, body: JSON.stringify({ ...c.fields, was: c.was }) } };

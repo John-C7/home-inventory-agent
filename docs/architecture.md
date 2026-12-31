@@ -453,3 +453,12 @@ from the original photo. A result is stored as two blobs (the whole picture, and
 an improved version to each in one commit. `studio.py` has the maths and the words, without files. `drawings.py` is the same for Claude, which answers in SVG code: it builds a clean drawing from listed
 shapes only, and the browser makes the picture (`lib/drawing.ts`). In the web app `lib/studio.ts` places all results at once,
 `Studio.tsx` is the page, and `PictureVersions.tsx` chooses which picture shows on a thing's own page.
+
+## The real product (067)
+- `products.py` holds all of it. `clean_url` decides what a shop address is; `product` is what an item keeps (`{code, links: [{url, title, similar}]}`, an optional key
+  of the item file, projected with it); `about` is the one place that says what an AI app may be told; `words` and `read` are the way out and back.
+- `lib/product.ts` has the same address rules for the web and is copied to `mobile/src/core/product.ts`. `tests/fixtures/links.json` holds the three to one answer.
+- A pack remembers `details: true` and names the products when its words are made, so a detail added later is in them.
+- `POST /api/products/accept` writes one commit (`item: product …`) and answers what was `before`, which Undo puts back.
+- The phone's copy has `product` (`PHONE_SHAPE` 3). `keepsProducts` hides the fields with a computer that isn't updated yet, because that one refuses them.
+- A low-stock reminder carries `link`, the page of the very product.

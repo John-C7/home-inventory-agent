@@ -341,6 +341,7 @@ def _locate_item(world, args: dict[str, Any]) -> dict[str, Any]:
             "away_from_home": detail.get("away_from_home"),
             "inventory": detail.get("inventory"),
             "purchase": detail.get("purchase"),
+            "product": detail.get("product"),
             "likely": detail["likely"][:5],
             "search_order": [
                 {"id": lid, "phrase": world.phrase(lid)} for lid in detail.get("search_order", [])[:5]

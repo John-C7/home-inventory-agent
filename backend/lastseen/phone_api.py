@@ -49,6 +49,17 @@ class LastSeen(_Exact):
     photo: str | None
 
 
+class LinkCopy(_Exact):
+    url: str
+    title: str | None = None
+    similar: bool | None = None
+
+
+class ProductCopy(_Exact):
+    code: str | None = None
+    links: list[LinkCopy] = []
+
+
 class ItemCopy(_Exact):
     id: str
     name: str
@@ -64,6 +75,7 @@ class ItemCopy(_Exact):
     container: str | None
     collection: Literal["desk", "none"] | None
     picture: str | None
+    product: ProductCopy | None
     tags: list[str]
     aliases: list[str]
     pinned: bool
