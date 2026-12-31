@@ -305,7 +305,7 @@ export function ItemsPage({ params }: { params: URLSearchParams }) {
     <div className="page items-page">
       <header className="page-head">
         <h1>All things</h1>
-        <div className="page-actions">
+        <div className="page-actions items-actions">
           <PhotoPick cameraOnly="Photograph" label="" onPick={(f) => openAddItem({ photo: f[0] })} />
           <Button icon="list" onClick={() => openAddMany()}>Add many</Button>
           <Button variant="primary" icon="plus" onClick={() => openAddItem()}>Add item</Button>
