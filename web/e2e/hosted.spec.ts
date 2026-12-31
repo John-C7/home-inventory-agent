@@ -21,11 +21,13 @@ test(`${SCREENS} ${PEOPLE} join with an invitation, add a thing, invite someone,
   await noSideways(page);
   await shot(page, info, "host-join");
   await page.getByRole("button", { name: "Join" }).click();
-  await expect(page.locator("#root")).toContainText("Add one item");
-  await page.getByRole("button", { name: "Add one item" }).click();
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible();          // a new home begins with its rooms
+  await expect(page.getByText("Explore a sample home")).toHaveCount(0);
+  await page.goto("/#/items");
+  await page.getByRole("button", { name: "Add item", exact: true }).first().click();
   const adding = page.getByRole("dialog");
-  await adding.getByLabel("Name", { exact: false }).first().fill("Blue umbrella");
-  await adding.getByRole("button", { name: /^Add/ }).last().click();
+  await adding.getByLabel("Name", { exact: true }).fill("Blue umbrella");
+  await adding.getByRole("button", { name: "Add item", exact: true }).click();
   await page.goto("/#/items");
   await expect(page.getByRole("link", { name: "Blue umbrella" })).toBeVisible();
 

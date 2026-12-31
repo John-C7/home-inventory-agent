@@ -90,9 +90,11 @@ def open_upload(data: bytes) -> Image.Image:
     try:
         img = Image.open(io.BytesIO(data))
         if img.width * img.height > MAX_PIXELS:          # a small file can unpack to gigabytes
-            if img.format != "JPEG" or img.width * img.height > 4 * MAX_PIXELS:
+            # A JPEG can be read at half the size or less, but a progressive one is unpacked whole first, and a narrow one doesn't shrink.
+            if img.format in ("JPEG", "MPO") and not img.info.get("progressive"):
+                img.draft("RGB", (MAX_EDGE, MAX_EDGE))
+            if img.width * img.height > MAX_PIXELS:
                 raise PhotoError(413, "photo_too_large", "That picture has over 50 megapixels. Make it smaller first.")
-            img.draft("RGB", (MAX_EDGE, MAX_EDGE))       # a JPEG can be read at half the size or less
         with _unpacking:
             return _upright(img)
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:

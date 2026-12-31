@@ -72,7 +72,7 @@ def _clone(bundle: Path, dest: Path) -> str:
     """Clone a bundle into `dest` (a world repo) and forget where it came from. Returns HEAD."""
     _git("-c", "core.symlinks=false", "clone", "-q", "-c", "core.symlinks=false", "--no-checkout", str(bundle.resolve()), str(dest))
     # lastseen only ever saves plain files. A link would lead out of the home, to whatever its maker likes (spec 065).
-    odd = [line for line in _git("ls-tree", "-r", "HEAD", cwd=dest).splitlines() if not line.startswith("100644 blob ")]
+    odd = [line for line in _git("ls-tree", "-r", "HEAD", cwd=dest).splitlines() if not line.startswith(("100644 blob ", "100755 blob "))]
     if odd:
         raise BackupError(f"This backup holds something that isn't a plain file ({odd[0].split(chr(9), 1)[-1]}), so it wasn't restored.")
     _git("checkout", "-q", "HEAD", "--", ".", cwd=dest)

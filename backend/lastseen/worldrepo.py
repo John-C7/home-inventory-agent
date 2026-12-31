@@ -232,6 +232,8 @@ class Transaction:
 
     def _remember(self, rel: str) -> Path:
         path = self.repo.root / rel
+        if ".." in Path(rel).parts or Path(rel).is_absolute():          # an id out of someone's backup (spec 065)
+            raise WorldWriteError(f"not a file of this home: {rel}")
         if not self._originals:
             self.repo._mark_saving()
         if rel not in self._originals:

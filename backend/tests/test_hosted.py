@@ -1,11 +1,13 @@
 """Spec 065: several homes on one server. Each test talks to the whole server, through what a request meets first."""
 import io
 import json
+import os
 import re
 import subprocess
 import sys
 import tarfile
 import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,6 +20,7 @@ from lastseen.backup import BackupError, _clone, export_archive, restore_archive
 from lastseen.cli import main as cli
 from lastseen.errors import DomainError
 from lastseen.hosted import COOKIE, Front, Limit, network_of
+from lastseen.photos import find_blob, store_photo
 from lastseen.seed import seed
 from lastseen.service import World
 from lastseen.worldrepo import GIT_IDENTITY
@@ -80,6 +83,12 @@ def phone(front, person, name="Pixel") -> TestClient:
     p = browser(front)
     p.headers["Authorization"] = f"Bearer {r.json()['key']}"
     return p
+
+
+def _png(colour: str) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (64, 64), colour).save(out, "PNG")
+    return out.getvalue()
 
 
 # ── who gets in ─────────────────────────────────────────────────────────────
@@ -495,6 +504,10 @@ def test_a_small_file_cannot_take_all_the_memory(front):
     for path in ("/api/photos", "/api/closet/digitise"):
         r = a.post(path, files={"file": ("p.png", bomb.getvalue(), "image/png")})
         assert (r.status_code, r.json()["error"]) == (413, "photo_too_large")
+    for size, how in (((65_000, 2_700), {}), ((9_000, 9_000), {"progressive": True})):           # these can't be read at a smaller size
+        jpeg = io.BytesIO()
+        Image.new("L", size).save(jpeg, "JPEG", **how)
+        assert a.post("/api/photos", files={"file": ("p.jpg", jpeg.getvalue(), "image/jpeg")}).status_code == 413
     big = io.BytesIO()
     Image.new("RGB", (9_000, 6_000), "red").save(big, "JPEG")
     assert max(a.post("/api/photos", files={"file": ("p.jpg", big.getvalue(), "image/jpeg")}).json()[k] for k in ("width", "height")) == 2560
@@ -528,8 +541,18 @@ def test_what_git_says_stays_on_the_server(front):
 
 
 @sc("SC-065-04")
-def test_photos_nothing_uses_go_by_themselves(front, client):
+def test_photos_nothing_uses_go_by_themselves(front, client, monkeypatch):
     from lastseen.jobs import JobRunner
     join(front, "sam").get("/api/items")
     home = front.homes.take(front.accounts.by_login("sam")["home"])
-    assert home.jobs._due("clean", {}) and not JobRunner(client.app.state.world)._due("clean", {})
+    shas = [store_photo(home.world.blobs, _png(c))["sha"] for c in ("red", "blue")]
+    home.world.create_item({"name": "Lamp", "photo": shas[0]})
+    for sha in shas:
+        os.utime(find_blob(home.world.blobs, sha), (1, 1))
+    monkeypatch.setattr("lastseen.jobs.nightly_due", lambda last, t: True)                    # it ran when the home opened, and tonight is far
+    end = time.time() + 20
+    while find_blob(home.world.blobs, shas[1]) and time.time() < end:
+        home.jobs._clock()
+        time.sleep(0.2)
+    assert find_blob(home.world.blobs, shas[0]) and not find_blob(home.world.blobs, shas[1])
+    assert not JobRunner(client.app.state.world)._due("clean", {})
