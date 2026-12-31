@@ -11,7 +11,7 @@ export default function Put() {
   return <>
     <Stack.Screen options={{ title: `Where is it? ${name}` }} />
     <PlaceList onChoose={(place) => {
-      void act({ kind: "seen", item: id, place }, `${name}: ${phrase(s.copy?.places ?? [], place)}`);
+      void act({ kind: "seen", item: id, place }, `${name}: ${phrase(s.places, place)}`);
       router.back();
     }} />
   </>;

@@ -1,0 +1,92 @@
+name: Android app
+
+# Builds the phone app as a file to install, and tries it on an emulator in aeroplane mode (spec 064). The file is under the run's
+# artifacts. It's signed with the key of Expo's template, which everyone has: fine for your own phone, not for a store.
+on:
+  pull_request:
+    paths: ["mobile/**", ".github/workflows/android.yml"]
+  push:
+    branches: [main]
+    paths: ["mobile/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write      # only for the pictures of a pull request
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Build and try the Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      EXPO_NO_TELEMETRY: "1"
+      NODE_ENV: production
+    steps:
+      # This repository uses SHA-256 object ids, which actions/checkout (v5) can't fetch: it always makes a SHA-1 clone.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Build
+        working-directory: mobile
+        run: |
+          npm ci --include=dev
+          npx expo prebuild --platform android --no-install
+          cd android
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64
+          mkdir -p ../out && cp app/build/outputs/apk/release/app-release.apk ../out/lastseen.apk
+          ls -lh ../out
+      - uses: actions/upload-artifact@v5
+        with:
+          name: lastseen-android
+          path: mobile/out/lastseen.apk
+          retention-days: 90
+      - name: Let the emulator use the machine's own speed
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Try it in aeroplane mode
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: true
+          script: python3 mobile/e2e/android.py mobile/out/lastseen.apk mobile/dist/shots
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: android-screenshots
+          path: mobile/dist/shots/
+          if-no-files-found: ignore
+          retention-days: 14
+      # So a pull request can show them, like the ones in ci.yml. Not for a fork: its token can't write.
+      - name: Push the pictures to a branch
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          TOKEN: ${{ github.token }}
+          BRANCH: screenshots/pr-${{ github.event.number }}-android
+        run: |
+          cd mobile/dist/shots || exit 0
+          git init -q --object-format=sha256 .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -q -m "The app on an emulator, with invented things"
+          git push -q --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/$BRANCH"

@@ -1,0 +1,369 @@
+{
+ "categories": [
+  {
+   "id": "electronics",
+   "name": "Electronics",
+   "parent": null,
+   "icon": "chip",
+   "keywords": []
+  },
+  {
+   "id": "chargers-cables",
+   "name": "Chargers & cables",
+   "parent": "electronics",
+   "icon": "plug",
+   "keywords": [
+    "charger",
+    "cable",
+    "usb",
+    "usb-c",
+    "adapter",
+    "power bank",
+    "powerbank",
+    "magsafe",
+    "lightning",
+    "hdmi",
+    "plug",
+    "dongle"
+   ]
+  },
+  {
+   "id": "audio",
+   "name": "Audio",
+   "parent": "electronics",
+   "icon": "headphones",
+   "keywords": [
+    "earbuds",
+    "airpods",
+    "headphones",
+    "headset",
+    "speaker",
+    "buds",
+    "earphones"
+   ]
+  },
+  {
+   "id": "computing",
+   "name": "Computing",
+   "parent": "electronics",
+   "icon": "laptop",
+   "keywords": [
+    "laptop",
+    "macbook",
+    "mouse",
+    "keyboard",
+    "ssd",
+    "hard drive",
+    "usb stick",
+    "tablet",
+    "ipad",
+    "kindle",
+    "e-reader",
+    "trackpad"
+   ]
+  },
+  {
+   "id": "wearables",
+   "name": "Wearables",
+   "parent": "electronics",
+   "icon": "band",
+   "keywords": [
+    "smartwatch",
+    "apple watch",
+    "fitbit",
+    "garmin",
+    "galaxy watch",
+    "fitness band",
+    "smart ring"
+   ]
+  },
+  {
+   "id": "accessories",
+   "name": "Accessories",
+   "parent": null,
+   "icon": "tag",
+   "keywords": []
+  },
+  {
+   "id": "watches",
+   "name": "Watches",
+   "parent": "accessories",
+   "icon": "watch",
+   "keywords": [
+    "watch",
+    "wristwatch",
+    "chronograph"
+   ]
+  },
+  {
+   "id": "jewellery",
+   "name": "Jewellery",
+   "parent": "accessories",
+   "icon": "ring",
+   "keywords": [
+    "ring",
+    "necklace",
+    "bracelet",
+    "earring",
+    "chain",
+    "pendant"
+   ]
+  },
+  {
+   "id": "eyewear",
+   "name": "Eyewear",
+   "parent": "accessories",
+   "icon": "glasses",
+   "keywords": [
+    "glasses",
+    "sunglasses",
+    "spectacles",
+    "shades",
+    "contact lenses",
+    "lens case"
+   ]
+  },
+  {
+   "id": "wallets-cards",
+   "name": "Wallets & cards",
+   "parent": "accessories",
+   "icon": "wallet",
+   "keywords": [
+    "wallet",
+    "card holder",
+    "purse",
+    "credit card",
+    "debit card",
+    "gym card",
+    "travel card"
+   ]
+  },
+  {
+   "id": "bags",
+   "name": "Bags",
+   "parent": "accessories",
+   "icon": "bag",
+   "keywords": [
+    "bag",
+    "backpack",
+    "tote",
+    "pouch",
+    "laptop bag",
+    "suitcase",
+    "duffel"
+   ]
+  },
+  {
+   "id": "keys-access",
+   "name": "Keys & access",
+   "parent": null,
+   "icon": "key",
+   "keywords": [
+    "key",
+    "keys",
+    "key fob",
+    "fob",
+    "car key",
+    "badge",
+    "access card"
+   ]
+  },
+  {
+   "id": "documents",
+   "name": "Documents",
+   "parent": null,
+   "icon": "file",
+   "keywords": [
+    "passport",
+    "certificate",
+    "visa",
+    "id card",
+    "licence",
+    "license",
+    "transcript",
+    "folder",
+    "documents"
+   ]
+  },
+  {
+   "id": "clothing",
+   "name": "Clothing",
+   "parent": null,
+   "icon": "shirt",
+   "keywords": [
+    "clothes",
+    "garment"
+   ]
+  },
+  {
+   "id": "tops",
+   "name": "Tops",
+   "parent": "clothing",
+   "icon": "shirt",
+   "keywords": [
+    "shirt",
+    "t-shirt",
+    "tshirt",
+    "tee",
+    "polo",
+    "blouse",
+    "sweater",
+    "jumper",
+    "hoodie",
+    "sweatshirt",
+    "cardigan",
+    "top",
+    "kurta"
+   ]
+  },
+  {
+   "id": "bottoms",
+   "name": "Bottoms",
+   "parent": "clothing",
+   "icon": "trousers",
+   "keywords": [
+    "jeans",
+    "trousers",
+    "chinos",
+    "shorts",
+    "skirt",
+    "joggers",
+    "leggings",
+    "pants"
+   ]
+  },
+  {
+   "id": "outerwear",
+   "name": "Outerwear",
+   "parent": "clothing",
+   "icon": "coat",
+   "keywords": [
+    "jacket",
+    "coat",
+    "blazer",
+    "parka",
+    "raincoat",
+    "gilet",
+    "windbreaker",
+    "fleece"
+   ]
+  },
+  {
+   "id": "footwear",
+   "name": "Footwear",
+   "parent": "clothing",
+   "icon": "shoe",
+   "keywords": [
+    "shoes",
+    "sneakers",
+    "trainers",
+    "boots",
+    "sandals",
+    "loafers",
+    "heels",
+    "slippers"
+   ]
+  },
+  {
+   "id": "hats-scarves",
+   "name": "Hats, scarves & gloves",
+   "parent": "clothing",
+   "icon": "hat",
+   "keywords": [
+    "scarf",
+    "cap",
+    "hat",
+    "gloves",
+    "beanie",
+    "mittens"
+   ]
+  },
+  {
+   "id": "personal-care",
+   "name": "Personal care",
+   "parent": null,
+   "icon": "bottle",
+   "keywords": [
+    "medicine",
+    "tablets",
+    "inhaler",
+    "perfume",
+    "razor",
+    "trimmer",
+    "toothbrush",
+    "lip balm"
+   ]
+  },
+  {
+   "id": "tools",
+   "name": "Tools",
+   "parent": null,
+   "icon": "wrench",
+   "keywords": [
+    "screwdriver",
+    "hammer",
+    "tape",
+    "measuring tape",
+    "scissors",
+    "drill",
+    "allen key",
+    "pliers",
+    "torch",
+    "flashlight"
+   ]
+  },
+  {
+   "id": "stationery",
+   "name": "Stationery",
+   "parent": null,
+   "icon": "pen",
+   "keywords": [
+    "pen",
+    "pencil",
+    "notebook",
+    "stapler",
+    "marker",
+    "highlighter",
+    "diary",
+    "planner"
+   ]
+  },
+  {
+   "id": "kitchen",
+   "name": "Kitchen & bottles",
+   "parent": null,
+   "icon": "cup",
+   "keywords": [
+    "bottle",
+    "water bottle",
+    "flask",
+    "lunchbox",
+    "mug",
+    "tumbler",
+    "thermos"
+   ]
+  },
+  {
+   "id": "sports",
+   "name": "Sports",
+   "parent": null,
+   "icon": "ball",
+   "keywords": [
+    "racket",
+    "ball",
+    "yoga mat",
+    "dumbbell",
+    "skipping rope",
+    "goggles",
+    "gym bag"
+   ]
+  },
+  {
+   "id": "other",
+   "name": "Other",
+   "parent": null,
+   "icon": "box",
+   "keywords": []
+  }
+ ]
+}

@@ -3,9 +3,12 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { AccessibilityInfo, AppState } from "react-native";
 import { Phone, type State } from "../core/phone";
 import type { Change } from "../core/types";
+import { Pictures } from "../core/pictures";
+import { files } from "./files";
 import { secrets, store } from "./storage";
 
-export const phone = new Phone(store, secrets, () => Crypto.randomUUID());
+export const pictures = new Pictures(files);
+export const phone = new Phone(store, secrets, () => Crypto.randomUUID(), undefined, undefined, files, pictures);
 export const usePhone = (): State => useSyncExternalStore(phone.subscribe, phone.get, phone.get);
 
 const EVERY_MS = 60_000, TOAST_MS = 8_000;
@@ -44,7 +47,7 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
   const act = useCallback(async (change: Change, said: string) => {
     try {
       const id = await phone.do(change);
-      say(said, change.kind === "undo" ? undefined : () => void phone.do({ kind: "undo", of: id }).then(() => say(phone.get().problem ? "Undone here. Your computer hears it later." : "Undone."), () => say("That couldn't be undone here.")));
+      say(said, change.kind === "undo" ? undefined : () => void phone.do({ kind: "undo", of: id }).then(() => say(phone.get().problem && !phone.get().local ? "Undone here. Your computer hears it later." : "Undone."), () => say("That couldn't be undone here.")));
       return id;
     } catch {
       say("It couldn't be written down on this phone. Is its storage full?");

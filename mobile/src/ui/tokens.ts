@@ -7,4 +7,5 @@ export const TOKENS = {
   pin: ["#c47a12", "#efa443"], "pin-ink": ["#8a4b00", "#f3b867"], "pin-soft": ["#fbe9cb", "#33260f"],
   "warn-soft": ["#fbecd0", "#2e2410"], warn: ["#8a5600", "#e6b35b"], "crit-soft": ["#fae1da", "#3a1a12"], "crit-ink": ["#93300f", "#ffad95"],
   "toast-action": ["#7ed8cf", "#0a6b64"],
+  plate: ["#e3e9ea", "#bfc9cc"], "plate-line": ["#7c898d", "#525d61"], "line-strong": ["#c0cbce", "#3a494f"], ok: ["#3f7a2a", "#9bd36f"], "ok-soft": ["#e0f0da", "#182a16"], "ok-ink": ["#2f5e1e", "#b4e08f"],
 } as const;

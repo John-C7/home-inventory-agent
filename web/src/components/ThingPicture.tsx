@@ -1,4 +1,4 @@
-import { colourHex, isDark } from "../lib/closet";
+import { colourHex, isDark } from "../lib/colours";
 import { artFor } from "../lib/thingArt";
 
 export type Pictured = { name: string; category: string; color: string; photo: string | null; picture?: string | null; garment?: boolean };

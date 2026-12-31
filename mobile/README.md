@@ -1,23 +1,21 @@
 # lastseen on your phone
 
 The phone app, made with React Native and Expo (spec 061). It talks to lastseen on your computer over your own Tailscale network, and it
-works while the computer sleeps: it has its own copy of your things, and sends what you did later.
+works while the computer sleeps, or without one: it has its own copy of your things, and sends what you did later (spec 064).
 
-## Try it on your phone
+## Put it on your phone
 
-1. Set up Tailscale and the address first: in lastseen on the computer, open **Your phone**, and follow steps 1 to 4.
-2. Install **Expo Go** on the phone from its app store.
-3. On the computer, in this folder:
+**Android:** on GitHub, open **Actions**, **Android app**, the newest run on `main`, and download **lastseen-android**. Unpack it and open
+`lastseen.apk` on the phone. Android asks once whether your browser or file app may install apps. The app then runs by itself, without the
+computer and without the internet. A newer file installs over it and keeps your things.
 
-   ```
-   npm install
-   npx expo start
-   ```
+It's signed with the key of Expo's template, which everyone has, so take the file only from this repository's own runs.
 
-4. Scan the code it shows, with Expo Go on Android or the Camera on an iPhone. The phone has to be on the same Wi-Fi as the computer.
-5. In the app, tap **Scan the code** and point it at the code on lastseen's **Your phone** page.
+In the app, **Start on this phone** begins a home that's only there. **I use lastseen on a computer** pairs with one: first set up Tailscale
+and the address in lastseen on the computer, under **Your phone** (steps 1 to 4). You can also begin on the phone and join a computer later.
 
-Expo Go is for trying it out: it needs `npx expo start` running. An app that installs by itself comes later (see the spec).
+**iPhone, or while working on the app:** install **Expo Go** from the store, run `npm install` and `npx expo start` in this folder, and scan
+the code it shows. The phone has to be on the same Wi-Fi, and this only works while `npx expo start` runs.
 
 ## Working on it
 

@@ -39,7 +39,7 @@ export default function Pair() {
   }
   const typed = () => {
     const link = readLink(address), at = link?.address ?? readAddress(address), with_ = (link?.code ?? code).trim();
-    if (!at) setProblem("That isn't an address lastseen can have. It starts with https and ends with ts.net.");
+    if (!at) setProblem("That isn't an address lastseen can have. It starts with https, like https://my-computer.tail1234.ts.net.");
     else if (!with_) setProblem("Type the code too.");
     else void go(at, with_);
   };
@@ -62,6 +62,7 @@ export default function Pair() {
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 120 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <T>On your computer, open lastseen, then <T style={{ fontWeight: "600" }}>Your phone</T>. Follow the steps there until it shows a code.</T>
+      {s.local && <Note><T kind="small">What's on this phone goes to that computer: {Object.keys(s.items).length} things, and your rooms. A room that's already there under the same name isn't made twice.</T></Note>}
       {problem && <Note tone="crit">{problem}</Note>}
       <Card>
         {scanning ? <>

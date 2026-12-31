@@ -15,7 +15,10 @@ export class Client {
 
   constructor(private address: string, private key: string | null, private go: typeof fetch = (...a) => fetch(...a), private patience = PATIENCE_MS) {}
 
-  async call(method: "GET" | "POST" | "PATCH", path: string, body?: string, opId?: string): Promise<Reply> {
+  /** Where a picture is, for whatever downloads it. */
+  picture = (sha: string) => ({ url: `${this.address}/api/photos/${sha}`, headers: { "X-Lastseen": "1", ...(this.key && { Authorization: `Bearer ${this.key}` }) } });
+
+  async call(method: "GET" | "POST" | "PATCH", path: string, body?: string | FormData, opId?: string): Promise<Reply> {
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), this.patience);
     try {
@@ -23,7 +26,7 @@ export class Client {
         method, body, signal: stop.signal, cache: "no-store", redirect: "error", credentials: "omit",
         headers: {
           Accept: "application/json", "X-Lastseen": "1", ...(this.key && { Authorization: `Bearer ${this.key}` }),
-          ...(body !== undefined && { "Content-Type": "application/json" }), ...(opId && { "X-Lastseen-Op": opId }),
+          ...(typeof body === "string" && { "Content-Type": "application/json" }), ...(opId && { "X-Lastseen-Op": opId }),
         },
       });
       const said = r.headers.get("date");

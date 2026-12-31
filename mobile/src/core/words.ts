@@ -22,7 +22,9 @@ export function said(change: Change, items: Record<string, Item>, places: Place[
     case "seen": return `${name(change.item)}: ${phrase(places, change.place)}`;
     case "not-here": return `${name(change.item)}: you looked, it's not there (${phrase(places, change.place)})`;
     case "add": return `New: ${change.name}`;
-    case "edit": return `${name(change.item)}: ${Object.keys(change.fields).join(" and ")} changed`;
+    case "place": return `New place: ${change.name}`;
+    case "photo": return `${name(change.item)}: a new photo`;
+    case "edit": return `${name(change.item)}: ${"archived" in change.fields ? (change.fields.archived ? "removed" : "back") : `${Object.keys(change.fields).join(" and ")} changed`}`;
     case "undo": return change.what ? `Undo “${said(change.what, items, places, real)}”` : "Undo";
   }
 }
