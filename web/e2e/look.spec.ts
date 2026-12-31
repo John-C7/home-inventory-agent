@@ -43,7 +43,10 @@ test("SC-063-03 every page is in the menu", async ({ page }, info) => {
     await nav.getByRole("link", { name: "Places" }).click();
     await expect(page.getByRole("heading", { name: "Places", level: 1 })).toBeVisible();
     await page.getByRole("button", { name: "Settings" }).click();
-    await expect(page.getByRole("region", { name: "Settings" })).toBeInViewport({ ratio: 1 });
+    const box = page.getByRole("region", { name: "Settings" });
+    await expect(box).toBeInViewport({ ratio: 1 });
+    for (const b of await box.locator(".popover-actions .btn").all()) expect(await b.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    await shot(page, info, "look-settings");
   }
   noErrors();
 });

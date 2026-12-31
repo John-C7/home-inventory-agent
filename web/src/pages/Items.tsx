@@ -73,10 +73,10 @@ function SeenWhen({ i, empty }: { i: Item; empty: string }) {
 }
 
 export function ItemsPage({ params }: { params: URLSearchParams }) {
-  useTitle("Items");
+  useTitle("All things");
   const { categories, places, changed, fail, toast, openAddItem, openAddMany, openLog } = useApp();
   const phone = useMedia("(max-width: 559.98px)");          // rows become cards
-  const narrow = useMedia("(max-width: 859.98px)");         // the category tree becomes chips
+  const narrow = useMedia("(max-width: 1039.98px)");         // the category tree becomes chips
   // Every filter is in the address (spec 029), so opening a thing and coming Back finds the same list.
   const [category, setCategoryState] = useState(params.get("category") ?? "");
   const [place, setPlaceState] = useState(params.get("location") ?? "");

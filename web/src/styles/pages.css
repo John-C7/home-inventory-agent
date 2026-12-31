@@ -24,7 +24,7 @@
     .two-col, .two-col.wide-left, .queues { grid-template-columns: minmax(0, 1fr); }
     .sticky { position: static; }
   }
-  @media (max-width: 859.98px) { .with-sidebar { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 1039.98px) { .with-sidebar { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 559.98px) {
     .field-row, .toolbar { grid-template-columns: minmax(0, 1fr); }
     .field.inline { flex-wrap: wrap; }
@@ -485,7 +485,7 @@
   .inspector-problems { margin: 0; padding-left: var(--space-5); color: var(--crit-ink); display: grid; gap: var(--space-1); }
   @media (min-width: 560px) and (max-width: 1039.98px) { .inspector-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
-  /* the place you tapped: a sheet along the bottom under 1100 px, a column beside the plan above (spec 031) */
+  /* the place you tapped: a sheet along the bottom under 1240 px, a column beside the plan above (spec 031) */
   .map-with-place { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
   .place-sheet {
     display: grid; align-content: start; min-width: 0; color: var(--ink); background: var(--surface);
@@ -505,9 +505,9 @@
   .place-sheet-close { width: 44px; height: 44px; }
   .sheet-grip { position: absolute; top: 4px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--line-strong); }
   .place-sheet-body { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-5); overscroll-behavior: contain; }
-  @media (max-width: 1099.98px) {
+  @media (max-width: 1239.98px) {
     .place-sheet {
-      position: fixed; left: 0; right: 0; bottom: 0; max-height: 72dvh; overflow: auto;
+      position: fixed; left: var(--rail); right: 0; bottom: 0; max-height: 72dvh; overflow: auto;
       border-radius: var(--r-xl) var(--r-xl) 0 0; border-bottom: 0; padding-bottom: env(safe-area-inset-bottom);
     }
     .place-sheet-head { padding-top: var(--space-3); }
@@ -517,7 +517,7 @@
   @media (max-width: 859.98px) {
     .place-sheet { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); padding-bottom: 0; max-height: calc(72dvh - var(--tabbar-h)); }
   }
-  @media (min-width: 1100px) {
+  @media (min-width: 1240px) {
     .map-with-place.has-place { grid-template-columns: minmax(0, 1fr) 25rem; align-items: start; }
     .place-sheet { position: sticky; top: calc(var(--bar-h) + var(--space-4)); max-height: calc(100dvh - 5.5rem); overflow: auto; border-radius: var(--r-lg); box-shadow: var(--shadow-1); }
   }
@@ -795,7 +795,7 @@
     background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
   }
   .item-cards li {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2);
+    display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-2);
     padding: var(--space-2) var(--space-2) var(--space-2) var(--space-1); border-bottom: 1px solid var(--line);
   }
   .item-cards li:last-child { border-bottom: 0; }

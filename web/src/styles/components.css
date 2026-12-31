@@ -12,6 +12,7 @@
   .skip-link:focus { top: var(--space-2); }
   /* a bar along the top of a phone, a menu down the side of a computer (spec 063) */
   #root { padding-left: var(--rail); }
+  #root:has(> .pair-screen) { padding-left: 0; }        /* no menu before a phone is paired */
   .topbar { z-index: var(--z-topbar); background: var(--surface); }
   .topbar-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
   .topbar-actions { display: flex; align-items: center; }
@@ -37,10 +38,10 @@
     }
     .topbar:has(.popover) { overflow: visible; }
     .topbar-head { padding-left: var(--space-3); }
-    .topbar-actions .btn { padding: 0; width: 32px; min-height: 32px; }
+    :is(.topbar-actions, .topbar-actions > .anchor) > .btn { padding: 0; width: 36px; min-height: 36px; }
     .topbar .popover { left: 0; right: auto; }
     .log-btn { flex: none; }
-    @media (pointer: coarse) { .nav a { min-height: 44px; } }
+    @media (pointer: coarse) { .nav a { min-height: 44px; } :is(.topbar-actions, .topbar-actions > .anchor) > .btn { width: 44px; min-height: 44px; } }
   }
   @media (max-width: 859.98px) {
     .topbar {
