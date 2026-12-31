@@ -47,7 +47,7 @@
       position: sticky; top: 0; min-height: var(--bar-h); padding: var(--space-1) var(--space-4);
       padding-top: max(var(--space-1), env(safe-area-inset-top)); border-bottom: 1px solid var(--line);
     }
-    .log-btn { display: none; }                  /* the bottom bar has Log */
+    .topbar .log-btn { display: none; }                  /* the bottom bar has Log */
   }
 
   .menu {

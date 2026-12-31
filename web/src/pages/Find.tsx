@@ -143,14 +143,32 @@ export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTM
         </div>
       </section>
 
+      {hand.length > 0 && !query && (
+        <section className="at-hand" aria-labelledby="at-hand">
+          <h2 id="at-hand">At hand</h2>
+          <ul className="hand-row">
+            {hand.map(({ item, pinned: kept, when }) => (
+              <li key={item.id}>
+                <button type="button" className="hand" onClick={() => setQ(item.name)} title={`Where is ${item.name}?`}>
+                  <ThingPlate item={item} />
+                  <span className="hand-name">{item.name}</span>
+                  <span className="hand-where">{item.location?.phrase ?? "not placed yet"}</span>
+                  {kept ? <span className="hand-when"><Icon name="star" size="sm" />pinned</span>
+                    : when && <span className="hand-when">{when}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {s?.sample && (
         <p className="callout sample-note" role="status">You're exploring the sample home, an invented flat.{" "}
           <a href="#/start">Start your own home</a> when you're ready: the sample is kept in a folder, not deleted.</p>
       )}
       {reminders.data && reminders.data.total > 0 && !query && (
         <p className="callout reminder-note" role="status">
-          <b>{reminders.data.total}</b> inventory {reminders.data.total === 1 ? "reminder" : "reminders"} due:{" "}
-          {reminders.data.items.slice(0, 3).map((r) => r.title).join(" · ")}.{" "}
+          <b>{reminders.data.total}</b> {reminders.data.total === 1 ? "reminder is" : "reminders are"} due, first: {reminders.data.items[0]?.title}.{" "}
           <a href="#/organise">Review in Organise →</a>
         </p>
       )}
@@ -211,24 +229,6 @@ export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTM
 
       {s && s.items > 0 && !query && (
         <>
-          {hand.length > 0 && (
-            <section className="at-hand" aria-labelledby="at-hand">
-              <h2 id="at-hand">At hand</h2>
-              <ul className="hand-row">
-                {hand.map(({ item, pinned: kept, when }) => (
-                  <li key={item.id}>
-                    <button type="button" className="hand" onClick={() => setQ(item.name)} title={`Where is ${item.name}?`}>
-                      <ThingPlate item={item} />
-                      <span className="hand-name">{item.name}</span>
-                      <span className="hand-where">{item.location?.phrase ?? "not placed yet"}</span>
-                      {kept ? <span className="hand-when"><Icon name="star" size="sm" />pinned</span>
-                        : when && <span className="hand-when">{when}</span>}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
           <section className="tiles" aria-label="Summary">
             <a className="tile" href="#/items"><b>{s.items}</b><span>tracked items</span></a>
             <a className="tile" href="#/history"><b>{s.seen_24h}</b><span>seen in the last 24 h</span></a>
