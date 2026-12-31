@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -93,7 +94,9 @@ def open_upload(data: bytes) -> Image.Image:
             raise PhotoError(413, "photo_too_large", "That picture is over 65 megapixels. Make it smaller first.")
         with _unpacking:
             return _upright(img)
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+    except PhotoError:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, zlib.error, Image.DecompressionBombError) as exc:
         raise PhotoError(415, "unsupported_photo",
                          "Upload a JPEG, PNG, WebP or HEIC image.") from exc
 
@@ -116,9 +119,11 @@ def store_image(root: Path, img: Image.Image) -> dict:
     if img.mode == "RGBA":
         suffix = ".webp"
         clean = Image.fromarray(np.asarray(img))        # pixels only: nothing in `info` comes along
-        clean.save(buf, format="WEBP", quality=84, method=6)
+        clean.save(buf, format="WEBP", quality=84, method=5)     # 6 takes up to 3 s for 1% fewer bytes
     else:
         suffix = ".jpg"
+        img = img.copy()
+        img.info = {}                                            # Pillow would write a JPEG's comment again
         img.save(buf, format="JPEG", quality=88, optimize=True)  # no exif= → no metadata written
     out = buf.getvalue()
     sha = hashlib.sha256(out).hexdigest()

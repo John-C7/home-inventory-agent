@@ -32,7 +32,7 @@ const hosted = {
   url: `http://127.0.0.1:${HOSTED}/api/health`, reuseExistingServer: false, timeout: 60_000,
 };
 const onSample = { baseURL: `http://127.0.0.1:${SAMPLE}` };
-const screens = /(look|plan|move|report|labels|closet|catalog|phone|settings)\.spec\.ts/;
+const screens = /(look|studio|plan|move|report|labels|closet|catalog|phone|settings)\.spec\.ts/;
 
 export default defineConfig({
   testDir: "./e2e",

@@ -1,3 +1,5 @@
+import { PictureVersions } from "../components/PictureVersions";
+import { studioFor } from "../lib/studio";
 import { useEffect, useRef, useState } from "react";
 import { api, useApi } from "../api";
 import { useApp } from "../app-context";
@@ -500,6 +502,8 @@ export function ItemPage({ id }: { id: string }) {
                 {(it.photo || it.cutout) && <Button size="sm" variant="ghost" onClick={() => void patch({ photo: null, picture: null, ...(it.wardrobe?.picture ? { wardrobe: { ...it.wardrobe, picture: null } } : {}) }, `Removed the photo of ${it.name}`, "photo")}>Remove</Button>}
                 <span className="small muted">Location data is removed from photos.</span>
               </div>
+              {(it.versions?.length ?? 0) > 1 && <PictureVersions item={it} />}
+              {it.in_collection && (it.photo || it.cutout) && <a className="small" href={studioFor([it.id])}>Make it a shop-style picture</a>}
             </div>
             {!it.garment && (
               <label className="field"><span>In the catalog <Saved show={saved === "collection"} /></span>

@@ -28,6 +28,7 @@ from . import labels as labels_module
 from . import nightly
 from . import phone_api
 from .guard import HOME_SCOPE, HomeOnly, LocalOnly, access_status, allowed_from_env, bearer
+from .studio_packs import MAX_ZIP
 from .photos import MAX_BYTES, SUFFIXES, PhotoError, find_blob, store_photo
 from .errors import AlreadySaved, DomainError
 from .service import World
@@ -181,8 +182,42 @@ class CollectionsIn(Exact):
 class VersionIn(Exact):
     """Another version of a thing's picture, uploaded before with POST /api/photos (spec 062)."""
     sha: str = Field(max_length=64)
-    kind: Literal["cutout", "improved"]
+    kind: Literal["cutout", "improved", "drawn"]
     show: StrictBool = True
+
+
+class StudioPackIn(Exact):
+    """Things to take to an AI app (spec 066)."""
+    items: list[str] = Field(min_length=1, max_length=10)                # studio_packs.MAX_PACK
+    together: StrictBool = False          # up to four on one sheet
+    whole: StrictBool = False             # the whole photo, not only the thing
+    app: Literal["photos", "claude"] = "photos"       # an app that makes photos, or Claude, which draws them in code
+    run: str | None = Field(default=None, pattern=r"^[0-9a-f]{8,32}$")    # packs made with one press, to find them again
+
+
+class KeepRow(Exact):
+    item: str = Field(max_length=120)
+    photo: str = Field(max_length=64)
+    picture: str | None = Field(default=None, max_length=64)
+    drawn: StrictBool = False             # a drawing by Claude, not a photo
+
+
+class DrawingsIn(Exact):
+    pack: str = Field(max_length=120)
+    code: str = Field(max_length=2_100_000)          # drawings.MAX_CODE and a little: the words there are better
+
+
+class KeepIn(Exact):
+    rows: list[KeepRow] = Field(min_length=1, max_length=60)
+
+
+class ShowRow(Exact):
+    item: str = Field(max_length=120)
+    show: str | None = Field(max_length=64)          # null: it had none
+
+
+class ShowIn(Exact):
+    rows: list[ShowRow] = Field(min_length=1, max_length=60)
 
 
 class ItemIn(Exact):
@@ -1330,6 +1365,45 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     @app.delete("/api/items/{iid}/pictures/{sha}")
     def remove_version(iid: str, sha: str):
         return world.remove_version(iid, sha)
+
+    # ── shop-style pictures, by way of your own AI app (spec 066) ────────────
+    @app.get("/api/studio")
+    def studio_home():
+        return world.studio_home()
+
+    @app.post("/api/studio/packs", status_code=201)
+    def studio_pack(body: StudioPackIn):
+        return world.studio_pack(body.model_dump())
+
+    @app.get("/api/studio/packs")
+    def studio_run(run: str):
+        return world.studio_run(run)
+
+    @app.get("/api/studio/packs/{pid}/files/{n}")
+    def studio_file(pid: str, n: int):
+        name, data = world.studio_file(pid, n)
+        return Response(data, media_type="image/jpeg", headers={"Content-Disposition": f'inline; filename="{name}"', "Cache-Control": "no-store"})
+
+    @app.get("/api/studio/packs/{pid}/zip")
+    def studio_zip(pid: str):
+        return Response(world.studio_zip(pid), media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="lastseen-{pid}.zip"', "Cache-Control": "no-store"})
+
+    @app.post("/api/studio/results", status_code=201)
+    def studio_results(file: UploadFile = File(...), pack: str | None = None, drawn: bool = False):
+        return world.studio_results(file.file.read(MAX_ZIP + 1), file.filename or "", pack, drawn)
+
+    @app.post("/api/studio/drawings")
+    def studio_drawings(body: DrawingsIn):
+        return world.studio_drawings(body.code, body.pack)
+
+    @app.post("/api/studio/accept", status_code=201)
+    def studio_accept(body: KeepIn):
+        return world.studio_accept(body.model_dump())
+
+    @app.post("/api/studio/show")
+    def studio_show(body: ShowIn):
+        return world.studio_show(body.model_dump())
 
     # ── photos ──────────────────────────────────────────────────────────────
     @app.post("/api/photos", status_code=201)

@@ -10,6 +10,7 @@ import { collectionWords, countOf } from "../lib/catalog";
 import { ALL, filterClothes, groupClothes } from "../lib/closet";
 import { usedDone, woreDone } from "../lib/copy";
 import { useTitle } from "../lib/route";
+import { studioFor } from "../lib/studio";
 import { undoCommit, useGate } from "../lib/undo";
 import type { CollectionAnswer, Garment } from "../types";
 
@@ -72,6 +73,7 @@ export function CollectionPage({ id }: { id: "shoes" | "desk" }) {
           <p className="muted">{things.length ? countOf(things.length, words) : "Nothing here yet"}{idle > 0 && things.length > 0 && `, ${idle} not ${id === "shoes" ? "worn" : "used"} for 60 days`}</p>
         </div>
         <CatalogNav at={words.hash} />
+        <a className="btn" href="#/studio">Improve pictures</a>
         <Button variant="primary" icon="camera" onClick={() => setAdding(true)}>Add from photos</Button>
       </header>
       {adding && <Suspense fallback={null}><ClosetAdd collection={id} onClose={() => setAdding(false)} /></Suspense>}
@@ -108,6 +110,7 @@ export function CollectionPage({ id }: { id: "shoes" | "desk" }) {
           <Button size="sm" variant="primary" busy={gate.busy("use")} onClick={use}>{id === "shoes" && day === "yesterday" ? "Wore yesterday" : words.verb}</Button>
           <Button size="sm" onClick={() => { setPlace(""); setMoving(true); }}>Move to…</Button>
           {id === "desk" && <Button size="sm" busy={gate.busy("off")} onClick={takeOff}>Take off the desk</Button>}
+          <a className="btn btn-small bar-wide" href={studioFor(ids)}>Improve pictures</a>
           <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>Clear</Button>
         </div>
       )}

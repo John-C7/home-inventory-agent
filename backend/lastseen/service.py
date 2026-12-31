@@ -26,6 +26,7 @@ from .changes import ChangesMixin
 from .catalog import CatalogMixin
 from .context import ContextMixin
 from .digitise import DigitiseMixin
+from .studio_packs import StudioMixin
 from .errors import DomainError
 from .events import EventsMixin
 from .history import HistoryMixin
@@ -183,7 +184,7 @@ def _wardrobe(value) -> dict | None:
 
 class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, HistoryMixin, EventsMixin,
             PlaceViewMixin, UndoMixin, LostModeMixin, BelongingsMixin, BulkMixin, ContextMixin, InventoryMixin, ReportMixin,
-            DigitiseMixin, CatalogMixin, StorageMixin, ChangesMixin, SaveGateMixin):
+            DigitiseMixin, CatalogMixin, StudioMixin, StorageMixin, ChangesMixin, SaveGateMixin):
     def __init__(self, data_dir: Path):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)

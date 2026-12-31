@@ -31,6 +31,7 @@ and iteration 6 (specs 036–039, 041+) can run alongside phases 6–7, because 
 | **A new look** | **063** | **Pictures first on every page, and every page in one menu** | ✅ **built** (2026-12-31) |
 | **The phone app on its own** | **064** | **A home that begins on the phone, works without a network and joins a computer later** | ✅ **built** (2026-12-31), not tried on a real phone yet |
 | **Several homes on a server** | **065** | **Accounts by invitation, a folder and an app for each home, and a container to run it** | ✅ **built** (2026-12-31), runs nowhere yet: the host is the owner's choice |
+| **Shop-style pictures** | **066** | **Photos out to your own AI app and back onto the right things, with what changed** | ✅ **built** (2026-12-31), with drawings by Claude; not tried in the Gemini, ChatGPT or Claude apps yet |
 | **Iteration 6** | **036, 038, 042, 044, 045** | **Containers, maintenance and consumables, trips, moving house, a seasonal swap** (see [below](#iteration-6-planned)) | **planned** (PROMPTS.md §11–19) |
 | 8 | 007–012 | Photo ingest, re-ID, detection, negative evidence, place recognition, splats | specified (PROMPTS-perception.md) |
 | 9 | 013 | gatehouse login: households, then OAuth for devices and a possible remote MCP | specified |

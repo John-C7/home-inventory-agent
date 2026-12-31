@@ -171,4 +171,4 @@ def test_what_belongs_to_the_computer(app):
     left = {p.split("/")[2] for _, p in changes if p not in only_here}
     assert left == {"agent", "categories", "checks", "closet", "collections", "containers", "context", "commits", "devices", "events", "integrations",
                     "items", "laundry", "lists", "loans", "locations", "lost", "outfits", "photos", "places", "plan", "put-back", "quick",
-                    "reminders", "routines", "setup", "sightings", "uses", "wardrobe"}
+                    "reminders", "routines", "setup", "sightings", "studio", "uses", "wardrobe"}

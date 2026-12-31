@@ -72,6 +72,7 @@ const PlacePage = page(() => import("./pages/PlacePage").then((m) => m.PlacePage
 const PlacesPage = page(() => import("./pages/Places").then((m) => m.PlacesPage));
 const ReportPage = page(() => import("./pages/Report").then((m) => m.ReportPage));
 const SettingsPage = page(() => import("./pages/Settings").then((m) => m.SettingsPage));
+const StudioPage = page(() => import("./pages/Studio").then((m) => m.StudioPage));
 const TodayPage = page(() => import("./pages/Today").then((m) => m.TodayPage));
 const WardrobePage = page(() => import("./pages/Wardrobe").then((m) => m.WardrobePage));
 
@@ -297,6 +298,7 @@ function pageFor(route: Route, searchRef: React.RefObject<HTMLInputElement | nul
   else if (path === "#/today") page = <TodayPage key={nav} params={params} />;
   else if (path === "#/catalog") page = <CatalogPage key={nav} />;
   else if (path === "#/shoes" || path === "#/desk") page = <CollectionPage key={nav} id={path === "#/shoes" ? "shoes" : "desk"} />;
+  else if (path === "#/studio") page = <StudioPage key={nav} params={params} />;
   else if (path === "#/wardrobe") page = <WardrobePage key={nav} params={params} />;
   else if (path === "#/map") page = <MapPage key={nav} params={params} />;
   else if (path === "#/lists") page = <ListsPage key={nav} />;

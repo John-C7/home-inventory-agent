@@ -83,7 +83,7 @@ export interface Item {
   in_collection?: CollectionId | null;
   picture?: string | null;
   cutout?: string | null;
-  versions?: { sha: string; kind: "photo" | "cutout" | "improved"; at: string | null; shown: boolean }[];
+  versions?: { sha: string; kind: "photo" | "cutout" | "improved" | "drawn"; at: string | null; shown: boolean; full?: string }[];
   tags: string[];
   aliases: string[];
   color: string;
@@ -517,6 +517,16 @@ export type CollectionId = "wardrobe" | "shoes" | "desk";
 export interface CollectionsAnswer { collections: { id: CollectionId; name: string; one: string; many: string; count: number; pictured: number; items: Lite[] }[] }
 /** GET /api/collections/{id}: the same rows the wardrobe has */
 export interface CollectionAnswer { id: CollectionId; name: string; one: string; many: string; period: string; from: string; to: string; things: Garment[] }
+/** Shop-style pictures (spec 066). */
+export interface StudioThing extends Lite {
+  improved: boolean;
+  /** the photo and cut-out it was added with, to compare with */
+  original: { name: string; category: string; color: string; photo: string | null; picture: string | null };
+}
+export interface StudioHome { things: StudioThing[] }
+export type StudioApp = "photos" | "claude";
+export interface StudioPack { id: string; app: StudioApp; together: boolean; instructions: string; files: { name: string; url: string }[]; zip: string; items: { id: string; tag: string; name: string; whole: boolean }[]; whole: boolean }
+
 export interface ClosetStatus { ready: boolean; why: string; download_bytes: number }
 
 export interface Garment {
