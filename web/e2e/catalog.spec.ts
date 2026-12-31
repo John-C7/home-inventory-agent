@@ -63,7 +63,7 @@ test("a thing gets on the desk from a photo, is used, moved and taken off", asyn
   await expect(plate).toHaveCount(0);
   await page.goto("/#/item/red-test-lamp");
   await expect(page.getByLabel("In the catalog")).toHaveValue("none");
-  await expect(page.locator(".thumb.cutout")).toBeVisible();
+  await expect(page.locator(".item-head .pic img.gp:not(.gp-photo)")).toBeVisible();
   expect((await page.request.patch("/api/items/red-test-lamp", { headers: H, data: { archived: true } })).ok()).toBe(true);
   expect(commit).toBeTruthy();
   noErrors();

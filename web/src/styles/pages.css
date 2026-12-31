@@ -78,7 +78,6 @@
   @media (max-width: 859.98px) { .item-head { grid-template-columns: 6rem minmax(0, 1fr); gap: var(--space-4); align-items: start; } }
   .item-head-main { display: grid; gap: var(--space-1); min-width: 0; }
   .thumb { width: 88px; height: 88px; object-fit: cover; border-radius: var(--r-md); border: 1px solid var(--line); }
-  .thumb.cutout { object-fit: contain; padding: 6px; background: var(--plate); }
   .photo { max-width: 100%; max-height: 260px; border-radius: var(--r-md); border: 1px solid var(--line); }
   .timeline { list-style: none; margin: 0; padding: 0 0 0 var(--space-2); }
   .tl { position: relative; padding: 0 0 var(--space-4) var(--space-6); border-left: 2px solid var(--line); }
@@ -311,7 +310,7 @@
   .catalog-nav a:hover { color: var(--ink); background: var(--surface-2); text-decoration: none; }
   .catalog-nav a[aria-current="page"] { color: var(--on-accent); background: var(--accent); }
   .cabinet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
-  .cabinet-part { display: grid; align-content: space-between; gap: var(--space-5); padding: var(--space-5) var(--space-6) 0; min-width: 0; border-top: 1px solid var(--line-strong); }
+  .cabinet-part { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--space-5); padding: var(--space-5) var(--space-6) 0; min-width: 0; border-top: 1px solid var(--line-strong); }
   .cabinet-part[data-kind="wardrobe"] { grid-column: 1 / -1; border-top: 0; }
   .cabinet-part[data-kind="desk"] { border-left: 1px solid var(--line-strong); }
   .cabinet-label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3); align-items: center; }
@@ -320,12 +319,12 @@
   .cabinet-label p { grid-row: 2; color: var(--ink-2); }
   .cabinet-label .btn { grid-row: 1 / 3; grid-column: 2; }
   .cabinet-empty { padding-bottom: var(--space-6); max-width: 46ch; }
-  .cabinet-things { list-style: none; margin: 0; padding: 0; display: grid; background: var(--plate); }
+  .cabinet-things { list-style: none; margin: 0; padding: 0; display: grid; align-content: end; background: var(--plate); }
   .cabinet-things a { display: block; border-radius: var(--r-sm); }
   .cabinet-things .gp { aspect-ratio: 1; height: auto; }
   .cabinet-things .gp-photo { border-radius: var(--r-sm); }
   /* clothes hang from a rail, each by its own hook */
-  [data-kind="wardrobe"] .cabinet-things { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--space-4); margin-inline: calc(-1 * var(--space-6)); padding: 0 var(--space-6) var(--space-6); border-top: 5px solid var(--plate-line); }
+  [data-kind="wardrobe"] .cabinet-things { align-content: start; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--space-4); margin-inline: calc(-1 * var(--space-6)); padding: 0 var(--space-6) var(--space-6); border-top: 5px solid var(--plate-line); }
   [data-kind="wardrobe"] .cabinet-things li { padding-top: 1.25rem; background: linear-gradient(var(--plate-line), var(--plate-line)) 50% 0 / 2px 1.5rem no-repeat; }
   /* shoes stand on two boards */
   [data-kind="shoes"] .cabinet-things, [data-kind="desk"] .cabinet-things { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-inline: calc(-1 * var(--space-6)); padding-inline: var(--space-4); align-items: end; }
@@ -781,7 +780,6 @@
   .track-uses { padding: 0 var(--space-1); }
   @media (max-width: 559.98px) {
     .details-edit { grid-template-columns: minmax(0, 1fr); }
-    .item-head .thumb { width: 64px; height: 64px; }
   }
 
   /* items: count, sort and "show archived"; cards on a phone; per-row actions */
