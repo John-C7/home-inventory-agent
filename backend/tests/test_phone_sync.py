@@ -166,7 +166,7 @@ def test_a_copy_kept_up_to_date_equals_a_fresh_one(client, world):
     mine = copy_of(client)
     assert mine["full"] and mine["since"] is None and mine["head"] == world.repo.head() and len(mine["items"]) > 20
     nothing = client.get("/api/changes", params={"since": mine["head"]}).json()
-    assert nothing == {"since": mine["head"], "head": mine["head"], "shape": 2, "full": False, "items": [], "gone": [], "places": None,
+    assert nothing == {"since": mine["head"], "head": mine["head"], "shape": 3, "full": False, "items": [], "gone": [], "places": None,
                        "categories": None, "lists": None, "routines": None}
     moved = see(client, location="office").json()["commit"]
     new = client.get("/api/changes", params={"since": mine["head"]}).json()

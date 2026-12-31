@@ -28,9 +28,11 @@ test("SC-067-08 details while adding, buy again, share, a pack that names it, an
   await expect(product.getByRole("link", { name: "Buy again" })).toHaveAttribute("href", SAMBA);
   await product.getByRole("button", { name: "Share" }).click();
   expect(await page.evaluate(() => (window as unknown as { shared: { text: string }[] }).shared[0].text)).toBe(`${name}: Adidas\nProduct code B75806\n${SAMBA}`);
-  await product.getByLabel("Shop link").fill("https://other.example.org/like");
+  await product.getByLabel("Shop link").fill("other.example.org/like");
+  await product.getByLabel("Product code").fill("B75806-2");            // leaving this field saves too: neither may undo the other
   await product.getByRole("button", { name: "Add", exact: true }).click();
   await product.getByRole("button", { name: "other.example.org has only a similar one" }).click();
+  await expect(product.getByLabel("Product code")).toHaveValue("B75806-2");
   await expect(product.getByText("similar", { exact: true })).toBeVisible();
   await noSideways(page);
   await product.scrollIntoViewIfNeeded();
