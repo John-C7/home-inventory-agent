@@ -116,10 +116,10 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
               <div className="field"><span className="label">Photos in one message</span>
                 <Segmented label="Photos in one message" value={sizes.includes(size) ? size : "4"} onChange={setSize} options={sizes.map((id) => ({ id, label: id }))} />
                 <p className="muted small">{claude ? "Fewer in a message leaves more care for each. Choose 1 for a print you love." : "Gemini makes up to 4 pictures from a message, or 10 on its Pro and Ultra plans. Choose 1 if an app mixes them up."}</p></div>)}
-            <label className="check"><input type="checkbox" checked={whole} onChange={(e) => setWhole(e.target.checked)} /> Send the whole photo
-              <span className="muted small">Off, the room behind is cut away first. Turn it on if a sleeve or strap goes missing.</span></label>
-            <label className="check"><input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} /> Include product details
-              <span className="muted small">Brand, model, material, code and shop link, so the app knows what it's looking at. {here.length ? known ? `${known} of ${here.length} ${here.length === 1 ? "has" : "have"} some. ` : "None of these has any yet: add them on a thing's page. " : ""}Never where it is or what you paid.</span></label>
+            <label className="check"><input type="checkbox" checked={whole} onChange={(e) => setWhole(e.target.checked)} />
+              <span className="check-words">Send the whole photo <span className="muted small">Off, the room behind is cut away first. Turn it on if a sleeve or strap goes missing.</span></span></label>
+            <label className="check"><input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} />
+              <span className="check-words">Include product details <span className="muted small">Brand, model, material, code and shop link, so the app knows what it's looking at. {here.length ? known ? `${known} of ${here.length} ${here.length === 1 ? "has" : "have"} some. ` : "None of these has any yet: add them on a thing's page. " : ""}Never where it is or what you paid.</span></span></label>
             <div className="form-actions"><Button variant="primary" busy={busy} disabled={!here.length} hint="Choose something first" onClick={() => void make()}>
               {parts.length > 1 ? `Make ${parts.length} packs` : "Make the pack"}</Button></div>
           </section>

@@ -131,8 +131,8 @@ function FindDialog({ item, onClose }: { item: Item; onClose: () => void }) {
         <p className="small">Gemini, ChatGPT or Claude, with web search on. What you paste goes to that app, under its own privacy rules.</p>
         {(item.photo || item.cutout) && <div className="row"><Button busy={busy} onClick={() => void save()}>Save its photo</Button>
           {whole && <span className="small muted">It's the whole photo, with the room in it.</span>}</div>}
-        {known && <label className="check"><input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} /> Include product details
-          <span className="muted small">Brand, model, material and code. Never where it is or what you paid.</span></label>}
+        {known && <label className="check"><input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} />
+          <span className="check-words">Include product details <span className="muted small">Brand, model, material and code. Never where it is or what you paid.</span></span></label>}
         <FindInShops items={[item.id]} details={details} />
       </div>
     </Dialog>
