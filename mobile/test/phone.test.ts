@@ -260,11 +260,13 @@ describe("SC-061-02 a phone that can't write or read just now", () => {
     store.fails = null;
     await later.open();
     expect(later.state).toMatchObject({ ready: true, problem: null, ops: [{ change: { item: "wallet" } }] });
-    store.kept.set("outbox", "{broken");
+    const row = [...store.kept.keys()].find((k) => k.startsWith("op:"))!;
+    store.kept.set(row, "{broken");
     const broken = new Phone(store, secrets, newId, net.fetch);
     await broken.open();
     expect(broken.state.ops).toEqual([]);
-    expect(store.kept.get("outbox.unreadable")).toBe("{broken");
+    expect(store.kept.get(`unreadable:${row}`)).toBe("{broken");
+    expect(Object.keys(broken.state.items).length).toBeGreaterThan(20);
   });
   it("knows after a restart when it last heard from the computer", async () => {
     let t = new Date("2026-12-01T10:00:00Z");

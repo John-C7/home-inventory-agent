@@ -4,11 +4,18 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import type { Store } from "../src/core/phone";
+import type { Secrets, Store } from "../src/core/phone";
 
 /** A plain request. Not `fetch`: React Native's test environment has one of its own that goes nowhere. */
-const real = (url: string, init: RequestInit = {}): Promise<Response> => new Promise((done, failed) => {
-  const headers = Object.fromEntries(new Headers(init.headers).entries()), body = init.body as string | undefined;
+const real = async (url: string, init: RequestInit = {}): Promise<Response> => {
+  if (!(init.body instanceof FormData)) return plain(url, init);
+  const form = new Response(init.body), type = form.headers.get("content-type")!;
+  const headers = new Headers(init.headers);
+  headers.set("Content-Type", type);
+  return plain(url, { ...init, headers, body: Buffer.from(await form.arrayBuffer()) });
+};
+const plain = (url: string, init: RequestInit = {}): Promise<Response> => new Promise((done, failed) => {
+  const headers = Object.fromEntries(new Headers(init.headers).entries()), body = init.body as string | Buffer | undefined;
   const req = http.request(url, { method: init.method ?? "GET", headers: { ...headers, ...(body !== undefined && { "Content-Length": Buffer.byteLength(body) }) } }, (r) => {
     const parts: Buffer[] = [];
     r.on("data", (d: Buffer) => parts.push(d)).on("end", () => {
@@ -59,11 +66,16 @@ export type Computer = Awaited<ReturnType<typeof startComputer>>;
 /** fetch, the way a request looks when Tailscale passes it on from a phone. `lose`: what goes wrong on the way. */
 export function network() {
   const net_ = {
-    lose: null as null | "request" | "answer" | "crash" | "request-crash", before: null as null | ((path: string) => Promise<void> | void), sent: [] as { method: string; path: string; op: string | null; body: string | null }[],
+    lose: null as null | "request" | "answer" | "crash" | "request-crash", before: null as null | ((path: string) => Promise<void> | void), /** How many more changes get through. */
+    only: null as null | number,
+    /** Paths the computer has a crash on. */
+    crash: null as null | RegExp, sent: [] as { method: string; path: string; op: string | null; body: string | null }[],
     fetch: (async (url: string, init: RequestInit = {}) => {
       if (net_.lose === "request") throw new TypeError("Network request failed");
       await net_.before?.(new URL(url).pathname);
       if (net_.lose === "request-crash" && init.method !== "GET") return new Response(JSON.stringify({ error: "internal", detail: "Something went wrong." }), { status: 500 });
+      if (net_.crash?.test(url) && init.method !== "GET") return new Response(JSON.stringify({ error: "internal", detail: "Something went wrong." }), { status: 500 });
+      if (net_.only !== null && init.method !== "GET" && net_.only-- <= 0) { net_.only = 0; throw new TypeError("Network request failed"); }
       const headers = new Headers(init.headers);
       headers.set("X-Forwarded-For", "100.64.0.9");
       net_.sent.push({ method: init.method ?? "GET", path: new URL(url).pathname, op: headers.get("X-Lastseen-Op"), body: (init.body as string) ?? null });
@@ -76,11 +88,22 @@ export function network() {
   return net_;
 }
 
-export class Memory implements Store {
+export class Memory implements Store, Secrets {
   kept = new Map<string, string>();
   /** What goes wrong with it. */
   fails: null | "get" | "set" = null;
   get = async (k: string) => { if (this.fails === "get") throw new Error("locked"); return this.kept.get(k) ?? null; };
   set = async (k: string, v: string) => { if (this.fails === "set") throw new Error("full"); this.kept.set(k, v); };
   remove = async (k: string) => { this.kept.delete(k); };
+  all = async () => { if (this.fails === "get") throw new Error("locked"); return Object.fromEntries(this.kept); };
+  /** How much was written, and in how many rows. */
+  wrote = { rows: 0, bytes: 0 };
+  write = async (changes: Record<string, string | null>) => {
+    if (this.fails === "set") throw new Error("full");
+    for (const [k, v] of Object.entries(changes)) {
+      this.wrote.rows++;
+      this.wrote.bytes += v?.length ?? 0;
+      if (v === null) this.kept.delete(k); else this.kept.set(k, v);
+    }
+  };
 }

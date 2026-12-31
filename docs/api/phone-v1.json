@@ -54,6 +54,20 @@
     "title": "AlreadySaved",
     "type": "object"
    },
+   "Body_closet_digitise_api_closet_digitise_post": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "title": "File",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_closet_digitise_api_closet_digitise_post",
+    "type": "object"
+   },
    "Body_upload_photo_api_photos_post": {
     "properties": {
      "file": {
@@ -199,7 +213,7 @@
    },
    "Changes": {
     "additionalProperties": false,
-    "description": "`full`: throw the old copy away first. A list that is null hasn't changed.",
+    "description": "`full`: throw the old copy away first. A list that is null hasn't changed. `shape`: when it isn't your copy's, ask again without\n`since`, because things may have gained a field.",
     "properties": {
      "categories": {
       "anyOf": [
@@ -279,6 +293,10 @@
       ],
       "title": "Routines"
      },
+     "shape": {
+      "title": "Shape",
+      "type": "integer"
+     },
      "since": {
       "anyOf": [
        {
@@ -294,6 +312,7 @@
     "required": [
      "since",
      "head",
+     "shape",
      "full",
      "items",
      "gone",
@@ -350,6 +369,40 @@
      "yours"
     ],
     "title": "Clash",
+    "type": "object"
+   },
+   "Digitised": {
+    "additionalProperties": true,
+    "description": "`picture` is the cut-out, null when nothing could be cut out. `photo` is null for a picture that came already cut out.",
+    "properties": {
+     "photo": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Photo"
+     },
+     "picture": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Picture"
+     }
+    },
+    "required": [
+     "photo",
+     "picture"
+    ],
+    "title": "Digitised",
     "type": "object"
    },
    "Failed": {
@@ -1485,6 +1538,24 @@
     "title": "PlaceNow",
     "type": "object"
    },
+   "PlacesSaved": {
+    "additionalProperties": true,
+    "description": "`ids`: each row's `key` to the place's id. A place that was there already keeps its id, so sending this twice is harmless.",
+    "properties": {
+     "ids": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "title": "Ids",
+      "type": "object"
+     }
+    },
+    "required": [
+     "ids"
+    ],
+    "title": "PlacesSaved",
+    "type": "object"
+   },
    "PurchaseIn": {
     "properties": {
      "currency": {
@@ -1938,6 +2009,24 @@
     "title": "Seen",
     "type": "object"
    },
+   "SetupPlacesIn": {
+    "properties": {
+     "places": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "maxItems": 300,
+      "title": "Places",
+      "type": "array"
+     }
+    },
+    "required": [
+     "places"
+    ],
+    "title": "SetupPlacesIn",
+    "type": "object"
+   },
    "SightingIn": {
     "additionalProperties": false,
     "properties": {
@@ -2204,6 +2293,71 @@
      }
     },
     "summary": "Check"
+   }
+  },
+  "/api/closet/digitise": {
+   "post": {
+    "operationId": "closet_digitise_api_closet_digitise_post",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "collection",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Collection"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Lastseen",
+      "required": true,
+      "schema": {
+       "const": "1",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_closet_digitise_api_closet_digitise_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Digitised"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
+     }
+    },
+    "summary": "Closet Digitise"
    }
   },
   "/api/commits/{sha}/undo": {
@@ -2955,6 +3109,55 @@
      }
     },
     "summary": "Do Search"
+   }
+  },
+  "/api/setup/places": {
+   "post": {
+    "operationId": "setup_places_api_setup_places_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Lastseen",
+      "required": true,
+      "schema": {
+       "const": "1",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SetupPlacesIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlacesSaved"
+        }
+       }
+      },
+      "description": "It worked"
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failed"
+        }
+       }
+      },
+      "description": "It didn't. Below 500 nothing was changed. From 500 on it may have been: send it again with the same id"
+     }
+    },
+    "summary": "Setup Places"
    }
   },
   "/api/sightings": {

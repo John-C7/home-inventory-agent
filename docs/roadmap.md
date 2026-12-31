@@ -29,6 +29,7 @@ and iteration 6 (specs 036–039, 041+) can run alongside phases 6–7, because 
 | **The phone app** | **061** | **A React Native app that finds and logs without the computer, and catches up later** | ✅ **first version built** (2026-12-29), not tried on a real phone yet |
 | **The catalog** | **062** | **Wardrobe, shoe rack and desk in pictures, with versions of each picture** | ✅ **built** (2026-12-31) |
 | **A new look** | **063** | **Pictures first on every page, and every page in one menu** | ✅ **built** (2026-12-31) |
+| **The phone app on its own** | **064** | **A home that begins on the phone, works without a network and joins a computer later** | ✅ **built** (2026-12-31), not tried on a real phone yet |
 | **Iteration 6** | **036, 038, 042, 044, 045** | **Containers, maintenance and consumables, trips, moving house, a seasonal swap** (see [below](#iteration-6-planned)) | **planned** (PROMPTS.md §11–19) |
 | 8 | 007–012 | Photo ingest, re-ID, detection, negative evidence, place recognition, splats | specified (PROMPTS-perception.md) |
 | 9 | 013 | gatehouse login: households, then OAuth for devices and a possible remote MCP | specified |

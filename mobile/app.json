@@ -7,20 +7,46 @@
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
-    "backgroundColor": "#f6f4ef",
+    "backgroundColor": "#f1f4f4",
     "android": {
       "package": "app.lastseen.phone",
-      "adaptiveIcon": { "backgroundColor": "#1e1a17", "foregroundImage": "./assets/adaptive.png" },
+      "adaptiveIcon": {
+        "backgroundColor": "#1e1a17",
+        "foregroundImage": "./assets/adaptive.png"
+      },
       "allowBackup": false,
-      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
     },
-    "ios": { "bundleIdentifier": "app.lastseen.phone" },
-    "web": { "output": "single" },
+    "ios": {
+      "bundleIdentifier": "app.lastseen.phone"
+    },
+    "web": {
+      "output": "single"
+    },
     "plugins": [
       "expo-router",
       "expo-secure-store",
       "expo-sqlite",
-      ["expo-camera", { "cameraPermission": "To scan the pairing code on your computer.", "microphonePermission": false, "recordAudioAndroid": false }]
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "To scan the pairing code on your computer.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "To choose a picture of a thing.",
+          "cameraPermission": "To photograph your things.",
+          "microphonePermission": false
+        }
+      ]
     ]
   }
 }

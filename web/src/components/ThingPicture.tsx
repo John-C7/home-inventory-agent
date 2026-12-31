@@ -1,4 +1,4 @@
-import { colourHex, isDark } from "../lib/closet";
+import { colourHex, colourIn, isDark } from "../lib/colours";
 import { artFor } from "../lib/thingArt";
 
 export type Pictured = { name: string; category: string; color: string; photo: string | null; picture?: string | null; garment?: boolean };
@@ -11,7 +11,7 @@ export function ThingPicture({ item }: { item: Pictured }) {
     return <img className={item.picture ? "gp" : "gp gp-photo"} src={`/api/photos/${src}`} alt="" width={240} height={240} loading="lazy" decoding="async" />;
   }
   const { kind, art } = artFor(item.name, item.category, item.garment);
-  const hex = colourHex(item.color);
+  const hex = colourHex(item.color) ?? colourIn(item.name);
   const tone = !hex ? "plain" : isDark(hex) ? "dark" : "light";
   return (
     <svg className="gp gp-art" data-tone={tone} viewBox="0 0 100 100" aria-hidden="true" focusable="false">

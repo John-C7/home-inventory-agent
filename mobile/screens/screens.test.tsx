@@ -4,13 +4,23 @@ import { type Computer, network, startComputer } from "../test/computer";
 /** Spec 061: the screens, by what's on them, against the real backend. */
 const mockKept = new Map<string, string>();
 jest.mock("../src/ui/storage", () => {
-  const make = (p: string) => ({
-    get: async (k: string) => mockKept.get(p + k) ?? null,
-    set: async (k: string, v: string) => { mockKept.set(p + k, v); },
-    remove: async (k: string) => { mockKept.delete(p + k); },
-  });
-  return { store: make("s:"), secrets: make("k:") };
+  const name = (k: string) => "k:" + k;
+  return {
+    store: {
+      all: async () => Object.fromEntries([...mockKept].filter(([k]) => k.startsWith("s:")).map(([k, v]) => [k.slice(2), v])),
+      write: async (changes: Record<string, string | null>) => { for (const [k, v] of Object.entries(changes)) if (v === null) mockKept.delete("s:" + k); else mockKept.set("s:" + k, v); },
+    },
+    secrets: { get: async (k: string) => mockKept.get(name(k)) ?? null, set: async (k: string, v: string) => { mockKept.set(name(k), v); }, remove: async (k: string) => { mockKept.delete(name(k)); } },
+  };
 });
+jest.mock("../src/ui/files", () => ({ files: {
+  take: async () => "taken.jpg", part: async () => null, drop: async () => undefined, kept: async () => [], seen: async () => [], fetch: async () => false, forget: async () => undefined,
+  uri: (_: string, n: string) => `file:///${n}`, clear: async () => undefined,
+} }));
+jest.mock("expo-image-picker", () => ({
+  requestCameraPermissionsAsync: async () => ({ granted: true }), launchCameraAsync: async () => ({ canceled: false, assets: [{ uri: "file:///shot.jpg" }] }), launchImageLibraryAsync: async () => ({ canceled: true, assets: null }),
+}));
+jest.mock("expo-font", () => ({ useFonts: () => [true, null] }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
 let mockQr: (e: { data: string }) => void = () => undefined;
 jest.mock("expo-camera", () => ({
@@ -38,9 +48,39 @@ const until = async (check: () => Promise<boolean>) => {
 };
 const seenAt = async (id: string) => (await computer.api("GET", `/api/items/${id}`)).last_seen.location;
 
+const { phone: thePhone } = jest.requireActual("../src/ui/phone") as typeof import("../src/ui/phone");
+
+it("SC-064-01 and 02: start on this phone, fill the shoe rack, move a pair, make a place, and start over", async () => {
+  net.lose = "request";
+  await renderRouter("./src/app");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Start on this phone" })).toBeTruthy());
+  await press("Start on this phone");
+  await press("Kitchen");                                         // off again
+  await press("Start");
+  await waitFor(() => expect(screen.getByLabelText("Where did I last see…")).toBeTruthy());
+  expect(thePhone.state.places.map((p) => p.name)).not.toContain("Kitchen");
+  await act(async () => { fireEvent.press(screen.getByRole("tab", { name: /Catalog/ })); });
+  await press(/^Shoe rack, 0 pairs/);
+  await press("Add one");
+  await act(async () => { fireEvent.changeText(screen.getByLabelText("What is it?"), "Climbing pair"); });
+  await press("Take a photo");
+  await waitFor(() => expect(screen.getByLabelText("The photo")).toBeTruthy());
+  await press(/^Shoe rack/);
+  await waitFor(() => expect(Object.values(thePhone.state.items)).toMatchObject([{ name: "Climbing pair", category: "footwear", photo: "here:taken.jpg" }]));
+  await waitFor(() => expect(screen.getByRole("button", { name: /Climbing pair/ })).toBeTruthy());
+  await press(/Climbing pair/);
+  await press("It's somewhere else");
+  await press(/^Entry table/);
+  await waitFor(() => expect(screen.getByText("Entry table, Hall")).toBeTruthy());
+  await act(async () => { await thePhone.leave(); });
+  expect([...mockKept.keys()]).toEqual([]);
+  net.lose = null;
+});
+
 it("SC-061-01 to 06: pair, find, log, undo, add and work offline", async () => {
   await renderRouter("./src/app");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Scan the code" })).toBeTruthy());       // nothing else without a computer
+  await waitFor(() => expect(screen.getByRole("button", { name: "I use lastseen on a computer" })).toBeTruthy());
+  await press("I use lastseen on a computer");
   await press("Scan the code");
   await act(async () => mockQr({ data: "https://example.com" }));
   expect(screen.getByText(/not lastseen's pairing code/)).toBeTruthy();

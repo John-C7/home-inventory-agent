@@ -6,6 +6,7 @@ from .closet import picture_of
 from .errors import DomainError
 from .worldrepo import SAFE_REV, WorldBusyError
 
+PHONE_SHAPE = 2      # raise it when a copy gains a field: a phone that has an older shape then asks for everything once (spec 064)
 LISTS = {"categories.yaml": "categories", "locations.yaml": "places", "lists.yaml": "lists", "routines.yaml": "routines"}
 
 
@@ -38,7 +39,7 @@ class ChangesMixin:
             touched = set() if full else {f for r in rows for f in r["files"]}
             ids = {f[len("items/"):-len(".yaml")] for f in touched if f.startswith("items/")}
             docs = self.store.items(include_archived=True) if full else [d for d in map(self.store.item, sorted(ids)) if d]
-            out: dict = {"since": None if full else since, "head": head, "full": full, "items": [self._phone_item(d) for d in docs],
+            out: dict = {"since": None if full else since, "head": head, "shape": PHONE_SHAPE, "full": full, "items": [self._phone_item(d) for d in docs],
                          "gone": sorted(ids - {d["id"] for d in docs})}
             for file, key in LISTS.items():
                 out[key] = getattr(self, f"_phone_{key}")() if full or file in touched else None

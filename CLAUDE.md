@@ -3,7 +3,7 @@
 Home object memory: catalogue + places + git-versioned sightings + search + a probabilistic locator,
 plus a 2D floor plan, a usage tracker, a wardrobe, checklists, events, a browsable commit history, habits learnt from
 history and an assistant pack (one file for a phone's AI chat, and its journal imported back), with a React dashboard.
-Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 037, 039–041, 043, and 046–063 are built;
+Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 037, 039–041, 043, and 046–064 are built;
 015, 019 and 022 were retired by 048; 024–026 are planned, and iteration 6 reserves 036, 038, 042, 044 and 045 with no spec folder
 yet: see `docs/roadmap.md`). `docs/architecture.md` explains the modules iteration by iteration; read its "Iteration 5"
 section before changing undo, lost mode, loans, bulk add or the web shell, and "Iteration 6, first slice" before changing
@@ -93,6 +93,9 @@ patterns, the pack, the journal import or Get started.
 - The phone app is `mobile/` (061, ADR-0033). `src/core` has no React Native in it and is tested against the real backend. A change is written to the
   outbox before anything is sent, and its request never changes after the first try. Its colours are `web/src/styles/tokens.css`'s. Packages come in with
   `npx expo install`.
+- A phone may have no computer (064): `state.local`. Never ask for `state.computer` before showing something. Places come from `state.places`,
+  not from the copy. A new field on a phone's item means a higher `PHONE_SHAPE` in `changes.py`. Drawings: change `web/src/lib/{colours,garmentArt,thingArt}.ts`
+  and copy them to `mobile/src/art/`.
 - Every photo field uses `PhotoPick` (camera on a touch screen, choosing everywhere).
 - Light by default (053): no blur, transitions or animations (SC-053-15 fails on them), and a new page is loaded with `page(…)` in `App.tsx`.
 - On paper: `.no-print` hides, `@media print` is in `utilities.css`.

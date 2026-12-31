@@ -17,6 +17,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 from pydantic.json_schema import models_json_schema
 
+from .taxonomy import default_categories
+
 VERSION = 1
 FILE = Path(__file__).resolve().parents[2] / "docs" / "api" / f"phone-v{VERSION}.json"
 
@@ -109,9 +111,11 @@ class RoutineCopy(_Exact):
 
 
 class Changes(_Exact):
-    """`full`: throw the old copy away first. A list that is null hasn't changed."""
+    """`full`: throw the old copy away first. A list that is null hasn't changed. `shape`: when it isn't your copy's, ask again without
+    `since`, because things may have gained a field."""
     since: str | None
     head: str
+    shape: int
     full: bool
     items: list[ItemCopy]
     gone: list[str]
@@ -138,6 +142,17 @@ class AlreadySaved(_Exact):
 class ItemSaved(Saved):
     id: str
     name: str
+
+
+class PlacesSaved(_Answer):
+    """`ids`: each row's `key` to the place's id. A place that was there already keeps its id, so sending this twice is harmless."""
+    ids: dict[str, str]
+
+
+class Digitised(_Answer):
+    """`picture` is the cut-out, null when nothing could be cut out. `photo` is null for a picture that came already cut out."""
+    photo: str | None
+    picture: str | None
 
 
 class Match(_Answer):
@@ -228,6 +243,8 @@ CALLS: dict[tuple[str, str], tuple[type[BaseModel] | None, bool]] = {
     ("/api/commits/{sha}/undo", "post"): (Saved, True),
     ("/api/lists/{lid}/pack", "post"): (Saved, True),
     ("/api/routines/{rid}/run", "post"): (Saved, True),
+    ("/api/setup/places", "post"): (PlacesSaved, False),
+    ("/api/closet/digitise", "post"): (Digitised, False),
     ("/api/photos", "post"): (PhotoSaved, False),
     ("/api/photos/{sha}", "get"): (None, False),
 }
@@ -236,6 +253,7 @@ OP = {"name": "X-Lastseen-Op", "in": "header", "required": False,
                      "answer is AlreadySaved.",
       "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{16,64}$"}}
 HEADER = {"name": "X-Lastseen", "in": "header", "required": True, "schema": {"type": "string", "const": "1"}}
+START = Path(__file__).resolve().parents[2] / "mobile" / "src" / "core" / "start.json"
 REF = "#/components/schemas/"
 
 
@@ -296,6 +314,12 @@ def _used(paths: dict, schemas: dict) -> dict:
     return {name: schemas[name] for name in sorted(found)}
 
 
+def start() -> str:
+    """What a home begins with, for a phone that begins without a computer (spec 064)."""
+    keep = ("id", "name", "parent", "icon", "keywords")
+    return json.dumps({"categories": [{k: c[k] for k in keep} for c in default_categories()]}, indent=1, ensure_ascii=False) + "\n"
+
+
 def text(app) -> str:
     return json.dumps(describe(app), indent=1, ensure_ascii=False, sort_keys=True) + "\n"
 
@@ -309,5 +333,6 @@ if __name__ == "__main__":
         app = create_app(Path(tmp) / "data")
         FILE.parent.mkdir(parents=True, exist_ok=True)
         FILE.write_text(text(app), encoding="utf-8", newline="\n")
+        START.write_text(start(), encoding="utf-8", newline="\n")
         app.state.world.store.close()
-    print(f"Wrote {FILE}")
+    print(f"Wrote {FILE} and {START}")
