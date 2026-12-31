@@ -4,8 +4,10 @@ import { useApp } from "../app-context";
 import { AnswerCard } from "../components/AnswerCard";
 import { PlaceAnswerCard } from "../components/PlaceAnswerCard";
 import { QuickLog } from "../components/QuickLog";
+import { ThingPlate } from "../components/ThingPicture";
 import { Button, Chip, EmptyState, ErrorState, Icon, Kbd, Mono, Skeleton } from "../components/ui";
 import { ago } from "../format";
+import { atHand } from "../lib/atHand";
 import { clearRecent, loadRecent, saveRecent } from "../lib/recentSearches";
 import { setParam, useTitle } from "../lib/route";
 import { readPref } from "../lib/theme";
@@ -14,7 +16,6 @@ import type { HotItem, RemindersResponse, SearchResponse, Summary } from "../typ
 
 /** Shown only while you track nothing yet (spec 030): afterwards the chips are your own things. */
 const EXAMPLES = ["where are my keys", "charger", "things in the bag", "passport", "watch"];
-const MAX_RECENT_CHIPS = 6;
 
 export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTMLInputElement | null>; params: URLSearchParams }) {
   useTitle("Find");
@@ -84,9 +85,8 @@ export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTM
   const hits = query ? results.data : undefined;
   const stale = !!query && (results.loading || debounced !== q || opening);
   const pinned = s?.pinned ?? [];
-  const recent = (s?.recent_items ?? []).filter((r) => !r.pinned).slice(0, MAX_RECENT_CHIPS);
-  const recentIds = new Set(recent.map((r) => r.id));
-  const hotChips = (hot.data ?? []).filter((h) => !h.pinned && h.hot_score > 0 && !recentIds.has(h.id)).slice(0, 5);
+  const recent = (s?.recent_items ?? []).filter((r) => !r.pinned).slice(0, 2);
+  const hand = atHand(pinned, s?.recent_items ?? [], hot.data ?? []);
   const own = [...pinned.map((p) => p.name), ...recent.map((r) => r.name)];
   const placeholder = own.length ? `${own.slice(0, 2).map((n) => n.toLowerCase()).join(", ")}, or “the bag”…` : "a thing, or a place like “the bag”";
   const showRecentSearches = focused && !q && recentSearches.length > 0;
@@ -137,46 +137,28 @@ export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTM
           <div className="chips" aria-label="Try">
             {EXAMPLES.map((ex) => <Chip key={ex} onClick={() => setQ(ex)}>{ex}</Chip>)}
           </div>
-        ) : (pinned.length > 0 || recent.length > 0 || hotChips.length > 0) && (
-          <div className={query ? "find-chips has-query" : "find-chips"}>
-            {pinned.length > 0 && (
-              <div className="chip-row" role="group" aria-labelledby="pinned-label">
-                <span id="pinned-label" className="chip-row-label"><Icon name="star" size="sm" />Pinned</span>
-                {pinned.map((p) => (
-                  <Chip key={p.id} onClick={() => setQ(p.name)} title={p.location ? `${p.name}: ${p.location.phrase}` : `${p.name}: not placed yet`}>
-                    <span className="chip-label">{p.name}{p.location && <span className="muted"> · {p.location.phrase}</span>}</span>
-                  </Chip>
-                ))}
-              </div>
-            )}
-            {recent.length > 0 && (
-              <div className="chip-row recent-row" role="group" aria-labelledby="recent-label">
-                <span id="recent-label" className="chip-row-label"><Icon name="history" size="sm" />Recent</span>
-                {recent.map((r) => (
-                  <Chip key={r.id} onClick={() => setQ(r.name)}
-                    title={`${r.touched === "seen" ? "Seen" : r.touched === "worn" ? "Worn" : "Used"} ${r.ago}${r.location ? ` · ${r.location.phrase}` : ""}`}>
-                    <span className="chip-label">{r.name}<span className="muted"> · {r.ago}</span></span>
-                  </Chip>
-                ))}
-              </div>
-            )}
-            {hotChips.length > 0 && (
-              <div className="chip-row" role="group" aria-labelledby="hot-label">
-                <span id="hot-label" className="chip-row-label"><Icon name="sparkle" size="sm" />Frequent</span>
-                {hotChips.map((h) => (
-                  <Chip key={h.id} onClick={() => setQ(h.name)}
-                    title={h.reasons.join(" · ") || (h.location?.phrase ?? "Not placed")}>
-                    <span className="chip-label">{h.name}{h.location && <span className="muted"> · {h.location.phrase}</span>}</span>
-                  </Chip>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        <div className="hero-log">
-          <QuickLog compact label="Or log something" />
-        </div>
+        ) : null}
+        {!query && <div className="hero-log"><QuickLog compact label="Or log something" /></div>}
       </section>
+
+      {hand.length > 0 && !query && (
+        <section className="at-hand" aria-labelledby="at-hand">
+          <h2 id="at-hand">At hand</h2>
+          <ul className="hand-row">
+            {hand.map(({ item, pinned: kept, when }) => (
+              <li key={item.id}>
+                <button type="button" className="hand" onClick={() => setQ(item.name)} title={`Where is ${item.name}?`}>
+                  <ThingPlate item={item} />
+                  <span className="hand-name">{item.name}</span>
+                  <span className="hand-where">{item.location?.phrase ?? "not placed yet"}</span>
+                  {kept ? <span className="hand-when"><Icon name="star" size="sm" />pinned</span>
+                    : when && <span className="hand-when">{when}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {s?.sample && (
         <p className="callout sample-note" role="status">You're exploring the sample home, an invented flat.{" "}
@@ -184,8 +166,7 @@ export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTM
       )}
       {reminders.data && reminders.data.total > 0 && !query && (
         <p className="callout reminder-note" role="status">
-          <b>{reminders.data.total}</b> inventory {reminders.data.total === 1 ? "reminder" : "reminders"} due:{" "}
-          {reminders.data.items.slice(0, 3).map((r) => r.title).join(" · ")}.{" "}
+          <b>{reminders.data.total}</b> {reminders.data.total === 1 ? "reminder is" : "reminders are"} due, first: {reminders.data.items[0]?.title}.{" "}
           <a href="#/organise">Review in Organise →</a>
         </p>
       )}

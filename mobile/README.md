@@ -5,7 +5,7 @@ works while the computer sleeps: it has its own copy of your things, and sends w
 
 ## Try it on your phone
 
-1. Set up Tailscale and the address first: in lastseen on the computer, open **More**, then **Your phone**, and follow steps 1 to 4.
+1. Set up Tailscale and the address first: in lastseen on the computer, open **Your phone**, and follow steps 1 to 4.
 2. Install **Expo Go** on the phone from its app store.
 3. On the computer, in this folder:
 

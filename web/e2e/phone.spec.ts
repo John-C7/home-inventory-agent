@@ -56,8 +56,8 @@ test("pair a phone, photograph a thing, open it with the computer away, and remo
   await shot(page, info, "phone-add");
   await dialog.getByRole("button", { name: "Add item" }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
-  await expect(page.locator("img.thumb")).toHaveJSProperty("complete", true);
-  expect(await page.locator("img.thumb").evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);   // the cookie reaches pictures
+  await expect(page.locator(".item-head .pic img")).toHaveJSProperty("complete", true);
+  expect(await page.locator(".item-head .pic img").evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);   // the cookie reaches pictures
 
   // the page says what a phone can do, and doesn't list phones
   await page.goto(`${PHONE}/#/phone`);

@@ -10,6 +10,7 @@ import { LoanBlock } from "../components/LoanLine";
 import { PinToggle } from "../components/PinToggle";
 import { PhotoPick } from "../components/PhotoPick";
 import { PlacePicker } from "../components/PlacePicker";
+import { ThingPlate } from "../components/ThingPicture";
 import { Button, CategorySelect, Count, ErrorState, Icon, InlineText, LikelyBars, Mono, Pill, Saved, Skeleton, heatStep, type Tone } from "../components/ui";
 import { ago, CHANGE_LABEL, day, daysAgo, findPlace, money, SOURCE_LABEL, when } from "../format";
 import { answerPlan, checkedWords, touchedWords } from "../lib/answer";
@@ -144,6 +145,7 @@ export function ItemPage({ id }: { id: string }) {
     <div className="page item-page">
       {back}
       <header className="item-head">
+        <ThingPlate item={{ ...it, picture: it.cutout ?? null }} />
         <div className="item-head-main">
           <p className="crumb">{it.category_path.join(" › ")}{it.tag && <> · <span className="plate-tag" title="Its tag in the catalog: type it in a search box to find it">{it.tag}</span></>}{it.in_collection && <> · <a href={collectionWords(it.in_collection).hash}>{collectionWords(it.in_collection).name}</a></>}{it.archived && <> · <Pill tone="warn">archived</Pill></>}</p>
           <div className="title-line">
@@ -157,8 +159,6 @@ export function ItemPage({ id }: { id: string }) {
           <DetailsLine brand={it.brand} model={it.model} color={it.color} saved={saved === "line"}
             onSave={(next) => patch(next, `Saved the details of ${it.name}`, "line")} />
         </div>
-        {it.cutout ? <img className="thumb cutout" src={`/api/photos/${it.cutout}`} alt="" />
-          : it.photo && <img className="thumb" src={`/api/photos/${it.photo}`} alt="" />}
       </header>
 
       <div className="two-col">

@@ -217,8 +217,8 @@ at a person: sightings, events, routines and lists refuse one with `use_loans`. 
   `Menu`, `InlineText`, `Skeleton`, `EmptyState`/`ErrorState`, `Async` (loading, error with Try again, data),
   and a vendored inline-SVG `Icon` set. Feature components (`PlacePicker`, `ItemPicker`, `RunSheet`, `LendSheet`,
   `AddManySheet`, `PlaceSheet`, …) are built from them.
-- **Shell** in `components/Shell/`: `TopBar` (grouped desktop menu, More ▾, Log, search, settings), `TabBar` (under
-  860 px: Find · Today · Log · Map · More), `MoreSheet`, `SettingsPopover` (theme, *Show git details*),
+- **Shell** in `components/Shell/`: `TopBar` (a menu down the side from 860 px with every page, from `nav.ts`; a bar on a phone), `TabBar` (under
+  860 px: Find · Catalog · Log · Things · More), `MoreSheet`, `SettingsPopover` (theme, *Show git details*),
   `HealthBanner`; `CommandPalette.tsx` (Ctrl/⌘ K) and `lib/shortcuts.ts` (`/`, `L`, `N`, `?`, `g f/t/i/m`, Ctrl/⌘ Z).
 - **Writes and refresh.** A write calls `changed(message, {scopes, undo})` from `app-context.tsx`: the toast queue
   (`lib/toastQueue.ts`) shows the message with **Undo**, and only reads whose scope was bumped fetch again
@@ -431,3 +431,5 @@ fields, and `add_garments` writes what you kept as one commit. In the web app `l
 `catalog.py` (a mixin of `World`) says which collection a thing is in (from its category, or its `collection`), and makes the rows the
 wardrobe, the shoe rack and the desk all show. It also adds, shows and removes versions of a picture. `Catalog.tsx` is the cabinet,
 `Collection.tsx` the rack and the desk, `ClosetAdd.tsx` adds from photos to any of them, and `lib/thingArt.ts` draws what has no photo.
+
+Since 063 the same pictures are everywhere: `ThingPlate` (in `ThingPicture.tsx`) puts a thing on a light plate, small in a row, large beside an answer. Whatever lists things has to send `name`, `category`, `color`, `photo` and `picture`.

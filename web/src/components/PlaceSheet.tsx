@@ -3,11 +3,11 @@ import { useMedia } from "../lib/media";
 import { PlaceView } from "./PlaceView";
 import { Icon, IconButton } from "./ui";
 
-export const WIDE = "(min-width: 1100px)";
+export const WIDE = "(min-width: 1240px)";
 
-/** The place you tapped on the map (spec 031). Under 1100 px it's a sheet along the bottom that doesn't
+/** The place you tapped on the map (spec 031). Under 1240 px it's a sheet along the bottom that doesn't
  * cover the plan's top: tap its name to fold it to one line ("Desk · 3 things") and back; a tap on other
- * furniture shows that one. Above 1100 px it's a column beside the plan that stays in view. Not a modal: the
+ * furniture shows that one. Above 1240 px it's a column beside the plan that stays in view. Not a modal: the
  * plan stays usable. Focus goes to its heading when it opens and back where it was when it closes; Esc,
  * × and Back close it. */
 export function PlaceSheet({ id, name, count, onOpen, onClose }: {

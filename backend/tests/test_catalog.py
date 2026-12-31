@@ -263,3 +263,9 @@ def test_a_phone_may_choose_a_picture_but_not_forget_one(client):
     phone.headers["Authorization"] = f"Bearer {key}"
     assert phone.post(f"/api/items/navy-polo/pictures/{d['picture']}/show").status_code == 200
     assert phone.delete(f"/api/items/navy-polo/pictures/{better}").json()["error"] == "computer_only"
+
+
+@sc("SC-063-01")
+def test_an_answer_brings_what_it_takes_to_draw_the_thing(client):
+    item = client.get("/api/search?q=navy polo").json()["results"][0]["item"]
+    assert {"picture", "photo", "color", "category", "garment", "name"} <= set(item) and item["color"] == "navy"

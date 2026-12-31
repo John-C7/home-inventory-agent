@@ -61,7 +61,7 @@ export default function Pair() {
   );
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 120 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-      <T>On your computer, open lastseen, then <T style={{ fontWeight: "600" }}>More</T> and <T style={{ fontWeight: "600" }}>Your phone</T>. Follow the steps there until it shows a code.</T>
+      <T>On your computer, open lastseen, then <T style={{ fontWeight: "600" }}>Your phone</T>. Follow the steps there until it shows a code.</T>
       {problem && <Note tone="crit">{problem}</Note>}
       <Card>
         {scanning ? <>

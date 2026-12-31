@@ -10,7 +10,6 @@ export function PlaceAnswerCard({ place }: { place: PlaceAnswer }) {
   const headingId = `place-answer-${place.id}`;
   return (
     <article className="answer place-answer" aria-labelledby={headingId}>
-      <span className="tag-hole" aria-hidden="true" />
       <header className="answer-head">
         <h3 id={headingId}><a href={place.href}>{place.phrase}</a></h3>
         <span className="crumb">{place.count ? `${things(place.count)} last seen here` : "Nothing was last seen here"}</span>

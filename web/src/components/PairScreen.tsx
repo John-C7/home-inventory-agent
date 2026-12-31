@@ -42,7 +42,7 @@ export function PairScreen({ onPaired }: { onPaired: () => void }) {
           <label htmlFor="pair-code">Code</label>
           <input id="pair-code" className="input pair-code" value={code} maxLength={12} autoComplete="off" autoCapitalize="characters" spellCheck={false}
             placeholder="K7QM-4TXP" aria-describedby="pair-where" onChange={(e) => { setCode(e.target.value.toUpperCase()); setError(""); }} />
-          <p id="pair-where" className="field-hint">On your computer, open lastseen, then <b>More</b>, <b>Your phone</b>, <b>Show a code</b>.</p>
+          <p id="pair-where" className="field-hint">On your computer, open lastseen, then <b>Your phone</b>, <b>Show a code</b>.</p>
         </div>
         <label className="field"><span>Name of this phone</span>
           <input className="input" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>

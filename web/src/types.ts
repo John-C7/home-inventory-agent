@@ -130,7 +130,7 @@ export interface ItemDetail extends Item {
 }
 
 export interface SearchResult {
-  item: Pick<Item, "id" | "name" | "brand" | "model" | "category" | "category_path" | "importance" | "photo" | "tags" | "garment" | "pinned">;
+  item: Pick<Item, "id" | "name" | "brand" | "model" | "category" | "category_path" | "importance" | "photo" | "picture" | "color" | "tags" | "garment" | "pinned">;
   score: number;
   matched: string[];
   /** it matched only some of the words (spec 030): shown as a near miss, not the answer */

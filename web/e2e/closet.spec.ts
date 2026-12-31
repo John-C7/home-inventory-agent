@@ -101,7 +101,7 @@ test("photos become garments, twice is spotted, and Undo takes them back", async
   await dialog.getByRole("button", { name: "Cancel" }).click();
 
   await plate.locator(".plate-name").click();
-  await expect(page.locator(".thumb.cutout")).toBeVisible();
+  await expect(page.locator(".item-head .pic img.gp:not(.gp-photo)")).toBeVisible();
   await expect(page.locator(".crumb .plate-tag")).toHaveText(/^[0-9a-f]{7}$/);
   await noSideways(page);
   await shot(page, info, "closet-item");

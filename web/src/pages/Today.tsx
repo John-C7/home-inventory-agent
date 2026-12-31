@@ -4,6 +4,7 @@ import { useApp } from "../app-context";
 import { useLoanActions } from "../components/LoanLine";
 import { QuickLog } from "../components/QuickLog";
 import { RunSheet, type RunTarget } from "../components/RunSheet";
+import { ThingPlate } from "../components/ThingPicture";
 import { Async, Button, Chip, Count, EmptyState, ErrorState, HeatGrid, Pill, Skeleton, TabPanel, Tabs } from "../components/ui";
 import { dayLong, dayShort, daysAgo, matchItem } from "../format";
 import { runDone, usedDone, woreDone } from "../lib/copy";
@@ -337,6 +338,7 @@ function UseTile({ item, onUse, hint, busy, used = 0 }: { item: Lite | Item; onU
   return (
     <button type="button" className={used ? "use-tile used" : "use-tile"} onClick={onUse} disabled={busy} aria-busy={busy || undefined}
       aria-label={label} title={used ? `Logged ${used} ${used === 1 ? "use" : "uses"} today. Tap to log another.` : `Log a use of ${item.name}`}>
+      <ThingPlate item={item} size="s" />
       <span className="use-name">{item.name}</span>
       <span className="use-meta">{hint ?? item.category_path.at(-1)}</span>
       {used > 0 && <span className="use-badge" aria-hidden="true">✓{used > 1 ? ` ×${used}` : ""}</span>}
