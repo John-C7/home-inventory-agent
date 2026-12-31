@@ -59,6 +59,11 @@ test("a tour for the README", async ({ page }) => {
   try {
     await page.goto(`/#/item/${id}`);
     const product = page.getByRole("region", { name: "The product" });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(product.getByRole("link", { name: "Buy again" })).toBeVisible();
+    await settle();
+    await page.screenshot({ path: `${dir}/product.png` });
+    await page.setViewportSize({ width: 1280, height: 720 });
     await product.scrollIntoViewIfNeeded();
     await settle();
     const buy = (await product.getByRole("link", { name: "Buy again" }).boundingBox())!;
