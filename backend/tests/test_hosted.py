@@ -101,7 +101,7 @@ def test_nothing_without_signing_in(front):
     for wrong in ("Bearer x", "Bearer h0123456789abcdef.key", "Bearer ../../etc.key", "Bearer .", "Basic abc"):
         assert b.get("/api/items", headers={"Authorization": wrong}).status_code == 401, wrong
     assert b.get("/api/items", headers={"Cookie": f"{COOKIE}=nothing"}).status_code == 401
-    assert b.get("/api/health").json() == {"ok": True, "api": 1, "hosted": True}
+    assert b.get("/api/health").json() == {"ok": True, "api": 1, "shape": 3, "hosted": True}
     assert not (front.folder / "homes").exists()
 
 
