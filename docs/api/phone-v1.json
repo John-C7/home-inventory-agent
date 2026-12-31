@@ -884,6 +884,7 @@
      "notes": {
       "anyOf": [
        {
+        "maxLength": 20000,
         "type": "string"
        },
        {
