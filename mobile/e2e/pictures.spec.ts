@@ -33,9 +33,13 @@ const camera = (page: Page, info: TestInfo) => async (name: string) => {
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(over, `${name} is wider than the phone`).toBeLessThanOrEqual(0);
   // A plate that shows neither a picture nor a drawing, or a tab whose name is cut off, is easy to miss in a list of files.
-  const small = await page.evaluate(() => [...document.querySelectorAll("svg[viewBox='0 0 100 100']")].filter((e) => { const b = e.getBoundingClientRect(); return b.width < 24 || b.height < 24; }).length);
+  const small = await page.evaluate(() => [...document.querySelectorAll("svg[viewBox='0 0 100 100']")].filter((e) => {
+    // A screen that's behind this one has no size at all.
+    const b = e.getBoundingClientRect(), plate = e.parentElement!.parentElement!.getBoundingClientRect();
+    return plate.width > 0 && (b.width < 24 || b.height < 24);
+  }).length);
   expect(small, `${name} has pictures too small to see`).toBe(0);
-  for (const tab of await page.getByRole("tab").all()) expect(await tab.evaluate((e) => [...e.querySelectorAll("*")].every((x) => x.getBoundingClientRect().bottom <= window.innerHeight + 0.5)), `${name}: a tab's name is cut off`).toBe(true);
+  for (const tab of await page.getByRole("tab").all()) if (await tab.isVisible()) expect(await tab.evaluate((e) => [...e.querySelectorAll("*")].every((x) => x.getBoundingClientRect().bottom <= window.innerHeight + 0.5)), `${name}: a tab's name is cut off`).toBe(true);
   await page.screenshot({ path: `dist/shots/${name}-${info.project.name}.png` });
 };
 
