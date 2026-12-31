@@ -10,3 +10,5 @@
 ## Deviations
 - A place is sent through `POST /api/setup/places`, which reuses one with the same name, so it carries no op id.
 - Undo of a photo that was sent is an edit back, like undo of notes (061).
+- `react-native-worklets`, `-reanimated` and `-gesture-handler` are only used by Expo Router. They're listed with the versions Expo 58 names, because
+  newer ones don't build for Android with it.
