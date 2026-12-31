@@ -36,7 +36,7 @@ All under `/api/account`, only on a server.
 something to an address you give, answers `403 not_hosted`: admin, storage, backups, sync, reminder webhooks, the labels' address.
 
 ## Limits
-20 tries in 10 minutes from one network for signing in, joining and pairing, and 30 for one name. 25 MB for a request, 50 megapixels for a picture (a JPEG may have more), 5 GB for a home. Photos that nothing uses go each night.
+20 tries in 10 minutes from one network for signing in, joining and pairing, and 30 for one name. 25 MB for a request, 64 megapixels for a picture, 5 GB for a home. Photos that nothing uses go each night.
 24 homes ready at once; the next one closes the one that was idle longest.
 
 ## Not yet

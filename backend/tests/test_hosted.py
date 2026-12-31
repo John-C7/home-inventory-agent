@@ -504,7 +504,7 @@ def test_a_small_file_cannot_take_all_the_memory(front):
     for path in ("/api/photos", "/api/closet/digitise"):
         r = a.post(path, files={"file": ("p.png", bomb.getvalue(), "image/png")})
         assert (r.status_code, r.json()["error"]) == (413, "photo_too_large")
-    for size, how in (((65_000, 2_700), {}), ((9_000, 9_000), {"progressive": True})):           # these can't be read at a smaller size
+    for size, how in (((65_000, 2_700), {}), ((9_000, 9_000), {"progressive": True})):
         jpeg = io.BytesIO()
         Image.new("L", size).save(jpeg, "JPEG", **how)
         assert a.post("/api/photos", files={"file": ("p.jpg", jpeg.getvalue(), "image/jpeg")}).status_code == 413
