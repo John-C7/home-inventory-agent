@@ -3,6 +3,7 @@ import { api, useApi, type ApiState } from "../api";
 import { useApp } from "../app-context";
 import { PhotoPick } from "../components/PhotoPick";
 import { PlacePicker } from "../components/PlacePicker";
+import { ThingPlate } from "../components/ThingPicture";
 import { Async, Button, Chip, Count, EmptyState, IconButton, MenuButton, PlaceSelect, Pill, Skeleton } from "../components/ui";
 import { ago, findPlace } from "../format";
 import { touchedWords } from "../lib/answer";
@@ -303,7 +304,7 @@ export function ItemsPage({ params }: { params: URLSearchParams }) {
   return (
     <div className="page items-page">
       <header className="page-head">
-        <h1>Items</h1>
+        <h1>All things</h1>
         <div className="page-actions">
           <PhotoPick cameraOnly="Photograph" label="" onPick={(f) => openAddItem({ photo: f[0] })} />
           <Button icon="list" onClick={() => openAddMany()}>Add many</Button>
@@ -403,6 +404,7 @@ export function ItemsPage({ params }: { params: URLSearchParams }) {
                     <li key={i.id} className={[selected.has(i.id) && "sel", i.archived && "archived"].filter(Boolean).join(" ") || undefined}>
                       <label className="cb"><input type="checkbox" aria-label={`Select ${i.name}`} disabled={i.archived}
                         checked={selected.has(i.id)} onChange={() => toggle(i.id)} /></label>
+                      <ThingPlate item={i} size="s" />
                       <div className="item-card-main">
                         <span className="item-card-name">
                           <a href={`#/item/${i.id}`}>{i.name}</a>
@@ -435,11 +437,14 @@ export function ItemsPage({ params }: { params: URLSearchParams }) {
                         <tr key={i.id} className={[selected.has(i.id) && "sel", i.archived && "archived"].filter(Boolean).join(" ") || undefined}>
                           <td className="cb"><label><input type="checkbox" aria-label={`Select ${i.name}`} disabled={i.archived}
                             checked={selected.has(i.id)} onChange={() => toggle(i.id)} /></label></td>
-                          <td>
-                            <a href={`#/item/${i.id}`}>{i.name}</a>
-                            {itemBadges(i)}
-                            <div className="muted small">{[i.brand, i.model].filter(Boolean).join(" · ")}</div>
-                          </td>
+                          <td><div className="thing-cell">
+                            <ThingPlate item={i} size="s" />
+                            <div>
+                              <a href={`#/item/${i.id}`}>{i.name}</a>
+                              {itemBadges(i)}
+                              <div className="muted small">{[i.brand, i.model].filter(Boolean).join(" · ")}</div>
+                            </div>
+                          </div></td>
                           <td className="muted">{i.category_path.join(" › ")}</td>
                           <td>{i.location?.phrase ?? <span className="muted">never placed</span>}</td>
                           <td className="muted"><SeenWhen i={i} empty="—" /></td>

@@ -3,9 +3,10 @@ import { api, useApi } from "../api";
 import { useApp } from "../app-context";
 import { DeletePlaceDialog, MovePlaceDialog, type PlaceRef } from "../components/PlaceDialogs";
 import { PlaceView } from "../components/PlaceView";
+import { ThingPlate } from "../components/ThingPicture";
 import { Async, Count, IconButton, InlineAdd, InlineText, MenuButton, Skeleton, type MenuAction } from "../components/ui";
 import { useTitle } from "../lib/route";
-import type { Place } from "../types";
+import type { Item, Place } from "../types";
 
 
 /** The room (or "away") a place sits in, so its panel opens right under that room. */
@@ -63,11 +64,29 @@ function PlaceHead({ p, cls, pressed, onPress, renaming, onRenamed, actions, chi
   );
 }
 
+const SHOWN = 6;
+
+/** What was last seen on this furniture or its spots, as pictures: you know a drawer by what's in it (spec 063). */
+function ZoneThings({ zone, items }: { zone: Place; items: Item[] | undefined }) {
+  const here = new Set([zone.id, ...zone.children.map((c) => c.id)]);
+  const things = (items ?? []).filter((i) => i.last_seen && here.has(i.last_seen.location));
+  if (!things.length) return null;
+  return (
+    <ul className="zone-things" aria-label={`Things at ${zone.name}`}>
+      {things.slice(0, SHOWN).map((i) => (
+        <li key={i.id}><a href={`#/item/${i.id}`} title={i.name}><ThingPlate item={i} size="s" /><span className="sr-only">{i.name}</span></a></li>
+      ))}
+      {things.length > SHOWN && <li className="rest" title={things.slice(SHOWN).map((i) => i.name).join(", ")}>+{things.length - SHOWN}</li>}
+    </ul>
+  );
+}
+
 export function PlacesPage() {
   useTitle("Places");
   const { changed, fail } = useApp();
   // The counts beside each place change whenever something moves, so item writes refresh them too.
   const q = useApi<Place[]>("/api/locations", ["places", "items"]);
+  const all = useApi<Item[]>("/api/items", ["items"]);
   const [focus, setFocus] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [moving, setMoving] = useState<PlaceRef | null>(null);
@@ -152,6 +171,7 @@ export function PlacesPage() {
                     {room.children.map((zone) => (
                       <div key={zone.id} className="zone">
                         {head(zone, "zone-name")}
+                        <ZoneThings zone={zone} items={all.data} />
                         <div className="spots">
                           {zone.children.map((spot) => <span key={spot.id}>{head(spot, "chip spot", true)}</span>)}
                           <InlineAdd label="Spot" placeholder="e.g. Top shelf" onAdd={(n) => add(n, "spot", zone.id)} />

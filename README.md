@@ -62,6 +62,7 @@ Location: Top shelf of the desk, Room 1 · Last seen: Tue 29 Sep 2026, 21:40 · 
 | ✅ | [060 Send it twice, save it once](specs/060-safe-retries-and-changes/spec.md) | What a phone app needs to work while the computer sleeps: a change sent again is saved once, it can ask what changed since, and two edits of the same thing never erase each other ([ADR-0032](docs/adr/0032-an-id-per-change-kept-in-git.md)) |
 | ✅ | [061 The phone app](specs/061-the-phone-app/spec.md) | A React Native app for Android and iPhone, in [`mobile/`](mobile/README.md): find things and say where they are, also while the computer is off. Not tried on a real phone yet ([ADR-0033](docs/adr/0033-a-phone-app-with-its-own-copy.md)) |
 | ✅ | [062 The catalog](specs/062-collections/spec.md) | **Catalog** is a cabinet with your wardrobe, your shoe rack and your desk, each filled from photos. Everything without a photo gets a drawing in its own colour, and a thing keeps several versions of its picture ([ADR-0034](docs/adr/0034-a-collection-follows-from-the-category.md)) |
+| ✅ | [063 A new look](specs/063-new-look/spec.md) | Pictures wherever a thing is: on the answer, on Find, in lists, on Today and on each piece of furniture. A menu down the side with every page, cooler colours and a label-like type for places. |
 | 🗺️ | [024 Google Timeline](specs/024-google-timeline/spec.md) · [025 Google Calendar](specs/025-google-calendar/spec.md) · [026 Phone & assistants](specs/026-phone-and-assistants/spec.md) | Planned: see the [roadmap](docs/roadmap.md). Timeline exports become suggested events; your events go to a "lastseen" calendar; a local MCP server (which could serve the 046 pack live), and a phone PWA over your tailnet |
 | 🗺️ | Iteration 6: [038, 042, 044+](docs/roadmap.md#iteration-6-planned) | Planned: maintenance and consumables, trips, and more. Each has a ready prompt in [PROMPTS.md](PROMPTS.md#iteration-6) |
 | 📝 | 007–013 | Photo ingest, item enrolment and re-ID, detection, coverage-based negative evidence, place recognition, splats, gatehouse login. See [PROMPTS-perception.md](PROMPTS-perception.md) |
@@ -267,7 +268,7 @@ The workflow is spec-first: write or extend `specs/NNN-*/spec.md` with `SC-NNN-N
 ## Privacy
 
 - lastseen listens on this computer only. Another device gets in through your own Tailscale network, and only once you've
-  paired it with a code (More, then Your phone). The phone keeps the app's empty shell, never your things.
+  paired it with a code (open Your phone). The phone keeps the app's empty shell, never your things.
 - `data/` never leaves your machine, and the `.gitignore` keeps it out of this repo.
 - **LASTSEEN.md does leave it, on purpose**: you give it to an AI chat. It holds names of things and places, times, and
   habits, never photos, prices, coordinates or the plan's geometry; people can be initials or left out, notes left out.

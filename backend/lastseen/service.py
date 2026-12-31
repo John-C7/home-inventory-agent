@@ -1715,7 +1715,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             loc = self.likely(doc)
             results.append({
                 "item": {k: view[k] for k in ("id", "name", "brand", "model", "category",
-                                              "category_path", "importance", "photo", "tags", "garment", "pinned")},
+                                              "category_path", "importance", "photo", "picture", "color", "tags", "garment", "pinned")},
                 "score": hit.score, "matched": hit.matched, "partial": hit.coverage < 1, "status": loc["status"],
                 "location": view["location"], "last_seen": view["last_seen"],
                 "version": view["version"],

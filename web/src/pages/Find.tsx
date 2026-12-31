@@ -4,6 +4,7 @@ import { useApp } from "../app-context";
 import { AnswerCard } from "../components/AnswerCard";
 import { PlaceAnswerCard } from "../components/PlaceAnswerCard";
 import { QuickLog } from "../components/QuickLog";
+import { ThingPlate } from "../components/ThingPicture";
 import { Button, Chip, EmptyState, ErrorState, Icon, Kbd, Mono, Skeleton } from "../components/ui";
 import { ago } from "../format";
 import { clearRecent, loadRecent, saveRecent } from "../lib/recentSearches";
@@ -14,7 +15,9 @@ import type { HotItem, RemindersResponse, SearchResponse, Summary } from "../typ
 
 /** Shown only while you track nothing yet (spec 030): afterwards the chips are your own things. */
 const EXAMPLES = ["where are my keys", "charger", "things in the bag", "passport", "watch"];
-const MAX_RECENT_CHIPS = 6;
+const MAX_RECENT = 6;
+/** Pictures of what you reach for, under the search box (spec 063): pinned things, then recent, then frequent. */
+const MAX_AT_HAND = 12;
 
 export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTMLInputElement | null>; params: URLSearchParams }) {
   useTitle("Find");
@@ -84,9 +87,14 @@ export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTM
   const hits = query ? results.data : undefined;
   const stale = !!query && (results.loading || debounced !== q || opening);
   const pinned = s?.pinned ?? [];
-  const recent = (s?.recent_items ?? []).filter((r) => !r.pinned).slice(0, MAX_RECENT_CHIPS);
+  const recent = (s?.recent_items ?? []).filter((r) => !r.pinned).slice(0, MAX_RECENT);
   const recentIds = new Set(recent.map((r) => r.id));
   const hotChips = (hot.data ?? []).filter((h) => !h.pinned && h.hot_score > 0 && !recentIds.has(h.id)).slice(0, 5);
+  const hand = [
+    ...pinned.map((p) => ({ item: p, why: "pinned" as const, when: null })),
+    ...recent.map((r) => ({ item: r, why: "recent" as const, when: `${r.touched} ${r.ago}` })),
+    ...hotChips.map((h) => ({ item: h, why: "frequent" as const, when: null })),
+  ].slice(0, MAX_AT_HAND);
   const own = [...pinned.map((p) => p.name), ...recent.map((r) => r.name)];
   const placeholder = own.length ? `${own.slice(0, 2).map((n) => n.toLowerCase()).join(", ")}, or “the bag”…` : "a thing, or a place like “the bag”";
   const showRecentSearches = focused && !q && recentSearches.length > 0;
@@ -137,42 +145,7 @@ export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTM
           <div className="chips" aria-label="Try">
             {EXAMPLES.map((ex) => <Chip key={ex} onClick={() => setQ(ex)}>{ex}</Chip>)}
           </div>
-        ) : (pinned.length > 0 || recent.length > 0 || hotChips.length > 0) && (
-          <div className={query ? "find-chips has-query" : "find-chips"}>
-            {pinned.length > 0 && (
-              <div className="chip-row" role="group" aria-labelledby="pinned-label">
-                <span id="pinned-label" className="chip-row-label"><Icon name="star" size="sm" />Pinned</span>
-                {pinned.map((p) => (
-                  <Chip key={p.id} onClick={() => setQ(p.name)} title={p.location ? `${p.name}: ${p.location.phrase}` : `${p.name}: not placed yet`}>
-                    <span className="chip-label">{p.name}{p.location && <span className="muted"> · {p.location.phrase}</span>}</span>
-                  </Chip>
-                ))}
-              </div>
-            )}
-            {recent.length > 0 && (
-              <div className="chip-row recent-row" role="group" aria-labelledby="recent-label">
-                <span id="recent-label" className="chip-row-label"><Icon name="history" size="sm" />Recent</span>
-                {recent.map((r) => (
-                  <Chip key={r.id} onClick={() => setQ(r.name)}
-                    title={`${r.touched === "seen" ? "Seen" : r.touched === "worn" ? "Worn" : "Used"} ${r.ago}${r.location ? ` · ${r.location.phrase}` : ""}`}>
-                    <span className="chip-label">{r.name}<span className="muted"> · {r.ago}</span></span>
-                  </Chip>
-                ))}
-              </div>
-            )}
-            {hotChips.length > 0 && (
-              <div className="chip-row" role="group" aria-labelledby="hot-label">
-                <span id="hot-label" className="chip-row-label"><Icon name="sparkle" size="sm" />Frequent</span>
-                {hotChips.map((h) => (
-                  <Chip key={h.id} onClick={() => setQ(h.name)}
-                    title={h.reasons.join(" · ") || (h.location?.phrase ?? "Not placed")}>
-                    <span className="chip-label">{h.name}{h.location && <span className="muted"> · {h.location.phrase}</span>}</span>
-                  </Chip>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        ) : null}
         <div className="hero-log">
           <QuickLog compact label="Or log something" />
         </div>
@@ -246,6 +219,24 @@ export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTM
 
       {s && s.items > 0 && !query && (
         <>
+          {hand.length > 0 && (
+            <section className="at-hand" aria-labelledby="at-hand">
+              <h2 id="at-hand">At hand</h2>
+              <ul className="hand-row">
+                {hand.map(({ item, why, when }) => (
+                  <li key={item.id}>
+                    <button type="button" className="hand" onClick={() => setQ(item.name)} title={`Where is ${item.name}?`}>
+                      <ThingPlate item={item} />
+                      <span className="hand-name">{item.name}</span>
+                      <span className="hand-where">{item.location?.phrase ?? "not placed yet"}</span>
+                      {why === "pinned" ? <span className="hand-when"><Icon name="star" size="sm" />pinned</span>
+                        : when && <span className="hand-when">{when}</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <section className="tiles" aria-label="Summary">
             <a className="tile" href="#/items"><b>{s.items}</b><span>tracked items</span></a>
             <a className="tile" href="#/history"><b>{s.seen_24h}</b><span>seen in the last 24 h</span></a>

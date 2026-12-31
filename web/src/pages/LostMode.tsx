@@ -239,7 +239,6 @@ export function LostModePage({ id, params }: { id: string; params: URLSearchPara
 
       {current ? (
         <section className="answer primary lost-card" aria-labelledby="lost-where" aria-describedby="lost-meta">
-          <span className="tag-hole" aria-hidden="true" />
           <p className="eyebrow">
             {current.source === "similar" ? "Try a place like it" : current.source === "hint" ? "Try where it went lately"
               : current.source === "picked" ? "Look here" : view.stops.length ? "Look here next" : "Look here first"} · stop {view.stops.length + 1}
@@ -253,7 +252,6 @@ export function LostModePage({ id, params }: { id: string; params: URLSearchPara
         </section>
       ) : (
         <section className="answer lost-card" aria-labelledby="lost-none">
-          <span className="tag-hole" aria-hidden="true" />
           {view.order.length || view.stops.length ? (
             <>
               <h2 id="lost-none" className="where-none">You've looked everywhere lastseen knows</h2>

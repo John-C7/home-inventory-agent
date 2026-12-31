@@ -1,5 +1,5 @@
-/* lastseen design tokens (spec 027): "linen and lamp". Warm paper, a deep teal for actions, amber for
-   "last seen". Every colour is defined once with light-dark(); `color-scheme` picks the side, and
+/* lastseen design tokens (specs 027, 063): a well-lit shelf. Cool light backgrounds so the things on them carry the colour,
+   a deep teal for actions, amber for "last seen". Every colour is defined once with light-dark(); `color-scheme` picks the side, and
    <html data-theme="light|dark"> pins it (lib/theme.ts). Fills and text get separate tokens: a hue's
    plain token is for fills and markers (3:1), its -ink twin is for text (4.5:1 on its soft fill, on
    paper and on surface, in both themes). */
@@ -11,39 +11,39 @@
     color-scheme: light dark;
 
     /* surfaces and text */
-    --paper: light-dark(#f6f4ef, #121513);
-    --surface: light-dark(#fffdf9, #191d1b);
-    --surface-2: light-dark(#efebe3, #202522);
-    --surface-3: light-dark(#e6e1d7, #0d0f0e);      /* wells; holds ink or ink-2 only */
-    --ink: light-dark(#1e2320, #e9e7e1);
-    --ink-2: light-dark(#565d58, #a8ada6);
-    --ink-3: light-dark(#606762, #8e948d);           /* on paper, surface and surface-2 only */
-    --line: light-dark(#e3ded4, #2b312d);            /* decorative dividers */
-    --line-strong: light-dark(#cfc8bb, #3a423d);
-    --control: light-dark(#8d8578, #6f7871);         /* boundaries of fields and controls: 3:1 */
+    --paper: light-dark(#f1f4f4, #0e1315);
+    --surface: light-dark(#ffffff, #161d20);
+    --surface-2: light-dark(#e8edee, #20292d);
+    --surface-3: light-dark(#dce3e5, #0a0e10);      /* wells; holds ink or ink-2 only */
+    --ink: light-dark(#10191c, #e8eeef);
+    --ink-2: light-dark(#4a575c, #a7b4b8);
+    --ink-3: light-dark(#58666b, #8d9ba0);           /* on paper, surface and surface-2 only */
+    --line: light-dark(#dbe2e4, #283337);            /* decorative dividers */
+    --line-strong: light-dark(#c0cbce, #3a494f);
+    --control: light-dark(#748287, #6c7d84);         /* boundaries of fields and controls: 3:1 */
 
     /* actions */
-    --accent: light-dark(#0d6661, #5fc4ba);
-    --accent-hover: light-dark(#0a524e, #7fd3ca);
-    --on-accent: light-dark(#ffffff, #062320);
-    --accent-soft: light-dark(#dcede9, #143230);
-    --accent-ink: light-dark(#0a524e, #86d8cf);
+    --accent: light-dark(#0a6b64, #5ccabf);
+    --accent-hover: light-dark(#07544f, #7ed8cf);
+    --on-accent: light-dark(#ffffff, #04211e);
+    --accent-soft: light-dark(#d5ecea, #10322f);
+    --accent-ink: light-dark(#07544f, #84dbd1);
 
     /* the pin: last seen, heat, "check first" */
     --pin: light-dark(#c47a12, #efa443);
     --pin-ink: light-dark(#8a4b00, #f3b867);
-    --pin-soft: light-dark(#f8e9d0, #33260f);
+    --pin-soft: light-dark(#fbe9cb, #33260f);
     --on-pin: light-dark(#2a1a03, #241602);
 
     /* states */
     --ok: light-dark(#3f7a2a, #9bd36f);
     --ok-ink: light-dark(#2f5e1e, #b4e08f);
-    --ok-soft: light-dark(#e6f0dc, #1a2a14);
+    --ok-soft: light-dark(#e0f0da, #182a16);
     --warn: light-dark(#8a5600, #e6b35b);
-    --warn-soft: light-dark(#f7ead2, #2e2410);
+    --warn-soft: light-dark(#fbecd0, #2e2410);
     --crit: light-dark(#b03a1c, #ff9677);
     --crit-ink: light-dark(#93300f, #ffad95);
-    --crit-soft: light-dark(#f8e2da, #3a1a12);
+    --crit-soft: light-dark(#fae1da, #3a1a12);
     --focus: light-dark(#2b63d9, #8fb4ff);
 
     /* heat: four steps instead of opacity */
@@ -61,7 +61,7 @@
     /* toasts sit on ink; their action uses the accent of the other theme */
     --toast-bg: var(--ink);
     --toast-ink: var(--surface);
-    --toast-action: light-dark(#7fd3ca, #0d6661);
+    --toast-action: light-dark(#7ed8cf, #0a6b64);
 
     /* aliases kept for one iteration (027 → 028) */
     --bg: var(--paper);
@@ -69,7 +69,7 @@
 
     /* type */
     --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --font-display: "IBM Plex Sans Condensed", "IBM Plex Sans", "Arial Narrow", system-ui, sans-serif;   /* names on a label */
     --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     --font: var(--font-ui);
     --mono: var(--font-mono);
@@ -77,9 +77,9 @@
     --text-sm: 0.875rem;
     --text-md: 1rem;
     --text-lg: 1.125rem;
-    --text-xl: 1.375rem;
-    --text-2xl: 1.75rem;
-    --text-3xl: clamp(2rem, 1.4rem + 2.5vw, 2.75rem);
+    --text-xl: 1.5rem;
+    --text-2xl: 2rem;
+    --text-3xl: clamp(2.125rem, 1.5rem + 2.4vw, 3rem);
     --leading-tight: 1.2;
     --leading: 1.5;
 
@@ -97,23 +97,23 @@
     /* radius */
     --r-xs: 4px;
     --r-sm: 6px;
-    --r-md: 10px;
-    --r-lg: 14px;
+    --r-md: 8px;
+    --r-lg: 12px;
     --r-xl: 20px;
     --r-pill: 999px;
     --radius: var(--r-md);
 
     /* what clothes lie on (spec 053): light in both themes, so black and white cloth both show */
-    --plate: light-dark(#ebe6dc, #b7b3a8);
-    --plate-line: light-dark(#8d8578, #55524a);
+    --plate: light-dark(#e3e9ea, #bfc9cc);
+    --plate-line: light-dark(#7c898d, #525d61);
 
     /* depth: small blurs only, since a processor paints every one of them */
-    --shadow-ink: light-dark(rgb(40 32 20 / 0.07), rgb(0 0 0 / 0.45));
+    --shadow-ink: light-dark(rgb(16 32 38 / 0.07), rgb(0 0 0 / 0.45));
     --shadow-1: 0 1px 2px var(--shadow-ink);
     --shadow-2: 0 1px 2px var(--shadow-ink), 0 2px 6px var(--shadow-ink);
     --shadow-3: 0 2px 6px var(--shadow-ink), 0 6px 16px var(--shadow-ink);
     --shadow: var(--shadow-2);
-    --scrim: light-dark(rgb(30 35 32 / 0.38), rgb(0 0 0 / 0.6));
+    --scrim: light-dark(rgb(14 24 28 / 0.42), rgb(0 0 0 / 0.6));
 
     /* stacking */
     --z-topbar: 10;
@@ -126,10 +126,15 @@
     --control-h: 36px;
     --control-h-sm: 30px;
     --tabbar-h: 3.75rem;
+    --bar-h: 3.5rem;               /* the bar along the top of a phone */
+    --rail: 0rem;                  /* the menu down the side of a computer */
   }
 
   :root[data-theme="light"] { color-scheme: light; }
   :root[data-theme="dark"] { color-scheme: dark; }
+
+  @media (min-width: 860px) { :root { --bar-h: 0rem; --rail: 13rem; } }
+  @media (min-width: 1240px) { :root { --rail: 15rem; } }
 
   @media (pointer: coarse) {
     :root { --control-h: 44px; --control-h-sm: 44px; }

@@ -8,6 +8,7 @@ import type { PutBackResult, SearchResult } from "../types";
 import { ItemActions } from "./ItemActions";
 import { LoanBlock } from "./LoanLine";
 import { PinToggle } from "./PinToggle";
+import { ThingPlate } from "./ThingPicture";
 import { Button, Icon, LikelyBars, Mono, Pill } from "./ui";
 
 /** Put back (spec 034): one sighting at the thing's home, with Undo. */
@@ -44,9 +45,9 @@ export function AnswerCard({ result, primary }: { result: SearchResult; primary?
   const sentence = withPerson ? `${loanLine(loan)}.` : answerSentence(result, plan);
 
   return (
-    <article className={primary ? "answer primary" : "answer"} aria-labelledby={titleId}
+    <article className={primary ? "answer pictured primary" : "answer pictured"} aria-labelledby={titleId}
       aria-description={sentence}>
-      <span className="tag-hole" aria-hidden="true" />
+      <ThingPlate item={item} className="answer-pic" />
       <header className="answer-head">
         <h3 id={titleId}><a href={`#/item/${item.id}`}>{item.name}</a></h3>
         <span className="crumb">{item.category_path.join(" › ")}</span>
