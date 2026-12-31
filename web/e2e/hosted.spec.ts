@@ -29,7 +29,7 @@ test(`${SCREENS} ${PEOPLE} join with an invitation, add a thing, invite someone,
   await adding.getByLabel("Name", { exact: true }).fill("Blue umbrella");
   await adding.getByRole("button", { name: "Add item", exact: true }).click();
   await expect(adding).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Blue umbrella" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Blue umbrella" }).first()).toBeVisible();      // its own page opens
 
   await page.goto("/#/settings");
   await expect(page.getByText(`sign in as ${who}`)).toBeVisible();
