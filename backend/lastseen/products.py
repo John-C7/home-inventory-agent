@@ -17,20 +17,22 @@ MAX_LINKS, MAX_URL, MAX_TITLE, MAX_CODE = 6, 800, 120, 40
 MAX_THINGS = 10                 # in one message: more, and an AI app starts to skip some
 MAX_ANSWER = 200_000
 
-_TRACKING = re.compile(r"^(utm_\w+|gclid|gbraid|wbraid|dclid|fbclid|msclkid|srsltid|ttclid|yclid|igshid|mc_cid|mc_eid|_ga|_gl)$", re.I)
+_TRACKING = re.compile(r"^(utm_\w+|gclid|gbraid|wbraid|dclid|fbclid|msclkid|srsltid|ttclid|yclid|igshid|mc_cid|mc_eid|_ga|_gl)$", re.I | re.A)
 _HOST = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})$")
-_AT_HOME = (".local", ".localhost", ".internal", ".lan", ".home", ".home.arpa", ".ts.net", ".test", ".invalid")
-_URL = re.compile(r"^(https?)://([^/?#@:]+)(/[^?#]*)?(?:\?([^#]*))?(?:#.*)?$", re.I)
-_BAD = re.compile(r"[\s\x00-\x1f\x7f<>\"'`\\{}|^]")
+_AT_HOME = (".local", ".localhost", ".internal", ".lan", ".home", ".home.arpa", ".ts.net", ".test", ".invalid", ".localdomain", ".intranet", ".corp", ".fritz.box", ".nip.io", ".sslip.io")
+_URL = re.compile(r"^(https?)://([^/?#@:]+)(/[^?#]*)?(?:\?([^#]*))?(?:#.*)?$", re.I | re.A)
+_BLANK = "\x00-\x20\x7f-\xa0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff"       # spaces, and what can't be seen
+_BAD = re.compile(f"[{_BLANK}\ud800-\udfff\U00010000-\U0010ffff<>\"'`\\\\{{}}|^]")
+_HIDDEN = re.compile("[\x00-\x1f\x7f-\x9f\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff\ud800-\udfff]")
 
 
 def _clean(text) -> str:
-    return " ".join(str(text or "").split())
+    return " ".join(_HIDDEN.sub(" ", str(text or "")).split())
 
 
 def clean_url(text) -> str | None:
     """An ordinary public web address without what shops add to follow you, or None."""
-    text = str(text or "").strip()
+    text = re.sub(f"^[{_BLANK}]+|[{_BLANK}]+$", "", str(text or ""))
     if not text or _BAD.search(text):
         return None
     if "://" not in text[:12]:
@@ -39,11 +41,11 @@ def clean_url(text) -> str | None:
     if not m:
         return None
     scheme, host = m.group(1).lower(), m.group(2).lower()
-    if not _HOST.match(host) or host.endswith(_AT_HOME):
+    if not _HOST.match(host) or f".{host}".endswith(_AT_HOME):
         return None
     kept = [q for q in (m.group(4) or "").split("&") if q and not _TRACKING.match(q.split("=")[0])]
     # Letters of other languages become what a browser would send. What's encoded already stays.
-    rest = re.sub(r"[^\x00-\x7f]+", lambda x: quote(x.group(0), errors="replace"), (m.group(3) or "/") + ("?" + "&".join(kept) if kept else ""))
+    rest = re.sub(r"[^\x00-\x7f]+", lambda x: quote(x.group(0)), (m.group(3) or "/") + ("?" + "&".join(kept) if kept else ""))
     out = f"{scheme}://{host}{rest}"
     return out if len(out) <= MAX_URL else None
 
@@ -74,7 +76,7 @@ def product(value) -> dict | None:
 
 def link_of(doc: dict) -> str | None:
     """The page to buy this very thing again. A similar one doesn't count."""
-    return next((l["url"] for l in (doc.get("product") or {}).get("links") or [] if not l.get("similar")), None)
+    return next((clean_url(l.get("url")) for l in (doc.get("product") or {}).get("links") or [] if not l.get("similar")), None)
 
 
 def about(doc: dict, link: bool = True) -> str:
@@ -90,20 +92,27 @@ def about(doc: dict, link: bool = True) -> str:
 _FORM = ('{"id": "ls0000000", "match": "same", "title": "name on the page", "brand": "", "model": "", "code": "", "url": "https://…"}')
 
 
-def words(rows: list[dict]) -> str:
-    """The words that ask an AI app to find these things in shops. `rows` are {name, color, tag, about}."""
+def words(rows: list[dict], sheet: bool = False) -> str:
+    """The words that ask an AI app to find these things in shops. `rows` are {name, color, tag, about, photo}. `sheet`: the photos are quarters of one."""
     one = len(rows) == 1
     lines = []
     for n, r in enumerate(rows, 1):
         colour = r.get("color") or ""
         what = r["name"] + (f" ({colour})" if colour and colour.lower() not in r["name"].lower() else "")
         lines.append(f"{n}. id ls{r['tag']}: {what}" + (f"; {r['about']}" if r.get("about") else ""))
+    shown = [r for r in rows if r.get("photo")]
+    where = ("There's no photo, so go by the words." if not shown else "Its photo is in this chat." if one
+             else "They're on one picture in this chat, in this order: top left, top right, bottom left, bottom right." if sheet
+             else "Their photos are in this chat, in this order." if len(shown) == len(rows)
+             else "The photos in this chat are, in this order: " + ", ".join(r["name"] for r in shown) + ".")
+    look = ("- Start from the photo: logo, label, lettering, stitching, sole, buttons, shape. Then search by brand, model or code, and by what you see.\n" if shown
+            else "- Search by brand, model or code, and by the name and colour.\n")
     return (f"Search the web for {'this thing' if one else f'these {len(rows)} things'} I own, so I can buy {'it' if one else 'them'} again or show a friend. "
-            f"{'Its photo is' if one else 'Their photos are, in this order,'} in this chat.\n\n" + "\n".join(lines) + "\n\n"
+            f"{where}\n\n" + "\n".join(lines) + "\n\n"
             "How to look\n"
-            "- Start from the photo: logo, label, lettering, stitching, sole, buttons, shape. Then search by brand, model or code, and by what you see.\n"
+            f"{look}"
             "- Prefer the brand's own product page, then a shop that has it now.\n"
-            '- "same" only if you can see that it is this very product in this colour. "similar" if you\'re not sure, or it isn\'t sold any more and this is the '
+            '- "same" only if you\'re sure that it is this very product in this colour. "similar" if you\'re not sure, or it isn\'t sold any more and this is the '
             'closest. "none" if you find nothing good: that\'s better than a guess.\n'
             "- Give only an address that you opened in this search. Never write one from memory.\n\n"
             "What to give me\n"
@@ -113,17 +122,20 @@ def words(rows: list[dict]) -> str:
 
 def _objects(text: str) -> list[dict]:
     """Every JSON object with an id in a text. An AI app puts them in a list, one per line, or among sentences."""
-    decoder, out, at, misses = json.JSONDecoder(), [], 0, 0
-    while (at := text.find("{", at)) >= 0 and misses < 2000:
+    decoder, out, at, work = json.JSONDecoder(), [], 0, 20 * MAX_ANSWER
+    while (at := text.find("{", at)) >= 0 and work > 0:
         try:
             value, end = decoder.raw_decode(text, at)
+        except json.JSONDecodeError as exc:
+            value, end = None, exc.pos
         except (ValueError, RecursionError):
-            value = None
+            value, end = None, len(text)
+        work -= end - at + 100                          # code made to be read over and over again is given up on
         if isinstance(value, dict) and "id" in value:
             out.append(value)
             at = end
         else:
-            misses, at = misses + 1, at + 1
+            at += 1
     return out
 
 
@@ -166,7 +178,8 @@ class ProductsMixin:
         self.sync_if_stale()
         docs = self._things_to_find(data.get("items"))
         return {"words": words([{"name": d["name"], "color": d.get("color"), "tag": closet.garment_tag(d["id"]),
-                                 "about": about(d, link=False) if data.get("details") else ""} for d in docs])}
+                                 "about": about(d, link=False) if data.get("details") else "",
+                                 "photo": bool(d.get("photo") or closet.picture_of(d))} for d in docs], bool(data.get("sheet")))}
 
     def product_read(self, data: dict) -> dict:
         """What an AI app's answer says about these things. Writes nothing."""
@@ -204,8 +217,7 @@ class ProductsMixin:
             try:
                 doc["product"] = product({"code": p.get("code") or row.get("code"), "links": links})
             except DomainError as exc:
-                exc.extra["index"] = n
-                raise
+                raise DomainError(exc.status, exc.code, f"{doc['name']}: {exc.detail}", field="product", index=n) from exc
             for key in ("brand", "model"):
                 doc[key] = doc.get(key) or _clean(row.get(key))[:80]
         if not docs:

@@ -34,6 +34,7 @@ class _Exact(BaseModel):
 class Health(_Answer):
     ok: bool
     api: int
+    shape: int = 0                                    # what a copy holds (`changes.PHONE_SHAPE`); an older computer doesn't say
 
 
 class Paired(_Answer):

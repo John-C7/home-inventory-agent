@@ -124,7 +124,7 @@ export default function ClosetAdd({ onClose, collection = "wardrobe" }: { onClos
                   </div>
                 )}
                 {r.what === "new" && (
-                  <details><summary>Product details <span className="muted">(optional)</span></summary>
+                  <details><summary>Product details <span className="sr-only">of {r.name || r.file} </span><span className="muted">(optional)</span></summary>
                     <ProductFields of={r.name || r.file} value={r.product} onChange={(product) => set(r.key, { product })} /></details>
                 )}
                 {r.what === "new" && hint(r, desk) && <p className="muted small">{hint(r, desk)}</p>}

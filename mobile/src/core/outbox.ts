@@ -14,9 +14,12 @@ export function add(ops: Op[], id: string, change: Change, at: Date, before?: Be
   if (what?.kind === "photo") return more(kept, { kind: "edit", item: what.item, fields: { photo: old?.photo ?? null, picture: old?.picture ?? null }, was: {} });
   if (what?.kind !== "edit") return more(kept, change);
   // An edit is taken back by editing it back: the computer's own undo is for sightings and new things (ADR-0013).
-  const fields = Object.fromEntries(Object.keys(what.fields).map((k) => [k, old?.[k as keyof Editable] ?? (k === "archived" ? false : "")]));
+  const fields = Object.fromEntries(Object.keys(what.fields).map((k) => [k, old?.[k as keyof Editable] ?? (k === "archived" ? false : k === "product" ? null : "")]));
   return more(kept, { kind: "edit", item: what.item, fields, was: what.fields });
 }
+
+/** It holds product details (spec 067), which a computer that isn't updated yet refuses. */
+export const aboutProduct = (o: Op) => (o.change.kind === "add" && !!o.change.product) || (o.change.kind === "edit" && "product" in o.change.fields);
 
 /** What a change can't do without: the thing it's about, and the place. */
 const refs = (c: Change): string[] => [..."item" in c ? [c.item] : [], ..."place" in c && c.place ? [c.place] : [], ..."parent" in c ? [c.parent] : []];

@@ -2,12 +2,13 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { names } from "../../core/copy";
+import { type Product, productWords } from "../../core/product";
 import type { Op } from "../../core/types";
 import { ago, said } from "../../core/words";
 import { Button, Card, Note, T } from "../../ui/parts";
 import { phone, usePhone, useUi } from "../../ui/phone";
 
-const value = (v: unknown) => (v === null || v === undefined || v === "" ? "nothing" : `“${Array.isArray(v) ? v.join(", ") : String(v)}”`);
+const value = (v: unknown) => (v === null || v === undefined || v === "" ? "nothing" : `“${Array.isArray(v) ? v.join(", ") : typeof v === "object" ? productWords(v as Product) : String(v)}”`);
 
 /** What waits for the computer, what needs you, and which computer this is. */
 export default function ThisPhone() {

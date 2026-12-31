@@ -40,7 +40,7 @@ export function ProductFields({ value, onChange, of, make = true }: { value: Pro
     <div className="product-fields">
       {make && <div className="field-row">{field("brand", "Brand", 80)}{field("model", "Model", 80)}</div>}
       <div className="field-row">
-        {field("link", "Shop link", 2000, { placeholder: "https://…", type: "url", inputMode: "url", autoCapitalize: "none", spellCheck: false })}
+        {field("link", "Shop link", 2000, { placeholder: "https://…", inputMode: "url", autoCapitalize: "none", spellCheck: false })}
         {field("code", "Product code", 40, { placeholder: "On the label or barcode", spellCheck: false })}
       </div>
       <ScanCode onRead={(f) => set("url" in f ? { link: f.url } : { code: f.code })} />

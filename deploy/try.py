@@ -39,9 +39,11 @@ def main() -> None:
     for _ in range(30):                                          # the proxy may still be making its certificate
         try:
             page = me("GET", "/")
-            break
+            if page[0] < 500:
+                break
         except OSError:
-            time.sleep(1)
+            pass
+        time.sleep(1)
     else:
         raise SystemExit("nothing answers at " + BASE)
     assert page[0] == 200 and b"lastseen-hosted" in page[1] and "content-security-policy" in page[2]

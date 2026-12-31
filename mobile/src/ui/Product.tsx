@@ -1,7 +1,7 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useState } from "react";
 import { Linking, Share, StyleSheet, View } from "react-native";
-import { cleanUrl, linkOf, type Product, readScan, searchUrl, shareText, shopOf, withLink } from "../core/product";
+import { cleanUrl, linkOf, type Product, readScan, searchUrl, shareText, shopOf, tidy, withLink } from "../core/product";
 import type { Editable, Item } from "../core/types";
 import { Button, Card, Field, Note, T } from "./parts";
 import { usePhone, useUi } from "./phone";
@@ -58,15 +58,15 @@ const open = (url: string) => { const ok = cleanUrl(url); if (ok) void Linking.o
 /** Which product a thing is: buy it again, send it to a friend, and change the details. */
 export function ProductCard({ item }: { item: Item }) {
   const { act, say } = useUi(), [draft, setDraft] = useState<Draft | null>(null), [was, setWas] = useState<Partial<Editable>>({}), [problem, setProblem] = useState<string | null>(null);
-  const p = item.product, links = p?.links ?? [], buy = linkOf(p);
+  const p = item.product, links = p?.links ?? [], buy = linkOf(p), first = links.find((l) => !l.similar)?.url;
 
   async function save() {
     const d = draft!, url = d.link.trim() ? cleanUrl(d.link) : null;
     if (d.link.trim() && !url) return setProblem("That link isn't a web address. It looks like https://shop.com/the-thing.");
     const old = was.product, linked = url ? withLink(old, { url }) : old;
     if (url && !linked) return setProblem("A thing holds up to 6 links. Remove one first.");
-    const product: Product = { ...(d.code.trim() && { code: d.code.trim() }), ...(linked?.links?.length && { links: linked.links }) };
-    const now: Partial<Editable> = { brand: d.brand.trim(), model: d.model.trim(), product: Object.keys(product).length ? product : null };
+    const product: Product = { ...(tidy(d.code) && { code: tidy(d.code) }), ...(linked?.links?.length && { links: linked.links }) };
+    const now: Partial<Editable> = { brand: tidy(d.brand), model: tidy(d.model), product: Object.keys(product).length ? product : null };
     const keys = (["brand", "model", "product"] as const).filter((k) => JSON.stringify(now[k] || null) !== JSON.stringify(was[k] || null));
     const only = (from: Partial<Editable>) => Object.fromEntries(keys.map((k) => [k, from[k] ?? null]));
     if (keys.length && !await act({ kind: "edit", item: item.id, fields: only(now), was: only(was) }, `Saved the product details of ${item.name}.`)) return;       // your words stay
@@ -92,9 +92,9 @@ export function ProductCard({ item }: { item: Item }) {
       {p?.code ? <T colour="ink-2">Product code {p.code}</T> : null}
       {links.map((l) => (
         <View key={l.url} style={{ gap: 4 }}>
-          <T>{l.title ?? shopOf(l.url)}{l.similar ? " (similar)" : ""}</T>
+          <T>{l.title ? `${l.title}, ${shopOf(l.url)}` : shopOf(l.url)}{l.similar ? " (similar)" : ""}</T>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            <Button kind={l.url === buy ? "main" : "plain"} label={l.url === buy ? "Buy again" : `Open ${shopOf(l.url)}`} onPress={() => open(l.url)} />
+            <Button kind={l.url === first ? "main" : "plain"} label={l.url === first ? "Buy again" : `Open ${shopOf(l.url)}`} onPress={() => open(l.url)} />
             <Button kind="quiet" label={`Remove ${shopOf(l.url)}`} onPress={() => remove(l.url)} />
           </View>
         </View>

@@ -336,7 +336,7 @@ function Pack({ pack, things, open, onWaiting }: { pack: StudioPack; things: Stu
       <section className="panel" aria-labelledby={`shop-${pack.id}`}>
         <h2 id={`shop-${pack.id}`} className="panel-title">3. Find {pack.items.length === 1 ? "it" : "them"} in shops <span className="muted small">optional</span></h2>
         <p className="small">Your app can also search the web for the real {pack.items.length === 1 ? "product" : "products"}, so you can buy again or share the link.</p>
-        <FindInShops items={pack.items.map((i) => i.id)} details={pack.details} />
+        <FindInShops items={pack.items.map((i) => i.id)} details={pack.details} sheet={pack.together} />
       </section>
     </div>
   );

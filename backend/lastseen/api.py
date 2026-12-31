@@ -30,6 +30,7 @@ from . import phone_api
 from .guard import HOME_SCOPE, HomeOnly, LocalOnly, access_status, allowed_from_env, bearer
 from .studio_packs import MAX_ZIP
 from .photos import MAX_BYTES, SUFFIXES, PhotoError, find_blob, store_photo
+from .changes import PHONE_SHAPE
 from .errors import AlreadySaved, DomainError
 from .service import World
 from .util import now
@@ -221,6 +222,7 @@ class KeepRow(Exact):
 class ProductWordsIn(Exact):
     items: list[str] = Field(min_length=1, max_length=10)                # products.MAX_THINGS
     details: StrictBool = False
+    sheet: StrictBool = False             # their photos went out as the quarters of one
 
 
 class ProductAnswerIn(Exact):
@@ -711,8 +713,8 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     @app.get("/api/health")
     def health(request: Request):
         if request.scope.get("lastseen_remote"):
-            return {"ok": True, "api": phone_api.VERSION}  # another device hears that it's up, not where things are kept
-        return {"ok": True, "api": phone_api.VERSION, "head": world.repo.head(), "data_dir": str(data_dir)}
+            return {"ok": True, "api": phone_api.VERSION, "shape": PHONE_SHAPE}  # another device hears that it's up, not where things are kept
+        return {"ok": True, "api": phone_api.VERSION, "shape": PHONE_SHAPE, "head": world.repo.head(), "data_dir": str(data_dir)}
 
     @app.get("/api/changes")
     def changes(since: str | None = None):

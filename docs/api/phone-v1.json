@@ -458,6 +458,11 @@
      "ok": {
       "title": "Ok",
       "type": "boolean"
+     },
+     "shape": {
+      "default": 0,
+      "title": "Shape",
+      "type": "integer"
      }
     },
     "required": [

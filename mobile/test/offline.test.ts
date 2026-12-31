@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pair } from "../src/core/client";
 import { inCollections } from "../src/core/collections";
 import { HERE, keepsProducts } from "../src/core/copy";
-import { Phone, recent } from "../src/core/phone";
+import { OLDER, Phone, recent } from "../src/core/phone";
 import { type Files, Pictures } from "../src/core/pictures";
 import { fromFirstVersion, fromRows, toRows } from "../src/core/rows";
 import { emptyHome, guess } from "../src/core/start";
@@ -431,6 +431,32 @@ describe("SC-067-09 product details without a network", () => {
     await phone.do({ kind: "edit", item: item().id, fields: { product: null }, was: { product: item().product } });
     await phone.sync();
     expect((await computer.api("GET", `/api/items/${there[0].id}`)).product).toBeNull();
+  });
+  it("are undone, also when there was nothing before, and wait for a computer that can keep them", async () => {
+    const { phone, net } = await fresh();
+    await phone.begin(["Hall"]);
+    const id = await phone.do({ kind: "add", name: "Canvas trainers", place: null });
+    await join(phone, net);
+    await phone.sync();
+    const item = () => Object.values(phone.state.items).find((i) => i.name === "Canvas trainers")!;
+    const edit = await phone.do({ kind: "edit", item: `new:${id}`, fields: { product: { links: [{ url: samba }] } }, was: { product: null } });
+    await phone.sync();
+    expect((await computer.api("GET", `/api/items/${item().id}`)).product).toEqual({ links: [{ url: samba }] });
+    await phone.do({ kind: "undo", of: edit });
+    await phone.sync();
+    expect((await computer.api("GET", `/api/items/${item().id}`)).product).toBeNull();
+    expect(phone.state.ops.filter((o) => o.state === "refused")).toEqual([]);
+
+    // An older computer doesn't say what its copy holds.
+    const client = (phone as unknown as { client: { call: (...a: string[]) => Promise<{ body?: { shape?: number } }> } }).client, call = client.call.bind(client);
+    client.call = async (...a) => { const r = await call(...a); if (a[1] === "/api/health" && r.body) delete r.body.shape; return r; };
+    await phone.do({ kind: "edit", item: item().id, fields: { product: { code: "7" } }, was: { product: null } });
+    await phone.sync();
+    expect(phone.state.problem).toBe(OLDER);
+    expect(phone.state.ops).toMatchObject([{ state: "waiting" }]);
+    client.call = call;
+    await phone.sync();
+    expect((await computer.api("GET", `/api/items/${item().id}`)).product).toEqual({ code: "7" });
   });
   it("aren't offered with a computer that doesn't keep them", () => {
     const copy = emptyHome(new Date());

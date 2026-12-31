@@ -9,21 +9,21 @@ import { Button, Pill } from "./ui";
 interface Row { find: ProductFind; keep: boolean }
 
 /** Your own AI app looks for the products (spec 067): its words to copy, its answer to paste, and what it found to say yes to. */
-export function FindInShops({ items, details }: { items: string[]; details: boolean }) {
+export function FindInShops({ items, details, sheet = false }: { items: string[]; details: boolean; sheet?: boolean }) {
   const { changed, fail } = useApp(), id = useId();
-  const [words, setWords] = useState<{ for: string; text: string } | null>(null), [copied, setCopied] = useState(false);
+  const [words, setWords] = useState<{ for: string; text: string } | null>(null), [copied, setCopied] = useState("");
   const [text, setText] = useState(""), [rows, setRows] = useState<Row[]>([]), [said, setSaid] = useState(""), [problem, setProblem] = useState("");
   const [busy, setBusy] = useState<"" | "words" | "read" | "keep">("");
   const key = `${items.join()} ${details}`, now = words?.for === key ? words.text : null;
 
   async function copy() {
-    setProblem(""); setCopied(false);
+    setProblem(""); setCopied("");
     setBusy("words");
     try {
-      const got = now ?? (await api.post<{ words: string }>("/api/products/words", { items, details })).words;
+      const got = now ?? (await api.post<{ words: string }>("/api/products/words", { items, details, sheet })).words;
       setWords({ for: key, text: got });
       await copyToClipboard(got, "Copying was refused. Select the words below and copy them.");
-      setCopied(true);
+      setCopied(key);
     } catch (e) { setProblem(e instanceof ApiError ? e.detail : e instanceof Error && e.name === "NotAllowedError" ? "Copying was refused. Select the words below and copy them." : errorText(e)); }
     finally { setBusy(""); }
   }
@@ -57,7 +57,7 @@ export function FindInShops({ items, details }: { items: string[]; details: bool
         <li>Copy the words, and paste them {items.length === 1 ? "with its photo" : "in the chat that has the photos"}.</li>
         <li>Copy the whole answer, and paste it here.</li>
       </ol>
-      <div className="row"><Button busy={busy === "words"} onClick={() => void copy()}>{copied ? "Copied" : "Copy the search words"}</Button></div>
+      <div className="row"><Button busy={busy === "words"} onClick={() => void copy()}>{copied === key ? "Copied" : "Copy the search words"}</Button></div>
       {now && <details><summary>See the words</summary><pre className="studio-words">{now}</pre></details>}
       <label className="field" htmlFor={id}><span>The answer</span>
         <textarea id={id} className="input studio-code" rows={3} spellCheck={false} placeholder={'{"id": "ls…'} value={text} onChange={(e) => setText(e.target.value)} /></label>

@@ -1,5 +1,6 @@
 """Spec 067: the real product behind a thing."""
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -92,6 +93,12 @@ def test_the_search_words(world, shoes):
     assert tag(shoes) in plain and '"none"' in plain and "White sneakers" in plain and "Adidas" not in plain
     told = world.product_words({"items": [shoes], "details": True})["words"]
     assert "Adidas" in told and "Asha" not in told and "4321" not in told
+    # What it says about the photos is so.
+    assert "There's no photo" in plain and "Start from the photo" not in plain
+    a, b = add(world, WEAR[:2])
+    assert "Its photo is in this chat" in world.product_words({"items": [a]})["words"]
+    assert "in this order." in world.product_words({"items": [a, b]})["words"] and "top left" in world.product_words({"items": [a, b], "sheet": True})["words"]
+    assert "in this order: Navy polo." in world.product_words({"items": [shoes, a]})["words"]
     with pytest.raises(DomainError):
         world.product_words({"items": []})
 
@@ -115,6 +122,13 @@ def test_an_answer_is_read_whatever_surrounds_it(world, shoes):
                      '{"id": "ls0000000", "match": "same", "url": "https://…"}', '{"id": 7}', '{"id": {"a": 1}, "url": ["x"]}'])
     got = world.product_read({"items": both, "text": odd})
     assert len(got["found"]) == 1 and got["missing"] == ["Blue umbrella"] and got["refused"] == 5
+    hidden = world.product_read({"items": both, "text": line(shoes, title="\ud83dSam\u202eba\u0000 OG", brand="A\u200bB")})["found"][0]
+    assert hidden["link"]["title"] == "Sam ba OG" and hidden["brand"] == "A B" and json.dumps(hidden).encode()
+    began = time.monotonic()
+    for hostile in ('{"a":' * 1900 + "[" + "1," * 95_000, ('{"a":[' + "1," * 900) * 100, "{" * 190_000):
+        with pytest.raises(DomainError):
+            world.product_read({"items": both, "text": hostile})
+    assert time.monotonic() - began < 8
     for nothing in ("", "I couldn't find anything.", "{" * 100_000, '{"a":' * 30_000):
         with pytest.raises(DomainError) as e:
             world.product_read({"items": both, "text": nothing})
@@ -137,7 +151,7 @@ def test_keeping_finds_fills_only_what_is_empty(world, shoes, empty_client):
     for b in kept["before"]:
         world.update_item(b.pop("item"), b)
     assert {i: {k: world.item_detail(i)[k] for k in ("brand", "model", "product")} for i in was} == was
-    with pytest.raises(DomainError, match="web address"):
+    with pytest.raises(DomainError, match="Blue umbrella: .*web address"):
         world.product_accept({"rows": [rows[0], rows[1] | {"url": "ftp://x"}]})
     assert world.item_detail(shoes)["product"] == was[shoes]["product"]                      # all or nothing
 

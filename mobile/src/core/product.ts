@@ -10,35 +10,38 @@ export const MAX_LINKS = 6;
 const MAX_URL = 800;
 const TRACKING = /^(utm_\w+|gclid|gbraid|wbraid|dclid|fbclid|msclkid|srsltid|ttclid|yclid|igshid|mc_cid|mc_eid|_ga|_gl)$/i;
 const HOST = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})$/;
-const AT_HOME = [".local", ".localhost", ".internal", ".lan", ".home", ".home.arpa", ".ts.net", ".test", ".invalid"];
+const AT_HOME = [".local", ".localhost", ".internal", ".lan", ".home", ".home.arpa", ".ts.net", ".test", ".invalid", ".localdomain", ".intranet", ".corp", ".fritz.box", ".nip.io", ".sslip.io"];
 // eslint-disable-next-line no-control-regex
-const BAD = /[\s\x00-\x1f\x7f<>"'`\\{}|^]/;
+const BAD = /[\x00-\x20\x7f-\xa0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff\ud800-\udfff<>"'`\\{}|^]/;
+// eslint-disable-next-line no-control-regex
+const AROUND = /^[\x00-\x20\x7f-\xa0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff]+|[\x00-\x20\x7f-\xa0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff]+$/g;
 const ADDRESS = /^(https?):\/\/([^/?#@:]+)(\/[^?#]*)?(?:\?([^#]*))?(?:#.*)?$/i;
 
 /** An ordinary public web address without what shops add to follow you, or null. */
 export function cleanUrl(text: string): string | null {
-  let t = text.trim();
+  let t = text.replace(AROUND, "");
   if (!t || BAD.test(t)) return null;
   if (!t.slice(0, 12).includes("://")) t = `https://${t}`;
   const m = ADDRESS.exec(t);
   if (!m) return null;
   const host = m[2]!.toLowerCase();
-  if (!HOST.test(host) || AT_HOME.some((e) => host.endsWith(e))) return null;
+  if (!HOST.test(host) || AT_HOME.some((e) => `.${host}`.endsWith(e))) return null;
   const kept = (m[4] ?? "").split("&").filter((q) => q && !TRACKING.test(q.split("=")[0]!));
-  try {
-    const rest = ((m[3] || "/") + (kept.length ? `?${kept.join("&")}` : "")).replace(/[^\x00-\x7f]+/g, encodeURIComponent);
-    const out = `${m[1]!.toLowerCase()}://${host}${rest}`;
-    return out.length <= MAX_URL ? out : null;
-  } catch { return null; }                                                // half a character
+  const rest = ((m[3] || "/") + (kept.length ? `?${kept.join("&")}` : "")).replace(/[^\x00-\x7f]+/g, encodeURIComponent);
+  const out = `${m[1]!.toLowerCase()}://${host}${rest}`;
+  return out.length <= MAX_URL ? out : null;
 }
 
 /** "adidas.co.uk": where a link goes. */
 export const shopOf = (url: string) => (/^https?:\/\/([^/?#]+)/i.exec(url)?.[1] ?? "").toLowerCase().replace(/^(www\d?|m|shop|store)\.(?=.+\.)/, "");
 
 /** The page to buy this very thing again. A similar one doesn't count. */
-export const linkOf = (p: Product | null | undefined) => p?.links?.find((l) => !l.similar)?.url ?? null;
+export const linkOf = (p: Product | null | undefined) => p?.links?.filter((l) => !l.similar).map((l) => cleanUrl(l.url)).find(Boolean) ?? null;
 
-const tidy = (t: string | null | undefined) => (t ?? "").split(/\s+/).filter(Boolean).join(" ");
+export const tidy = (t: string | null | undefined) => (t ?? "").split(/\s+/).filter(Boolean).join(" ");
+/** "B75806, adidas.co.uk": the code and where the links go. */
+export const productWords = (p: Product) => [p.code, ...(p.links ?? []).map((l) => shopOf(l.url) + (l.similar ? " (similar)" : ""))].filter(Boolean).join(", ");
+
 const made = (a: About) => tidy(`${a.brand ?? ""} ${a.model ?? ""}`);
 const withColour = (what: string, colour: string | null | undefined) => {
   const c = tidy(colour);
