@@ -4,7 +4,7 @@ import { useApp, type UndoSpec } from "../app-context";
 import { CatalogNav } from "../components/CatalogNav";
 import { PlacePicker } from "../components/PlacePicker";
 import { ThingPicture } from "../components/ThingPicture";
-import { Button, Chip, Count, Dialog, EmptyState, ErrorState, Skeleton } from "../components/ui";
+import { Button, Chip, Count, Dialog, EmptyState, ErrorState, Segmented, Skeleton } from "../components/ui";
 import { daysAgo } from "../format";
 import { collectionWords, countOf } from "../lib/catalog";
 import { ALL, filterClothes, groupClothes } from "../lib/closet";
@@ -28,6 +28,7 @@ export function CollectionPage({ id }: { id: "shoes" | "desk" }) {
   const [show, setShow] = useState(ALL);
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [day, setDay] = useState<"today" | "yesterday">("today");
   const [moving, setMoving] = useState(false);
   const [place, setPlace] = useState("");
   const gate = useGate();
@@ -56,13 +57,12 @@ export function CollectionPage({ id }: { id: "shoes" | "desk" }) {
         changed(message, { scopes, undo: undo ? undo(r) : undoCommit((r as { commit?: string | null })?.commit, scopes) });
       } catch (e) { fail(e); }
     });
-  const use = () => go("use", id === "shoes" ? woreDone(names, "today") : usedDone(names), () => api.post(id === "shoes" ? "/api/wardrobe/wear" : "/api/uses", { items: ids }), ["uses", "items"]);
+  const use = () => go("use", id === "shoes" ? woreDone(names, day) : usedDone(names), () => api.post(id === "shoes" ? "/api/wardrobe/wear" : "/api/uses", { items: ids, ...(id === "shoes" && day === "yesterday" ? { worn_at: new Date(Date.now() - 24 * 3600 * 1000).toISOString() } : {}) }), ["uses", "items"]);
   const move = () => go("move", `Moved ${names.length === 1 ? names[0] : countOf(names.length, words)}`,
     () => api.post("/api/sightings/bulk", { items: ids, location: place, source: "placed" }), ["items", "places"]);
-  /** One at a time: each is a small edit of its own, and Undo puts them all back. */
-  const set = (list: string[], collection: "none" | null) => list.reduce((p, x) => p.then(() => api.patch(`/api/items/${x}`, { collection })), Promise.resolve<unknown>(null));
-  const takeOff = () => go("off", `Took ${names.length === 1 ? names[0] : countOf(names.length, words)} off the desk`, () => set(ids, "none"), ["items"],
-    () => ({ run: () => set(ids, null).then(() => undefined), done: "Back on the desk.", scopes: ["items"] }));
+  const takeOff = () => go("off", `Took ${names.length === 1 ? names[0] : countOf(names.length, words)} off the desk`,
+    () => api.post<{ was: Record<string, string | null> }>("/api/collections", { items: Object.fromEntries(ids.map((x) => [x, "none"])) }), ["items"],
+    (r) => ({ run: () => api.post("/api/collections", { items: (r as { was: object }).was }), done: "Back on the desk.", scopes: ["items"] }));
 
   return (
     <div className="page catalog-page">
@@ -104,7 +104,8 @@ export function CollectionPage({ id }: { id: "shoes" | "desk" }) {
       {picked.size > 0 && (
         <div className="bulkbar wardrobe-bar" role="region" aria-label={`Selected ${words.many}`}>
           <strong className="bar-count">{picked.size} selected</strong>
-          <Button size="sm" variant="primary" busy={gate.busy("use")} onClick={use}>{words.verb}</Button>
+          {id === "shoes" && <Segmented label="When" value={day} onChange={setDay} options={[{ id: "today", label: "Today" }, { id: "yesterday", label: "Yesterday" }]} />}
+          <Button size="sm" variant="primary" busy={gate.busy("use")} onClick={use}>{id === "shoes" && day === "yesterday" ? "Wore yesterday" : words.verb}</Button>
           <Button size="sm" onClick={() => { setPlace(""); setMoving(true); }}>Move to…</Button>
           {id === "desk" && <Button size="sm" busy={gate.busy("off")} onClick={takeOff}>Take off the desk</Button>}
           <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>Clear</Button>

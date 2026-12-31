@@ -173,6 +173,11 @@ class GarmentsIn(Exact):
     collection: Literal["wardrobe", "shoes", "desk"] | None = None          # where you're adding them (spec 062)
 
 
+class CollectionsIn(Exact):
+    """Which things you say are on the desk, or not; null goes by the category (spec 062)."""
+    items: dict[str, Literal["desk", "none"] | None] = Field(min_length=1, max_length=200)
+
+
 class VersionIn(Exact):
     """Another version of a thing's picture, uploaded before with POST /api/photos (spec 062)."""
     sha: str = Field(max_length=64)
@@ -1295,6 +1300,10 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     @app.get("/api/collections/{cid}")
     def collection(cid: str, period: str = "30d", date: str | None = None):
         return world.collection(cid, period, date)
+
+    @app.post("/api/collections")
+    def set_collections(body: CollectionsIn):
+        return world.set_collections(body.items)
 
     @app.get("/api/closet/tag/{tag}")
     def closet_tag(tag: str):

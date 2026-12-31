@@ -76,6 +76,7 @@ class ChangesMixin:
         """An edit made on an older copy may only change what is still as it `was` there. Otherwise nothing is saved and the answer
         holds both versions, so you can choose. Two edits by the same phone follow each other: the second one's `was` is the
         first one's value."""
+        doc = doc | {"picture": picture_of(doc)}                   # what the phone was told (spec 062)
         clashes = {k: {"now": doc.get(k), "yours": v} for k, v in patch.items()
                    if k in was and _same(k, doc.get(k)) not in (_same(k, was[k]), _same(k, v))}
         if clashes:

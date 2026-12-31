@@ -165,7 +165,7 @@ def test_what_belongs_to_the_computer(app):
                  and phone.request(m, p.replace("{", "").replace("}", "")).json().get("error") == "computer_only"}
     assert only_here == {
         "/api/admin/rebuild", "/api/admin/seed", "/api/backup", "/api/backup/check-key", "/api/backup/run", "/api/backup/test",
-        "/api/devices/code", "/api/devices/{device_id}", "/api/labels/base", "/api/reminders/config", "/api/reminders/dispatch",
+        "/api/devices/code", "/api/devices/{device_id}", "/api/items/{iid}/pictures/{sha}", "/api/labels/base", "/api/reminders/config", "/api/reminders/dispatch",
         "/api/setup/leave-sample", "/api/storage/archive", "/api/storage/blobs/prune", "/api/storage/cache/save", "/api/storage/cache/warm",
         "/api/storage/compact", "/api/storage/sync/configure", "/api/storage/sync/encrypted-bundle", "/api/storage/sync/push"}
     left = {p.split("/")[2] for _, p in changes if p not in only_here}

@@ -52,6 +52,7 @@ describe("the closet", () => {
     expect(anyArt("Mystery").kind).toBe("box");
     expect(anyArt("Mystery", "audio").kind).toBe("headphones");
     expect(anyArt("Mystery", "tops", true).kind).toBe("tee");
+    for (const [name, kind] of [["Light blue pen", "pen"], ["Light grey notebook", "notebook"], ["Table top fan", "box"], ["Fish tank", "box"], ["Boot drive", "box"]]) expect([name, anyArt(name, "other", false).kind]).toEqual([name, kind]);
     expect(anyArt("Monitor lizard tee", "tops", true).kind).toBe("tee");                      // clothing is never drawn as a gadget
     for (const a of Object.values(allArt())) expect(a.body).toMatch(/^M.*Z$/);
   });

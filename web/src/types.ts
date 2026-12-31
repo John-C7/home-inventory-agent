@@ -430,6 +430,8 @@ export interface Lite {
   garment: boolean;
   /** which part of the catalog it's in, if any (spec 062) */
   collection?: CollectionId | null;
+  /** what you said yourself: `desk`, `none`, or null */
+  said?: "desk" | "none" | null;
   location: LocationView | null;
 }
 

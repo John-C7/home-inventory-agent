@@ -95,7 +95,32 @@ class CatalogMixin:
         return {"id": cid, "name": c.name, "one": c.one, "many": c.many, "period": period, "from": start.isoformat(),
                 "to": end.isoformat(), "things": rows}
 
+    @saves
+    def set_collections(self, said: dict[str, str | None]) -> dict:
+        """What you say about where things belong, for many at once and in one commit. `was` in the answer undoes it."""
+        docs, was = [], {}
+        for iid, value in said.items():
+            doc = self._item(iid)
+            value = self._collection_value(value)
+            if value != doc.get("collection"):
+                was[iid] = doc.get("collection")
+                docs.append(doc | {"collection": value})
+        commit = None
+        if docs:
+            names = docs[0]["name"] if len(docs) == 1 else f"{len(docs)} items"
+            commit = self._write_items(docs, f"item: catalog {names}")
+        return {"commit": commit, "was": was}
+
     # ── versions of a picture ───────────────────────────────────────────────
+    @staticmethod
+    def _keep_first(doc: dict) -> list[dict]:
+        """The versions of `doc`, with the picture shown among them. A desk thing's first cut-out is named only by `picture`, so it
+        has to be written down before something else is shown."""
+        kept = list(doc.get("pictures") or [])
+        if doc.get("picture") and not any(v["sha"] == doc["picture"] for v in versions_of(doc | {"picture": None})):
+            kept.insert(0, {"sha": doc["picture"], "kind": "cutout", "first": True})
+        return kept
+
     @saves
     def add_version(self, iid: str, data: dict, when: datetime | None = None) -> dict:
         """Another version of a thing's picture, already uploaded: a cleaner cut-out, or one improved elsewhere. It's shown from
@@ -104,15 +129,18 @@ class CatalogMixin:
         sha, kind = data.get("sha"), data.get("kind")
         if kind not in KINDS:
             raise DomainError(422, "validation_error", f"kind is {' or '.join(KINDS)}.", field="kind")
-        self._check_photo(sha)
         if not sha:
             raise DomainError(422, "validation_error", "Say which picture: its sha.", field="sha")
-        kept = [v for v in doc.get("pictures") or [] if v["sha"] != sha]
-        if len(kept) >= MAX_VERSIONS:
-            raise DomainError(409, "too_many_versions", f"{doc['name']} has {MAX_VERSIONS} versions of its picture. Remove one first.")
-        if doc.get("picture") and not any(v["sha"] == doc["picture"] for v in versions_of(doc | {"picture": None})):
-            kept.insert(0, {"sha": doc["picture"], "kind": "cutout"})          # what was shown so far stays a version too
-        doc["pictures"] = [*kept, {"sha": sha, "kind": kind, "at": iso(when or now())}]
+        self._check_photo(sha)
+        kept = self._keep_first(doc)
+        own = {doc.get("photo"), (doc.get("wardrobe") or {}).get("picture"), *(v["sha"] for v in kept if v.get("first"))}
+        if sha not in own:
+            kept = [v for v in kept if v["sha"] != sha]
+            if sum(not v.get("first") for v in kept) >= MAX_VERSIONS:
+                raise DomainError(409, "too_many_versions",
+                                  f"{doc['name']} has {MAX_VERSIONS} versions of its picture. Remove one first.")
+            kept.append({"sha": sha, "kind": kind, "at": iso(when or now())})
+        doc["pictures"] = kept or None
         if data.get("show", True):
             doc["picture"] = sha
         commit = self._write_items([doc], f"item: picture {doc['name']} ({kind})", when)
@@ -126,6 +154,7 @@ class CatalogMixin:
             raise DomainError(404, "not_found", f"{doc['name']} has no such picture.")
         commit = None
         if not found["shown"]:
+            doc["pictures"] = self._keep_first(doc) or None
             doc["picture"] = None if sha == (doc.get("wardrobe") or {}).get("picture") else sha
             commit = self._write_items([doc], f"item: picture {doc['name']} (chose the {found['kind']})")
         return self.item_detail(iid) | {"commit": commit}
@@ -134,14 +163,13 @@ class CatalogMixin:
     def remove_version(self, iid: str, sha: str) -> dict:
         """Forget a version that was added. The photo and the first cut-out aren't versions you add, so they stay."""
         doc = self._item(iid)
-        kept = [v for v in doc.get("pictures") or [] if v["sha"] != sha]
-        if len(kept) == len(doc.get("pictures") or []):
+        all_ = doc.get("pictures") or []
+        kept = [v for v in all_ if v["sha"] != sha or v.get("first")]
+        if len(kept) == len(all_):
             raise DomainError(404, "not_found", f"{doc['name']} has no such version to remove.")
         doc["pictures"] = kept or None
         if doc.get("picture") == sha:
-            doc["picture"] = None
-            if not picture_of(doc) and kept:
-                doc["picture"] = kept[-1]["sha"]
+            doc["picture"] = next((v["sha"] for v in reversed(kept)), None) if not (doc.get("wardrobe") or {}).get("picture") else None
         commit = self._write_items([doc], f"item: picture {doc['name']} (removed one)")
         return self.item_detail(iid) | {"commit": commit}
 

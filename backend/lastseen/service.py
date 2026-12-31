@@ -1061,6 +1061,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         if was:
             self._check_clash(doc, patch, was)
         changed = []
+        old_shown = doc.get("picture")
         old_pictures = (doc.get("photo"), (doc.get("wardrobe") or {}).get("picture"))
         for key in ("name", "brand", "model", "color", "notes"):
             if key in patch and _clean(patch[key]) != doc.get(key):
@@ -1113,13 +1114,15 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             self._check_photo(patch["photo"])
             doc["photo"] = patch["photo"] or None
             changed.append("photo")
-        if "picture" in patch and (patch["picture"] or None) != doc.get("picture"):       # spec 062
+        if (doc.get("photo"), (doc.get("wardrobe") or {}).get("picture")) != old_pictures:
+            # A new photo of it (spec 062): what was shown so far, and the first cut-out, were of the old one.
+            doc["picture"] = None
+            doc["pictures"] = [v for v in doc.get("pictures") or [] if not v.get("first")] or None
+        if "picture" in patch and (patch["picture"] or None) != doc.get("picture"):
             self._check_photo(patch["picture"])
             doc["picture"] = patch["picture"] or None
+        if doc.get("picture") != old_shown:
             changed.append("picture")
-        elif ("photo" in changed or "wardrobe" in changed) and (doc.get("pictures") or doc.get("picture")) and self.is_garment(doc["category"]) \
-                and (doc.get("photo"), (doc.get("wardrobe") or {}).get("picture")) != old_pictures:
-            doc["picture"] = None               # a new photo of it: the version chosen before was of the old one
         if "collection" in patch and self._collection_value(patch["collection"]) != doc.get("collection"):
             doc["collection"] = self._collection_value(patch["collection"])
             changed.append("collection")

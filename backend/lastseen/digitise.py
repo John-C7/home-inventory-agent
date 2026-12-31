@@ -102,9 +102,13 @@ class DigitiseMixin:
         def view(doc: dict, why: str) -> dict:
             return {"id": doc["id"], "name": doc["name"], "tag": closet.garment_tag(doc["id"]), "why": why}
 
-        rows = [(g, closet.picture_of(g)) for g in (self.in_collection("desk") if collection == "desk" else self.garments())]
+        things = self.in_collection("desk") if collection == "desk" else self.garments()
+        if same := next((g for g in things if photo and g.get("photo") == photo), None):
+            return view(same, "same photo")
+        rows = [(g, v["sha"]) for g in things
+                for v in closet.versions_of(g) if v.get("kind") != "photo"]
         for g, pic in rows:
-            if (photo and g.get("photo") == photo) or (cut_sha and pic == cut_sha):
+            if cut_sha and pic == cut_sha:
                 return view(g, "same photo")
         if picture is None:
             return None

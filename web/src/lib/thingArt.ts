@@ -1,7 +1,7 @@
 import { ART_KINDS, type Art, garmentArt, garmentKind } from "./garmentArt";
 
 /** Flat drawings of everything that isn't clothing (spec 062), in the same hand as garmentArt.ts: one closed shape in the
- * thing's own colour, a darker part, a few lines. 100 × 100 units. The phone app has a copy (mobile/src/core/art.ts). */
+ * thing's own colour, a darker part, a few lines. 100 × 100 units. */
 const THINGS = {
   laptop: { body: "M20 20 H80 C83 20 85 22 85 25 V64 H94 V69 C94 73 91 76 87 76 H13 C9 76 6 73 6 69 V64 H15 V25 C15 22 17 20 20 20 Z",
     seams: "M22 27 H78 V64 H22 Z M42 64 C42 67 44 68 46 68 H54 C56 68 58 67 58 64",
@@ -96,7 +96,7 @@ const WORDS: [RegExp, ThingKind][] = [
   [/\b(airpods|earbuds?|earphones|buds)\b/, "earbuds"], [/\b(headphones?|headset)\b/, "headphones"], [/\b(speakers?|soundbar)\b/, "speaker"],
   [/\b(laptops?|macbook|chromebook|thinkpad)\b/, "laptop"], [/\b(monitors?|screens?|displays?|tv|television)\b/, "monitor"], [/\bkeyboards?\b/, "keyboard"], [/\b(mouse|mice|trackball)\b/, "mouse"],
   [/\b(webcams?|cameras?|gopro)\b/, "camera"], [/\b(ipad|tablets?|kindle|e-?reader|trackpad)\b/, "tablet"], [/\b((?:smart|i)?phones?|pixel)\b/, "phone"],
-  [/\b(lamps?|lights?)\b/, "lamp"], [/\b(notebooks?|diary|planner|journal|folders?|binder)\b/, "notebook"], [/\b(passports?)\b/, "passport"], [/\bbooks?\b/, "book"],
+  [/\b(lamps?|lantern|torch|flashlight|desk light)\b/, "lamp"], [/\b(notebooks?|diary|planner|journal|folders?|binder)\b/, "notebook"], [/\b(passports?)\b/, "passport"], [/\bbooks?\b/, "book"],
   [/\b(pens?|pencils?|markers?|highlighters?|stylus|brush)\b/, "pen"], [/\b(mugs?|cups?|tumbler)\b/, "mug"], [/\b(bottles?|flasks?|thermos|perfume)\b/, "bottle"],
   [/\b(glasses|sunglasses|spectacles|shades|goggles)\b/, "glasses"], [/\b(cards?|badge|licen[cs]e|visa)\b/, "card"], [/\b(keys?|fob)\b/, "keys"], [/\b(wallets?|purse)\b/, "wallet"],
   [/\b(bags?|backpacks?|tote|suitcase|duffel|pouch|rucksack)\b/, "bag"], [/\bumbrellas?\b/, "umbrella"], [/\b(screwdrivers?|hammers?|drills?|pliers|wrench|tools?)\b/, "screwdriver"],
@@ -111,9 +111,10 @@ const BY_CATEGORY: Record<string, ThingKind> = {
 export function artFor(name: string, category?: string | null, garment?: boolean): { kind: string; art: Art } {
   const cloth = garmentKind(name, category);
   if (garment) return { kind: cloth ?? "hanger", art: garmentArt(cloth ?? "hanger") };
+  if (/\b(watch|watches|smartwatch)\b/i.test(name)) return { kind: "watch", art: garmentArt("watch") };
   const text = name.toLowerCase(), named = WORDS.find(([re]) => re.test(text))?.[1];
   if (named) return { kind: named, art: THINGS[named] };
-  if (cloth) return { kind: cloth, art: garmentArt(cloth) };
+  if (cloth && garment === undefined) return { kind: cloth, art: garmentArt(cloth) };
   const kind = BY_CATEGORY[category ?? ""] ?? "box";
   return { kind, art: THINGS[kind] };
 }

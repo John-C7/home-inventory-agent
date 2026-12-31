@@ -182,7 +182,8 @@ class LocalOnly:
             scope["lastseen_by"] = device["name"] if device else API_TOKEN_NAME      # who changes something, by its key
             if path == DEVICES or path.startswith(DEVICES + "/"):
                 return await _refuse(send, 403, COMPUTER_ONLY)
-            if not reads and path.startswith(COMPUTER_WRITES):
+            forgets_picture = scope.get("method") == "DELETE" and "/pictures/" in path      # its file can go for good (spec 062)
+            if not reads and (path.startswith(COMPUTER_WRITES) or forgets_picture):
                 return await _refuse(send, 403, COMPUTER_ONLY)
         if scope["type"] == "http" and scope.get("method", "GET").upper() not in SAFE_METHODS:
             origin = headers.get(b"origin")

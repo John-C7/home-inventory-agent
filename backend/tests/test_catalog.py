@@ -194,3 +194,49 @@ def test_the_catalog_over_http(client):
     assert r.status_code == 201 and r.json()["items"][0]["id"] == "webcam"
     assert client.post("/api/closet/items", json={"items": [{"name": "Webcam"}], "collection": "attic"}).status_code == 422
     assert app_client and client.post("/api/closet/digitise?collection=attic", files={"file": ("a.jpg", data(scene()), "image/jpeg")}).status_code == 404
+
+
+@sc("SC-062-06")
+def test_nothing_is_lost_by_choosing_the_photo(world):
+    a, b, c = (pic(world, x) for x in ("#b8332f", "#1f7a78", "#3563a8"))
+    world.add_garments({"items": [{"name": "Lamp", "category": "other", "photo": a["photo"], "picture": a["picture"]}], "collection": "desk"})
+    assert world.show_version("lamp", a["photo"])["cutout"] == a["photo"]
+    assert a["picture"] in referenced_blobs(world.repo.root)
+    assert world.show_version("lamp", a["picture"])["cutout"] == a["picture"]
+    with pytest.raises(DomainError):
+        world.remove_version("lamp", a["picture"])                                   # the first cut-out isn't one you added
+    world.add_version("lamp", {"sha": b["picture"], "kind": "improved"})
+    assert world.digitise(data(scene("#b8332f", TROUSERS)), "desk")["same"]["why"] == "same photo"
+    assert world.digitise(data(scene("#b8332f", TROUSERS).resize((520, 520))), "desk")["same"]["why"] == "same picture"     # though another one is shown
+    r = world.update_item("lamp", {"photo": c["photo"]})                             # a new photo without a cut-out is seen at once
+    assert r["cutout"] is None and [v["sha"] for v in r["versions"] if v["shown"]] == [c["photo"]]
+    assert a["picture"] not in [v["sha"] for v in r["versions"]] and b["picture"] in [v["sha"] for v in r["versions"]]
+
+
+@sc("SC-062-02")
+def test_many_go_off_the_desk_in_one_commit_and_come_back(sample):
+    sample.create_item({"name": "Coffee mug", "category": "kitchen", "collection": "desk"})
+    head, before = sample.repo.head(), ids(sample, "desk")
+    r = sample.set_collections({"coffee-mug": "none", "power-bank": "none"})
+    assert r["was"] == {"coffee-mug": "desk", "power-bank": None} and ids(sample, "desk") == before - {"coffee-mug", "power-bank"}
+    assert git(sample, "rev-list", "--count", f"{head}..HEAD").strip() == "1"
+    sample.set_collections(r["was"])
+    assert ids(sample, "desk") == before
+    assert sample.set_collections(r["was"])["commit"] is None
+
+
+def test_a_phone_may_choose_a_picture_but_not_forget_one(client):
+    from fastapi.testclient import TestClient
+    world = client.app.state.world
+    d, better = world.digitise(data(scene("#1f2d4d"))), world.digitise(data(scene("#3563a8")))["picture"]
+    world.update_item("navy-polo", {"photo": d["photo"], "wardrobe": {"picture": d["picture"]}})
+    told = next(i for i in world.changes_since()["items"] if i["id"] == "navy-polo")["picture"]
+    r = client.patch("/api/items/navy-polo", json={"picture": better, "was": {"picture": told}})
+    assert r.status_code == 200, r.text                                              # `was` is what the phone was told
+    world.add_version("navy-polo", {"sha": better, "kind": "improved"})
+    code = client.post("/api/devices/code").json()["code"]
+    phone = TestClient(client.app, base_url="http://testserver", headers={"X-Lastseen": "1"})
+    key = phone.post("/api/devices/pair", json={"code": code, "name": "Pixel", "app": True}).json()["key"]
+    phone.headers["Authorization"] = f"Bearer {key}"
+    assert phone.post(f"/api/items/navy-polo/pictures/{d['picture']}/show").status_code == 200
+    assert phone.delete(f"/api/items/navy-polo/pictures/{better}").json()["error"] == "computer_only"

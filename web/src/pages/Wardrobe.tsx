@@ -17,8 +17,9 @@ type TabId = "clothes" | "outfits" | "laundry" | "stats";
 const TABS: TabId[] = ["clothes", "outfits", "laundry", "stats"];
 const OCCASIONS = ["", "work", "casual", "sport", "formal"];
 /** a search box earns its place once there's more than a screen of clothes */
-const SEARCH_FROM = 13;
+const SEARCH_FROM = 9;
 const NONE: Garment[] = [];
+const SHOES = "shoes";
 /** Plates drawn at first, and added each time the end comes near: a big closet opens as fast as a small one. */
 const FIRST = 36, MORE = 72;
 
@@ -50,9 +51,10 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
   // Shoes stand on their own rack (spec 062). They're still part of outfits, laundry and the numbers.
   const all = w?.garments ?? NONE;
   const garments = useMemo(() => all.filter((g) => g.item.collection !== "shoes"), [all]);
+  const shoes = useMemo(() => all.filter((g) => g.item.collection === "shoes"), [all]);
   const looking = useDeferredValue(query);
   const kinds = useMemo(() => groupClothes(garments), [garments]);
-  const groups = useMemo(() => groupClothes(filterClothes(garments, show, looking)), [garments, show, looking]);
+  const groups = useMemo(() => groupClothes(show === SHOES ? filterClothes(shoes, ALL, looking) : filterClothes(garments, show, looking)), [garments, shoes, show, looking]);
   const end = useCallback((el: HTMLElement | null) => {
     if (!el) return;
     const io = new IntersectionObserver((seen) => { if (seen.some((s) => s.isIntersecting)) setRoom((n) => n + MORE); }, { rootMargin: "800px" });
@@ -89,6 +91,7 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
     void gate.run(key, () => run(fn, message, undo)).catch(() => undefined);
   const busy = gate.busy;
 
+  const wash = garments.filter((g) => g.laundry.state === "needs_wash").length;
   const ids = [...picked];
   const names = w.garments.filter((g) => picked.has(g.item.id)).map((g) => g.item.name);
 
@@ -110,7 +113,7 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
       <header className="page-head">
         <div className="closet-title">
           <h1>Wardrobe</h1>
-          <p className="muted">{closetLine(garments.length, w.laundry.needs_wash.length)}</p>
+          <p className="muted">{closetLine(garments.length, wash)}</p>
         </div>
         <CatalogNav at="#/wardrobe" />
         <Button variant="primary" icon="camera" onClick={() => setAdding(true)}>Add from photos</Button>
@@ -146,8 +149,8 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
               <div className="closet-filter" role="group" aria-label="Show">
                 <Chip pressed={show === ALL} onClick={() => setShow(ALL)}>All</Chip>
                 {kinds.map((k) => <Chip key={k.id} pressed={show === k.id} onClick={() => setShow(k.id)}>{k.name} <Count n={k.garments.length} /></Chip>)}
-                {w.laundry.needs_wash.length > 0 && (
-                  <Chip pressed={show === WASH} onClick={() => setShow(WASH)}>Needs a wash <Count n={w.laundry.needs_wash.length} /></Chip>)}
+                {wash > 0 && <Chip pressed={show === WASH} onClick={() => setShow(WASH)}>Needs a wash <Count n={wash} /></Chip>}
+                {shoes.length > 0 && <Chip pressed={show === SHOES} onClick={() => setShow(SHOES)} title="They stand on the shoe rack. Tick a pair here to make it part of an outfit">Shoes <Count n={shoes.length} /></Chip>}
                 {garments.length >= SEARCH_FROM && (
                   <input className="input closet-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)}
                     placeholder="Name, colour or tag" aria-label="Find in the wardrobe by name, colour or tag" />)}

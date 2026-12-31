@@ -110,7 +110,7 @@ class UsageMixin:
         return {"id": doc["id"], "name": doc["name"], "brand": doc.get("brand") or "",
                 "category": doc["category"], "category_path": self.category_path(doc["category"]),
                 "color": doc.get("color") or "", "photo": doc.get("photo"),
-                "picture": picture_of(doc), "collection": self.collection_of(doc),
+                "picture": picture_of(doc), "collection": self.collection_of(doc), "said": doc.get("collection"),
                 "garment": self.is_garment(doc["category"]),
                 "location": self.location_view(last["location"]) if last else None}
 

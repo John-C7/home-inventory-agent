@@ -73,7 +73,7 @@ export default function ClosetAdd({ onClose, collection = "wardrobe" }: { onClos
       for (const r of pictures) {
         const item = await api.get<{ wardrobe: object | null; photo: string | null }>(`/api/items/${r.d!.same!.id}`);
         await api.patch(`/api/items/${r.d!.same!.id}`, { photo: r.d!.photo ?? item.photo,
-          ...(!r.d!.picture ? {} : desk ? { picture: r.d!.picture } : { wardrobe: { ...(item.wardrobe ?? {}), picture: r.d!.picture } }) });
+          ...(desk ? { picture: r.d!.picture } : !r.d!.picture ? {} : { wardrobe: { ...(item.wardrobe ?? {}), picture: r.d!.picture } }) });
       }
       const said = [fresh.length && (fresh.length === 1 ? `Added ${fresh[0].name.trim()}` : `Added ${countOf(fresh.length, words)}`),
         pictures.length && `${fresh.length ? "changed" : "Changed"} ${pictures.length === 1 ? `the picture of ${pictures[0].d!.same!.name}` : `${pictures.length} pictures`}`].filter(Boolean).join(" and ");

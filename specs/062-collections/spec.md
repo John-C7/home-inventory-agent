@@ -43,9 +43,10 @@ What isn't clothing can be put on the desk or kept off it by hand: `collection: 
 | `GET /api/collections/{id}?period=30d` | every thing in one, in the shape the wardrobe has: uses, last used, where it is |
 | `POST /api/closet/digitise?collection=` | as in 053. For `shoes` only footwear is suggested, for `desk` no name |
 | `POST /api/closet/items` with `collection` | one commit. For `desk` a category left out comes from the name, and clothing is refused |
+| `POST /api/collections` `{items: {id: desk, none or null}}` | says where things belong, in one commit; `was` in the answer undoes it |
 | `POST /api/items/{id}/pictures` `{sha, kind, show}` | adds a version of a picture uploaded with `POST /api/photos`, and shows it unless `show` is false |
 | `POST /api/items/{id}/pictures/{sha}/show` | shows another version |
-| `DELETE /api/items/{id}/pictures/{sha}` | forgets an added version; the photo and the first cut-out stay |
+| `DELETE /api/items/{id}/pictures/{sha}` | forgets an added version; the photo and the first cut-out stay. Only on the computer: the file goes for good |
 
 `GET /api/items/{id}` gains `versions` (oldest first, one with `shown`), `cutout` (the one shown) and `in_collection`.
 A phone's copy (`GET /api/changes`) gains `collection` and `picture`.

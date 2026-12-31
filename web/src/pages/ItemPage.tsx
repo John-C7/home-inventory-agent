@@ -104,7 +104,7 @@ export function ItemPage({ id }: { id: string }) {
         // a garment's photo is cut out for the closet too (spec 053); without a clean outline the old picture goes
         const d = await api.post<Digitised>("/api/closet/digitise", form);
         const blank = { size: "", material: "", seasons: [], occasions: [] };
-        await patch({ photo: d.photo, wardrobe: { ...(it!.wardrobe ?? blank), picture: d.picture } }, said, "photo");
+        await patch({ photo: d.photo, picture: null, wardrobe: { ...(it!.wardrobe ?? blank), picture: d.picture } }, said, "photo");
         return;
       }
       if (it!.in_collection === "desk") {
@@ -113,7 +113,7 @@ export function ItemPage({ id }: { id: string }) {
         return;
       }
       const { sha } = await api.post<{ sha: string }>("/api/photos", form);
-      await patch({ photo: sha, ...(it!.picture ? { picture: null } : {}) }, said, "photo");
+      await patch({ photo: sha, picture: null }, said, "photo");
     });
   }
 
@@ -497,7 +497,7 @@ export function ItemPage({ id }: { id: string }) {
               <span>Photo <Saved show={saved === "photo"} /></span>
               <div className="photo-field">
                 <PhotoPick size="sm" busy={busy === "photo"} label={it.photo ? "Change photo" : "Add photo"} onPick={(f) => void upload(f)} />
-                {(it.photo || it.cutout) && <Button size="sm" variant="ghost" onClick={() => void patch({ photo: null, ...(it.picture ? { picture: null } : {}), ...(it.wardrobe?.picture ? { wardrobe: { ...it.wardrobe, picture: null } } : {}) }, `Removed the photo of ${it.name}`, "photo")}>Remove</Button>}
+                {(it.photo || it.cutout) && <Button size="sm" variant="ghost" onClick={() => void patch({ photo: null, picture: null, ...(it.wardrobe?.picture ? { wardrobe: { ...it.wardrobe, picture: null } } : {}) }, `Removed the photo of ${it.name}`, "photo")}>Remove</Button>}
                 <span className="small muted">Location data is removed from photos.</span>
               </div>
             </div>
