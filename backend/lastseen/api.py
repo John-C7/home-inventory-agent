@@ -157,7 +157,7 @@ class WardrobeIn(BaseModel):
     picture: str | None = Field(default=None, max_length=64)              # a cut-out's sha (spec 053)
 
 
-class GarmentIn(BaseModel):
+class GarmentIn(Exact):
     """One checked row of "Add from photos" (spec 053)."""
     name: str = Field(max_length=80)
     category: str | None = Field(default=None, max_length=120)
@@ -167,9 +167,22 @@ class GarmentIn(BaseModel):
     picture: str | None = Field(default=None, max_length=64)
 
 
-class GarmentsIn(BaseModel):
+class GarmentsIn(Exact):
     items: list[GarmentIn] = Field(min_length=1, max_length=60)          # digitise.MAX_GARMENTS
     location: str | None = Field(default=None, max_length=120)
+    collection: Literal["wardrobe", "shoes", "desk"] | None = None          # where you're adding them (spec 062)
+
+
+class CollectionsIn(Exact):
+    """Which things you say are on the desk, or not; null goes by the category (spec 062)."""
+    items: dict[str, Literal["desk", "none"] | None] = Field(min_length=1, max_length=200)
+
+
+class VersionIn(Exact):
+    """Another version of a thing's picture, uploaded before with POST /api/photos (spec 062)."""
+    sha: str = Field(max_length=64)
+    kind: Literal["cutout", "improved"]
+    show: StrictBool = True
 
 
 class ItemIn(Exact):
@@ -191,6 +204,8 @@ class ItemIn(Exact):
     location: str | None = None          # where it is now: the item and its first sighting, one commit (029)
     seen_at: str | None = None
     home: str | None = Field(default=None, max_length=120)      # where it lives (spec 034)
+    collection: Literal["desk", "none"] | None = None           # on the desk, or kept off it (spec 062)
+    picture: str | None = Field(default=None, max_length=64)    # its cut-out, unless it's clothing
 
 
 class ItemPatch(Exact):
@@ -213,6 +228,8 @@ class ItemPatch(Exact):
     pinned: StrictBool | None = None          # spec 030: true pins, false unpins
     home: str | None = Field(default=None, max_length=120)     # spec 034: where it lives; null clears it
     owner: str | None = Field(default=None, max_length=120)    # spec 034: whose it is (a person); null = yours
+    collection: Literal["desk", "none"] | None = None          # spec 062; null: by its category
+    picture: str | None = Field(default=None, max_length=64)   # spec 062: the cut-out of a thing that isn't clothing
     was: dict[str, Any] | None = None         # spec 060: what the fields you changed held in the copy you edited
 
 
@@ -1267,17 +1284,42 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
         return world.closet_status()
 
     @app.post("/api/closet/digitise", status_code=201)
-    def closet_digitise(file: UploadFile = File(...)):
+    def closet_digitise(file: UploadFile = File(...), collection: str | None = None):
         # A plain `def`: the models take a moment, and FastAPI runs this off the event loop.
-        return world.digitise(file.file.read(MAX_BYTES + 1))
+        return world.digitise(file.file.read(MAX_BYTES + 1), collection)
 
     @app.post("/api/closet/items", status_code=201)
     def closet_add(body: GarmentsIn):
-        return world.add_garments({"items": [i.model_dump() for i in body.items], "location": body.location})
+        return world.add_garments({"items": [i.model_dump() for i in body.items], "location": body.location,
+                                   "collection": body.collection})
+
+    @app.get("/api/collections")
+    def collections():
+        return world.collections()
+
+    @app.get("/api/collections/{cid}")
+    def collection(cid: str, period: str = "30d", date: str | None = None):
+        return world.collection(cid, period, date)
+
+    @app.post("/api/collections")
+    def set_collections(body: CollectionsIn):
+        return world.set_collections(body.items)
 
     @app.get("/api/closet/tag/{tag}")
     def closet_tag(tag: str):
         return world.garment_by_tag(tag)
+
+    @app.post("/api/items/{iid}/pictures", status_code=201)
+    def add_version(iid: str, body: VersionIn):
+        return world.add_version(iid, body.model_dump())
+
+    @app.post("/api/items/{iid}/pictures/{sha}/show")
+    def show_version(iid: str, sha: str):
+        return world.show_version(iid, sha)
+
+    @app.delete("/api/items/{iid}/pictures/{sha}")
+    def remove_version(iid: str, sha: str):
+        return world.remove_version(iid, sha)
 
     # ── photos ──────────────────────────────────────────────────────────────
     @app.post("/api/photos", status_code=201)

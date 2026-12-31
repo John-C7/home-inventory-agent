@@ -3,7 +3,7 @@
 Home object memory: catalogue + places + git-versioned sightings + search + a probabilistic locator,
 plus a 2D floor plan, a usage tracker, a wardrobe, checklists, events, a browsable commit history, habits learnt from
 history and an assistant pack (one file for a phone's AI chat, and its journal imported back), with a React dashboard.
-Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 037, 039–041, 043, and 046–061 are built;
+Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 037, 039–041, 043, and 046–062 are built;
 015, 019 and 022 were retired by 048; 024–026 are planned, and iteration 6 reserves 036, 038, 042, 044 and 045 with no spec folder
 yet: see `docs/roadmap.md`). `docs/architecture.md` explains the modules iteration by iteration; read its "Iteration 5"
 section before changing undo, lost mode, loans, bulk add or the web shell, and "Iteration 6, first slice" before changing
@@ -80,6 +80,9 @@ patterns, the pack, the journal import or Get started.
   imports it lazily, and must work without the models in `data/models/`. `POST /api/closet/digitise` stores pictures and never
   commits; `add_garments` is one `item: add` commit. Cut-outs are `.webp` blobs named by `wardrobe.picture`: anything that lists
   blobs in use must count them. A tag is made from the id, never stored. Never commit a photo of real clothes.
+- The catalog (062, ADR-0034): what's in a collection follows from the category (`catalog.COLLECTIONS`, copied in `mobile/src/core/collections.ts`);
+  `collection` on an item only says `desk` or `none`. Ask `closet.picture_of` for the picture to show and `closet.versions_of` for all of them, never
+  `wardrobe.picture` yourself. Every thing on a screen is drawn by `ThingPicture`; a new drawing goes in `lib/thingArt.ts`.
 - Phones (054, ADR-0026): this computer is a loopback `Host` with no forwarding header; every other request to `/api/` needs a paired
   device's key (a browser's cookie, the app's `Authorization: Bearer`) or the API token (`guard.py`), and both stay out of `COMPUTER_WRITES`.
   `By:` for another device is its paired name, never a header it sends (059, ADR-0031). An answer that holds the git remote goes through `sync.masked`.
@@ -105,5 +108,5 @@ patterns, the pack, the journal import or Get started.
 - Tests use real git and real SQLite in temp dirs (see `tests/conftest.py`). No mocks of the world repo.
 - **Never commit `data/`, real photos of a home, or anything personal.** Screenshots only show the sample home.
 - Learner-owned code: `backend/lastseen/locator.py` is the owner's exercise to rewrite (spec 010). Don't rewrite it unless asked. Propose changes as a diff with reasoning. Tasks tagged [HAND] in `specs/*/tasks.md` are the owner's too.
-- Record non-obvious decisions as ADRs in `docs/adr/` (context, options, decision, consequences, revisit-when). The next free number is 0034; 0008 is reserved for merging duplicates (PROMPTS.md §3). Check the folder before naming one in a plan: the iteration-5 drafts guessed numbers that were taken.
+- Record non-obvious decisions as ADRs in `docs/adr/` (context, options, decision, consequences, revisit-when). The next free number is 0035; 0008 is reserved for merging duplicates (PROMPTS.md §3). Check the folder before naming one in a plan: the iteration-5 drafts guessed numbers that were taken.
 - Finishing a spec: set its status line to done, record anything that differs from the plan under "Deviations" in its plan.md, add its row to the README table and `docs/roadmap.md`, its modules, data and verbs to `docs/architecture.md`, and any new rule here. Run the full `uv run pytest -q`, `npx tsc -b && npm run build` in `web/`, and `scripts/check-scenarios.sh`.

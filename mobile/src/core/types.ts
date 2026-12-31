@@ -5,6 +5,8 @@ export interface LastSeen { location: string; at: string; source: string; photo:
 export interface Item {
   id: string; name: string; brand: string | null; model: string | null; category: string; color: string | null; notes: string | null;
   importance: "normal" | "critical"; photo: string | null; home: string | null; owner: string | null; container: string | null;
+  /** Spec 062: what you said about the desk, and the picture to show. An older computer doesn't send them. */
+  collection?: "desk" | "none" | null; picture?: string | null;
   tags: string[]; aliases: string[]; pinned: boolean; archived: boolean; is_container: boolean; last_seen: LastSeen | null;
 }
 export interface Place { id: string; name: string; kind: string; parent: string | null; phrase: string; path: string[] }

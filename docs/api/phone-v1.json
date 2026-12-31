@@ -517,6 +517,21 @@
       "title": "Category",
       "type": "string"
      },
+     "collection": {
+      "anyOf": [
+       {
+        "enum": [
+         "desk",
+         "none"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Collection"
+     },
      "color": {
       "anyOf": [
        {
@@ -624,6 +639,17 @@
       ],
       "title": "Photo"
      },
+     "picture": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Picture"
+     },
      "pinned": {
       "title": "Pinned",
       "type": "boolean"
@@ -649,6 +675,8 @@
      "home",
      "owner",
      "container",
+     "collection",
+     "picture",
      "tags",
      "aliases",
      "pinned",
@@ -691,6 +719,21 @@
        }
       ],
       "title": "Category"
+     },
+     "collection": {
+      "anyOf": [
+       {
+        "enum": [
+         "desk",
+         "none"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Collection"
      },
      "color": {
       "anyOf": [
@@ -807,6 +850,18 @@
       ],
       "title": "Photo"
      },
+     "picture": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Picture"
+     },
      "purchase": {
       "anyOf": [
        {
@@ -904,6 +959,21 @@
        }
       ],
       "title": "Category"
+     },
+     "collection": {
+      "anyOf": [
+       {
+        "enum": [
+         "desk",
+         "none"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Collection"
      },
      "color": {
       "anyOf": [
@@ -1036,6 +1106,18 @@
        }
       ],
       "title": "Photo"
+     },
+     "picture": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Picture"
      },
      "pinned": {
       "anyOf": [

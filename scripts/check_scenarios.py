@@ -1,7 +1,7 @@
 """Cross-platform scenario coverage check (mirrors scripts/check-scenarios.sh).
 
 Every SC-NNN-NN heading in a spec marked `Status: done` (unless tagged `(manual)` or `(retired`)
-must appear as `"SC-NNN-NN"` in `backend/tests` or `web/src`.
+must appear as `"SC-NNN-NN"` in `backend/tests`, `web/src` or the phone app's tests.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ SCENARIO_HEAD = re.compile(r"^### (SC-\d{3}-\d{2}) (.+)$", re.MULTILINE)
 
 
 def main() -> int:
-    search_roots = [ROOT / "backend" / "tests", ROOT / "web" / "src"]
+    search_roots = [ROOT / "backend" / "tests", ROOT / "web" / "src", ROOT / "mobile" / "test", ROOT / "mobile" / "screens"]
     corpus_parts: list[str] = []
     for base in search_roots:
         if not base.exists():
@@ -36,7 +36,7 @@ def main() -> int:
             if "(manual)" in title or "(retired" in title:
                 continue
             checked += 1
-            if f'"{sc_id}"' not in corpus:
+            if not re.search(rf'"{sc_id}[": ]', corpus):
                 print(f"MISSING {sc_id} ({spec.relative_to(ROOT)})", file=sys.stderr)
                 missing = 1
 

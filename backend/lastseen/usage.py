@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 
+from .closet import picture_of
 from .errors import DomainError
 from .savegate import saves
 from .util import iso, local_day, new_id, now, parse_dt, parse_when
@@ -109,7 +110,7 @@ class UsageMixin:
         return {"id": doc["id"], "name": doc["name"], "brand": doc.get("brand") or "",
                 "category": doc["category"], "category_path": self.category_path(doc["category"]),
                 "color": doc.get("color") or "", "photo": doc.get("photo"),
-                "picture": (doc.get("wardrobe") or {}).get("picture"),
+                "picture": picture_of(doc), "collection": self.collection_of(doc), "said": doc.get("collection"),
                 "garment": self.is_garment(doc["category"]),
                 "location": self.location_view(last["location"]) if last else None}
 

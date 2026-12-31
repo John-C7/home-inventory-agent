@@ -76,8 +76,14 @@ export interface Item {
   category: string;
   category_source: string;
   category_path: string[];
-  /** a garment's short id (spec 053) */
+  /** a short id, for what's in the catalog (specs 053, 062) */
   tag?: string | null;
+  /** spec 062: what you said (`desk`, `none`), where that puts it, the picture shown, and every version of it */
+  collection?: "desk" | "none" | null;
+  in_collection?: CollectionId | null;
+  picture?: string | null;
+  cutout?: string | null;
+  versions?: { sha: string; kind: "photo" | "cutout" | "improved"; at: string | null; shown: boolean }[];
   tags: string[];
   aliases: string[];
   color: string;
@@ -419,9 +425,13 @@ export interface Lite {
   category_path: string[];
   color: string;
   photo: string | null;
-  /** a garment's cut-out (spec 053) */
+  /** the picture shown: its cut-out, or the version you chose (specs 053, 062) */
   picture: string | null;
   garment: boolean;
+  /** which part of the catalog it's in, if any (spec 062) */
+  collection?: CollectionId | null;
+  /** what you said yourself: `desk`, `none`, or null */
+  said?: "desk" | "none" | null;
   location: LocationView | null;
 }
 
@@ -502,6 +512,11 @@ export interface Digitised {
   ai: boolean;
   same: { id: string; name: string; tag: string; why: string } | null;
 }
+export type CollectionId = "wardrobe" | "shoes" | "desk";
+/** GET /api/collections (spec 062) */
+export interface CollectionsAnswer { collections: { id: CollectionId; name: string; one: string; many: string; count: number; pictured: number; items: Lite[] }[] }
+/** GET /api/collections/{id}: the same rows the wardrobe has */
+export interface CollectionAnswer { id: CollectionId; name: string; one: string; many: string; period: string; from: string; to: string; things: Garment[] }
 export interface ClosetStatus { ready: boolean; why: string; download_bytes: number }
 
 export interface Garment {

@@ -36,6 +36,26 @@ def garment_tag(item_id: str) -> str:
     return hashlib.sha256(item_id.encode("utf-8")).hexdigest()[:7]
 
 
+def picture_of(doc: dict) -> str | None:
+    """A thing's cut-out. Clothes keep theirs in `wardrobe` (spec 053), everything else in `picture` (spec 062)."""
+    return doc.get("picture") or (doc.get("wardrobe") or {}).get("picture")
+
+
+def versions_of(doc: dict) -> list[dict]:
+    """Every picture lastseen has of a thing, oldest first: the photo, its cut-out, and versions made from them. `shown` is the
+    one you see everywhere."""
+    out: dict[str, dict] = {}
+    for sha, kind in ((doc.get("photo"), "photo"), ((doc.get("wardrobe") or {}).get("picture"), "cutout")):
+        if sha:
+            out.setdefault(sha, {"sha": sha, "kind": kind, "at": None})
+    for v in doc.get("pictures") or []:
+        out[v["sha"]] = {"sha": v["sha"], "kind": v["kind"], "at": v.get("at")}
+    if doc.get("picture"):
+        out.setdefault(doc["picture"], {"sha": doc["picture"], "kind": "cutout", "at": None})
+    shown = picture_of(doc) or doc.get("photo")
+    return [v | {"shown": v["sha"] == shown} for v in out.values()]
+
+
 def to_lab(rgb: np.ndarray) -> np.ndarray:
     """sRGB 0–255 (…, 3) → CIE Lab (D65), where distances are close to how different two colours look."""
     c = np.asarray(rgb, dtype=np.float32) / 255.0

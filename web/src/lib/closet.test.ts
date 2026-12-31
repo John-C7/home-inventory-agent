@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Garment } from "../types";
 import { ALL, closetLine, colourHex, filterClothes, firstClothes, groupClothes, isDark, pooled, WASH } from "./closet";
+import { addLabel, collectionLine, collectionWords } from "./catalog";
 import { ART_KINDS, artFor, garmentArt } from "./garmentArt";
+import { allArt, artFor as anyArt } from "./thingArt";
 
 const g = (name: string, category: string, color = "", tag = "aaaaaaa", state = "clean") => ({
   tag, laundry: { state }, item: { id: name, name, color, brand: "", category, category_path: ["Clothing", category === "tops" ? "Tops" : category] } }) as unknown as Garment;
@@ -37,6 +39,33 @@ describe("the closet", () => {
     expect(artFor("Uniqlo Airism", "tops")).toBe("tee");
     expect(artFor("Mystery")).toBe("hanger");
     for (const k of ART_KINDS) expect(garmentArt(k).body).toMatch(/^M.*Z$/);
+  });
+
+  it("SC-062-07 draws everything else too", () => {
+    const SCENARIO = "SC-062-07";
+    expect(SCENARIO).toBeTruthy();
+    const want: Record<string, string> = { "MacBook charger": "charger", "AirPods Pro": "earbuds", "Sony WH-1000XM5 headphones": "headphones", "Power bank": "powerbank", "Laptop": "laptop",
+      "Mechanical keyboard": "keyboard", "Mouse": "mouse", "Desk lamp": "lamp", "Fountain pen": "pen", "Coffee mug": "mug", "Notebook": "notebook", "House keys": "keys", "Car key fob": "keys",
+      "Passport": "passport", "Reading glasses": "glasses", "Gym card": "card", "Water bottle": "bottle", "Tennis racket": "racket", "Tennis balls": "ball", "Umbrella": "umbrella",
+      "USB-C cable": "cable", "Steve Madden watch": "watch", "Wallet": "wallet", "Screwdriver set": "screwdriver" };
+    for (const [name, kind] of Object.entries(want)) expect([name, anyArt(name).kind]).toEqual([name, kind]);
+    expect(anyArt("Mystery").kind).toBe("box");
+    expect(anyArt("Mystery", "audio").kind).toBe("headphones");
+    expect(anyArt("Mystery", "tops", true).kind).toBe("tee");
+    for (const [name, kind] of [["Light blue pen", "pen"], ["Light grey notebook", "notebook"], ["Table top fan", "box"], ["Fish tank", "box"], ["Boot drive", "box"]]) expect([name, anyArt(name, "other", false).kind]).toEqual([name, kind]);
+    expect(anyArt("Monitor lizard tee", "tops", true).kind).toBe("tee");                      // clothing is never drawn as a gadget
+    for (const a of Object.values(allArt())) expect(a.body).toMatch(/^M.*Z$/);
+  });
+
+  it("SC-062-08 says what's in a collection", () => {
+    const SCENARIO = "SC-062-08";
+    expect(SCENARIO).toBeTruthy();
+    const shoes = collectionWords("shoes");
+    expect([collectionLine(0, 0, shoes), collectionLine(1, 1, shoes), collectionLine(3, 1, shoes), collectionLine(3, 0, shoes)])
+      .toEqual(["Nothing here yet", "1 pair", "3 pairs, 2 without a photo", "3 pairs, no photos yet"]);
+    expect(addLabel(2, collectionWords("desk"))).toBe("Add 2 things");
+    const desk = ["Mouse", "Lamp"].map((n, i) => ({ ...g(n, i ? "other" : "computing"), item: { ...g(n, i ? "other" : "computing").item, category_path: i ? ["Other"] : ["Electronics", "Computing"] } })) as unknown as Garment[];
+    expect(groupClothes(desk).map((x) => x.name)).toEqual(["Computing", "Other"]);
   });
 
   it("knows its colours", () => {

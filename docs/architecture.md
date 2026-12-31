@@ -426,3 +426,8 @@ out, and the cut-out is stored as a `.webp` blob. `vision.py` turns the cut-out 
 vectors in `closet_labels.npy`, and with the garments already here. The answer is only a suggestion; the browser shows it in
 fields, and `add_garments` writes what you kept as one commit. In the web app `lib/closet.ts` groups and filters, and
 `lib/garmentArt.ts` holds the drawings for garments without a picture.
+
+## The catalog (062)
+`catalog.py` (a mixin of `World`) says which collection a thing is in (from its category, or its `collection`), and makes the rows the
+wardrobe, the shoe rack and the desk all show. It also adds, shows and removes versions of a picture. `Catalog.tsx` is the cabinet,
+`Collection.tsx` the rack and the desk, `ClosetAdd.tsx` adds from photos to any of them, and `lib/thingArt.ts` draws what has no photo.

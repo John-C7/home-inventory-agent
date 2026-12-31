@@ -148,9 +148,9 @@ class Vision:
         with self._lock:
             return embed(self._labeller, img)
 
-    def describe(self, vector: np.ndarray) -> dict:
+    def describe(self, vector: np.ndarray, only: tuple[str, ...] | None = None) -> dict:
         labels, vectors = self._bank
-        return describe(vector, labels, vectors)
+        return describe(vector, labels, vectors, only)
 
 
 def _chances(sims: np.ndarray, warmth: float = 1.0) -> np.ndarray:
@@ -158,12 +158,14 @@ def _chances(sims: np.ndarray, warmth: float = 1.0) -> np.ndarray:
     return e / e.sum()
 
 
-def describe(vector: np.ndarray, labels: dict, vectors: np.ndarray) -> dict:
+def describe(vector: np.ndarray, labels: dict, vectors: np.ndarray, only: tuple[str, ...] | None = None) -> dict:
     """The nearest type and pattern to a picture, how likely each colour is, and whether it's a garment at all.
-    `sure` is a clear lead for the type."""
+    `sure` is a clear lead for the type. `only` keeps to types of these categories (spec 062: a shoe rack holds shoes)."""
     sims = 100.0 * (vectors @ vector)
     ends = np.cumsum([len(labels[k]) for k in KINDS])
     types, patterns, other, colours = np.split(sims, ends[:-1])
+    if only:
+        types = np.where([t[1] in only for t in labels["types"]], types, -np.inf)
     chance, best = _chances(types), int(types.argmax())
     name, category, _ = labels["types"][best]
     pattern = _chances(patterns)

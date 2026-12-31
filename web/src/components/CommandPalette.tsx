@@ -15,7 +15,7 @@ const LOAN_INTENTS = new Set(["lend", "borrow", "loan_return", "home"]);
 
 const SECTION: Record<PaletteRow["kind"], string> = { quick: "Log it", lost: "Look for it", item: "Things", add: "New", nav: "Go to or do" };
 const ICON: Record<string, IconName> = {
-  find: "search", today: "today", map: "map", lists: "list", events: "event", wardrobe: "shirt", items: "box", places: "home",
+  find: "search", today: "today", map: "map", lists: "list", events: "event", wardrobe: "shirt", catalog: "catalog", shoes: "shoe", desk: "desk", items: "box", places: "home",
   categories: "tag", organise: "sparkle", history: "history", log: "plus", new: "plus", settings: "gear", help: "keyboard",
 };
 

@@ -80,6 +80,16 @@ GARMENTS = [
     {"name": "Wool beanie", "category": "hats-scarves", "color": "charcoal", "wardrobe": {"seasons": ["winter"]},
      "purchase": {"price": 20, "currency": "EUR"}},
 ]
+# On the desk (spec 062). Only in the steady-week sample, so the small one keeps its counts.
+DESK = [
+    {"name": "Laptop", "category": "computing", "color": "light grey"}, {"name": "Monitor", "category": "computing", "color": "black"},
+    {"name": "Keyboard", "category": "computing", "color": "charcoal"}, {"name": "Mouse", "category": "computing", "color": "white"},
+    {"name": "Desk lamp", "category": "other", "color": "orange", "collection": "desk"},
+    {"name": "Notebook", "category": "stationery", "color": "teal"}, {"name": "Fountain pen", "category": "stationery", "color": "navy"},
+    {"name": "Coffee mug", "category": "kitchen", "color": "red", "collection": "desk"},
+]
+DESK_PLACES = {n: "Room 1/Desk/Desk top" for n in ("Laptop", "Monitor", "Keyboard", "Mouse", "Desk lamp", "Coffee mug")} | {
+    "Notebook": "Room 1/Desk/Top shelf", "Fountain pen": "Room 1/Desk/Drawer 1"}
 GARMENT_PLACES = {
     "White tee": "Room 1/Wardrobe/Top shelf", "Black t-shirt": "Room 1/Wardrobe/Top shelf",
     "Navy polo": "Room 1/Wardrobe/Hanging rail", "Grey hoodie": "Hall/Coat hooks",
@@ -273,7 +283,7 @@ def seed(world: World, rhythm: bool = False) -> dict:
                                      "warranty_until": (made + timedelta(days=more["warranty"])).isoformat() if "warranty" in more else None}
         if spec["name"] in HOMES:
             spec["home"] = ids[HOMES[spec["name"]]]
-    item_ids = {spec["name"]: world.create_item(spec, step())["id"] for spec in specs + GARMENTS}
+    item_ids = {spec["name"]: world.create_item(spec, step())["id"] for spec in specs + GARMENTS + (DESK if rhythm else [])}
     outfit_ids = {name: world.create_outfit({"name": name, "items": [item_ids[i] for i in items],
                                              "occasion": occasion}, step())["id"]
                   for name, items, occasion in OUTFITS}
@@ -287,7 +297,7 @@ def seed(world: World, rhythm: bool = False) -> dict:
 
     events = [(_at(today, d, t), "seen", item, place) for item, d, t, place in HISTORY]
     events += [(_at(today, d, t), "check", item, place) for item, d, t, place in CHECKS]
-    events += [(_at(today, 21, "09:00"), "seen", g, place) for g, place in GARMENT_PLACES.items()]
+    events += [(_at(today, 21, "09:00"), "seen", g, place) for g, place in (GARMENT_PLACES | (DESK_PLACES if rhythm else {})).items()]
     events += _usage_events(today)
     if rhythm:
         events += [(_at(today, d, t), "search", item, (looked, found)) for item, d, t, looked, found in SEARCHES]
