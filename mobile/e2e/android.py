@@ -48,6 +48,16 @@ def tap(what: str) -> None:
     time.sleep(1)
 
 
+def scroll_to(what: str) -> None:
+    """Down the list until it's there: only what is in view can be found."""
+    for _ in range(8):
+        if any(re.search(what, n.get(k) or "") for n in nodes() for k in ("content-desc", "text")):
+            return
+        w, h = map(int, re.findall(r"\d+", adb("shell", "wm", "size"))[-2:])
+        adb("shell", "input", "swipe", str(w // 2), str(h * 7 // 10), str(w // 2), str(h * 4 // 10), "600")
+        time.sleep(1)
+
+
 def shot(name: str) -> None:
     (OUT / f"android-{name}.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
 
@@ -74,6 +84,7 @@ find("What is it")
 adb("shell", "input", "text", "Brown%sboots")
 shot("2-add")
 adb("shell", "input", "keyevent", "111")                     # Escape: the keyboard goes, the screen stays
+scroll_to("^Shoe rack")
 tap("^Shoe rack")
 find("^Brown boots")
 shot("3-find")
@@ -81,10 +92,12 @@ adb("shell", "am", "force-stop", APP)
 began = start()
 find("^Brown boots")
 print(f"opened again with its things in {time.time() - began:.1f} s")
-tap("Catalog")
+tap("^Catalog")
+scroll_to("Shoe rack, 1 pair")
 find("Shoe rack, 1 pair")
 shot("4-catalog")
-tap("Places")
+tap("^Places")
+scroll_to("Shoe rack, 1 thing")
 find("Shoe rack, 1 thing")
 shot("5-places")
 crashes = [line for line in adb("logcat", "-d", "-s", "AndroidRuntime:E", "ReactNativeJS:E").splitlines() if " E " in line]
