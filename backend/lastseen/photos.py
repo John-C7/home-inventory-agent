@@ -19,7 +19,7 @@ from .safefile import locked, patiently, write_atomic
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_EDGE = 2560
-MAX_PIXELS = 64_000_000     # what a phone's sharpest setting makes; the largest camera chips make more
+MAX_PIXELS = 65_000_000     # what a phone's sharpest setting makes; the largest camera chips make more
 _unpacking = threading.Lock()   # one at a time: the worst of them takes half a gigabyte for a moment
 GRACE_S = 24 * 3600        # clean-up leaves a photo this long: it may not have been saved yet (spec 056)
 SHA_RE = re.compile(r"[0-9a-f]{64}")
@@ -90,7 +90,7 @@ def open_upload(data: bytes) -> Image.Image:
     try:
         img = Image.open(io.BytesIO(data))
         if img.width * img.height > MAX_PIXELS:          # a small file can unpack to gigabytes
-            raise PhotoError(413, "photo_too_large", "That picture has over 64 megapixels. Make it smaller first.")
+            raise PhotoError(413, "photo_too_large", "That picture is over 65 megapixels. Make it smaller first.")
         with _unpacking:
             return _upright(img)
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:

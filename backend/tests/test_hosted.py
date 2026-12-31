@@ -508,8 +508,8 @@ def test_a_small_file_cannot_take_all_the_memory(front):
         jpeg = io.BytesIO()
         Image.new("L", size).save(jpeg, "JPEG", **how)
         assert a.post("/api/photos", files={"file": ("p.jpg", jpeg.getvalue(), "image/jpeg")}).status_code == 413
-    big = io.BytesIO()
-    Image.new("RGB", (9_000, 6_000), "red").save(big, "JPEG")
+    big = io.BytesIO()                      # what a phone calls 64 megapixels
+    Image.new("RGB", (9_248, 6_944), "red").save(big, "JPEG")
     assert max(a.post("/api/photos", files={"file": ("p.jpg", big.getvalue(), "image/jpeg")}).json()[k] for k in ("width", "height")) == 2560
     assert browser(front).post("/api/account/sign-in", content=b" " * 20_000).status_code == 413
 
