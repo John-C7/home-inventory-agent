@@ -5,6 +5,7 @@ import { DeletePlaceDialog, MovePlaceDialog, type PlaceRef } from "../components
 import { PlaceView } from "../components/PlaceView";
 import { ThingPlate } from "../components/ThingPicture";
 import { Async, Count, IconButton, InlineAdd, InlineText, MenuButton, Skeleton, type MenuAction } from "../components/ui";
+import { thingsAt } from "../lib/atHand";
 import { useTitle } from "../lib/route";
 import type { Item, Place } from "../types";
 
@@ -68,8 +69,7 @@ const SHOWN = 6;
 
 /** What was last seen on this furniture or its spots, as pictures: you know a drawer by what's in it (spec 063). */
 function ZoneThings({ zone, items }: { zone: Place; items: Item[] | undefined }) {
-  const here = new Set([zone.id, ...zone.children.map((c) => c.id)]);
-  const things = (items ?? []).filter((i) => i.last_seen && here.has(i.last_seen.location));
+  const things = thingsAt(zone, items ?? []);
   if (!things.length) return null;
   return (
     <ul className="zone-things" aria-label={`Things at ${zone.name}`}>

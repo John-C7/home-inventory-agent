@@ -7,6 +7,7 @@ import { QuickLog } from "../components/QuickLog";
 import { ThingPlate } from "../components/ThingPicture";
 import { Button, Chip, EmptyState, ErrorState, Icon, Kbd, Mono, Skeleton } from "../components/ui";
 import { ago } from "../format";
+import { atHand } from "../lib/atHand";
 import { clearRecent, loadRecent, saveRecent } from "../lib/recentSearches";
 import { setParam, useTitle } from "../lib/route";
 import { readPref } from "../lib/theme";
@@ -15,9 +16,6 @@ import type { HotItem, RemindersResponse, SearchResponse, Summary } from "../typ
 
 /** Shown only while you track nothing yet (spec 030): afterwards the chips are your own things. */
 const EXAMPLES = ["where are my keys", "charger", "things in the bag", "passport", "watch"];
-const MAX_RECENT = 6;
-/** Pictures of what you reach for, under the search box (spec 063): pinned things, then recent, then frequent. */
-const MAX_AT_HAND = 12;
 
 export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTMLInputElement | null>; params: URLSearchParams }) {
   useTitle("Find");
@@ -87,14 +85,8 @@ export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTM
   const hits = query ? results.data : undefined;
   const stale = !!query && (results.loading || debounced !== q || opening);
   const pinned = s?.pinned ?? [];
-  const recent = (s?.recent_items ?? []).filter((r) => !r.pinned).slice(0, MAX_RECENT);
-  const recentIds = new Set(recent.map((r) => r.id));
-  const hotChips = (hot.data ?? []).filter((h) => !h.pinned && h.hot_score > 0 && !recentIds.has(h.id)).slice(0, 5);
-  const hand = [
-    ...pinned.map((p) => ({ item: p, why: "pinned" as const, when: null })),
-    ...recent.map((r) => ({ item: r, why: "recent" as const, when: `${r.touched} ${r.ago}` })),
-    ...hotChips.map((h) => ({ item: h, why: "frequent" as const, when: null })),
-  ].slice(0, MAX_AT_HAND);
+  const recent = (s?.recent_items ?? []).filter((r) => !r.pinned).slice(0, 2);
+  const hand = atHand(pinned, s?.recent_items ?? [], hot.data ?? []);
   const own = [...pinned.map((p) => p.name), ...recent.map((r) => r.name)];
   const placeholder = own.length ? `${own.slice(0, 2).map((n) => n.toLowerCase()).join(", ")}, or “the bag”…` : "a thing, or a place like “the bag”";
   const showRecentSearches = focused && !q && recentSearches.length > 0;
@@ -223,13 +215,13 @@ export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTM
             <section className="at-hand" aria-labelledby="at-hand">
               <h2 id="at-hand">At hand</h2>
               <ul className="hand-row">
-                {hand.map(({ item, why, when }) => (
+                {hand.map(({ item, pinned: kept, when }) => (
                   <li key={item.id}>
                     <button type="button" className="hand" onClick={() => setQ(item.name)} title={`Where is ${item.name}?`}>
                       <ThingPlate item={item} />
                       <span className="hand-name">{item.name}</span>
                       <span className="hand-where">{item.location?.phrase ?? "not placed yet"}</span>
-                      {why === "pinned" ? <span className="hand-when"><Icon name="star" size="sm" />pinned</span>
+                      {kept ? <span className="hand-when"><Icon name="star" size="sm" />pinned</span>
                         : when && <span className="hand-when">{when}</span>}
                     </button>
                   </li>

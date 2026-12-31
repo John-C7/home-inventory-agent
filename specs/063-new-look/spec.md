@@ -39,5 +39,5 @@ Then  on a computer each page has a link in the side menu and the one you're on 
 ### SC-063-04 Furniture shows what's on it
 Then  each piece of furniture on Places shows up to six things last seen there, and how many more
 
-### SC-063-05 Nothing overflows, in light or dark
-Then  Find, an answer, All things, a thing, Places and Today fit a phone and a computer without scrolling sideways
+### SC-063-05 Nothing overflows, in light or dark (manual)
+Then  Find, an answer, All things, a thing, Places and Today fit a phone and a computer without scrolling sideways (`web/e2e/look.spec.ts` checks it and takes the pictures to look at)
