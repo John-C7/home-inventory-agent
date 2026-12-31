@@ -24,7 +24,8 @@ test("SC-067-08 details while adding, buy again, share, a pack that names it, an
   await noSideways(page);
   await adding.getByRole("button", { name: "Add item", exact: true }).click();
 
-  const product = page.getByRole("region", { name: "The product" });
+  await expect(page).toHaveURL(/#\/item\//);
+  const mine = page.url().split("#/item/")[1], product = page.getByRole("region", { name: "The product" });
   await expect(product.getByRole("link", { name: "Buy again" })).toHaveAttribute("href", SAMBA);
   await product.getByRole("button", { name: "Share" }).click();
   expect(await page.evaluate(() => (window as unknown as { shared: { text: string }[] }).shared[0].text)).toBe(`${name}: Adidas\nProduct code B75806\n${SAMBA}`);
@@ -100,5 +101,6 @@ test("SC-067-08 details while adding, buy again, share, a pack that names it, an
   await expect(page.locator(".studio-words")).toContainText("Lumen Plain 5");
   await expect(page.getByRole("heading", { name: /3\. Find it in shops/ })).toBeVisible();
   await noSideways(page);
+  for (const i of [mine, id]) expect((await page.request.delete(`/api/items/${i}`, { headers: H })).ok()).toBe(true);       // other tests count what's in the sample home
   noErrors();
 });
