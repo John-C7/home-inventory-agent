@@ -166,6 +166,7 @@ describe("SC-064-04 how it's kept", () => {
     const { phone, net, store, open } = await fresh();
     await join(phone, net);
     store.kept.set("item:wallet", "{half");
+    await open();
     const later = await open();
     expect(later.state.items.wallet).toBeUndefined();
     await later.sync();
@@ -271,6 +272,7 @@ describe("SC-064-04 what goes wrong takes nothing along", () => {
     let at = "Shoe rack";
     for (const row of ["places", "here", "copy"]) {
       store.kept.set(row, "{half");
+      await open();                                                                    // opened and closed, and nothing done
       const later = await open();
       expect(later.state).toMatchObject({ local: true, unpaired: false });
       expect(named(later, "Torch").last_seen!.location).toBe(place(later, at).id);
@@ -386,13 +388,16 @@ describe("SC-064-05 photos that go wrong", () => {
     expect(files.got.size).toBe(0);
   });
   it("SC-064-05: a picture that no change names is swept away on opening", async () => {
-    const { phone, files, open } = await fresh();
+    const { phone, files, store, open } = await fresh();
     await phone.begin(["Hall"]);
     const id = await phone.do({ kind: "add", name: "Cap", place: null }), used = await files.take();
     await phone.do({ kind: "photo", item: `new:${id}`, file: used });
     await files.take();
     await open();
     expect([...files.taken.keys()]).toEqual([used]);
+    store.kept.set([...store.kept.keys()].find((k) => k.startsWith("op:") && store.kept.get(k)!.includes(used))!, "{half");
+    for (let i = 0; i < 3; i++) await open();
+    expect([...files.taken.keys()]).toEqual([used]);                                 // it may be the only one there is
   });
 });
 

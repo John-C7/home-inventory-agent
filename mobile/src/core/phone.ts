@@ -107,21 +107,27 @@ export class Phone {
       const text = await this.secrets.get("computer"), found = await this.store.all(), { kept, broken } = fromRows(found);
       let computer: Computer | null = null;
       try { computer = text ? (JSON.parse(text) as Computer) : null; } catch { await this.secrets.set("computer.unreadable", text!); }
-      if (broken.length) {                                   // kept, for someone who can make sense of it
-        await this.store.write(Object.fromEntries(broken.flatMap((k) => [[ASIDE + k, found[k]!], [k, null]])));
-        for (const k of broken) { found[ASIDE + k] = found[k]!; delete found[k]; }
-      }
       // What you did here is all there is of a home that never had a computer.
       if (!kept.copy && !text && kept.ops.length) kept.copy = emptyHome(this.clock());
-      this.rows = toRows(kept);
-      for (const k of this.rows.keys()) if (!(k in found)) this.rows.delete(k);
-      for (const k of Object.keys(found)) if (!this.rows.has(k) && !k.startsWith(ASIDE)) this.rows.set(k, undefined);
+      const now = toRows(kept);
+      if (broken.length) {
+        // Set aside, for someone who can make sense of it, and the rest put right in the same step: the next start sees nothing broken.
+        const change: Record<string, string | null> = {};
+        for (const [k, v] of now) if (JSON.stringify(v) !== found[k]) change[k] = JSON.stringify(v);
+        for (const k of Object.keys(found)) if (!now.has(k) && !k.startsWith(ASIDE)) change[k] = null;
+        for (const k of broken) change[ASIDE + k] = found[k]!;
+        await this.store.write(change);
+        for (const [k, v] of Object.entries(change)) if (v === null) delete found[k]; else found[k] = v;
+      }
+      this.rows = now;
+      for (const k of now.keys()) if (!(k in found)) now.delete(k);
+      for (const k of Object.keys(found)) if (!now.has(k) && !k.startsWith(ASIDE)) now.set(k, undefined);
       this.client = computer && new Client(computer.address, computer.key, this.go);
       const aside = Object.keys(found).filter((k) => k.startsWith(ASIDE)).length;
       // A copy of a computer's home without the key to it: the phone was restored, or its keys were reset. It has to be paired again.
       this.set({ ...NOTHING, ...kept, ready: true, computer, problem: null, aside, unpaired: !computer && !!kept.copy && !kept.copy.here });
       const used = new Set(kept.ops.flatMap((o) => (o.change.kind === "photo" ? [o.change.file] : [])));
-      if (!broken.length) for (const f of await this.files?.kept().catch(() => []) ?? []) if (!used.has(f)) await this.files?.drop(f).catch(() => undefined);
+      if (!aside) for (const f of await this.files?.kept().catch(() => []) ?? []) if (!used.has(f)) await this.files?.drop(f).catch(() => undefined);
       await this.pictures?.open().catch(() => undefined);
     } catch (e) {
       this.set({ problem: UNREADABLE });
@@ -168,7 +174,7 @@ export class Phone {
       await this.store.write(Object.fromEntries(Object.keys(await this.store.all()).map((k) => [k, null])));
       this.rows = new Map();
       this.done.clear();
-      this.set({ ...NOTHING, copy: null, computer: null, unpaired: false, problem: null });
+      this.set({ ...NOTHING, copy: null, computer: null, unpaired: false, problem: null, aside: 0 });
       await this.pictures?.clear().catch(() => undefined);
     });
   }
