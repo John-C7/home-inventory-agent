@@ -1,12 +1,13 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
-import { names } from "../../core/copy";
+import { keepsProducts, names } from "../../core/copy";
 import { ago, path, phrase } from "../../core/words";
 import { Button, Card, Field, Icon, T } from "../../ui/parts";
 import { files } from "../../ui/files";
 import { usePhone, useUi } from "../../ui/phone";
 import { takePhoto } from "../../ui/photo";
+import { ProductCard } from "../../ui/Product";
 import { Plate } from "../../ui/Thing";
 
 /** One thing: where it was last seen, and saying where it is now. */
@@ -50,6 +51,7 @@ export default function ItemScreen() {
           <Button label="I looked, it's not here" onPress={() => void act({ kind: "not-here", item: id, place: at.location }, `${item.name}: not at ${phrase(places, at.location)}`)} />
         </>}
       </Card>
+      {keepsProducts(s.copy) && <ProductCard key={item.id} item={item} />}
       <Card>
         {notes === null ? <>
           <T kind="head">Notes</T>

@@ -5,6 +5,7 @@ import json
 import re
 import ssl
 import subprocess
+import time
 import urllib.error
 import urllib.request
 
@@ -35,7 +36,16 @@ def main() -> None:
     link = re.search(r"https://\S+", compose("exec", "-T", "lastseen", "lastseen", "host", "invite"))[0]
     assert link.startswith(BASE + "/#/join/"), link
     me, stranger = browser(), browser()
-    page = me("GET", "/")
+    for _ in range(30):                                          # the proxy may still be making its certificate
+        try:
+            page = me("GET", "/")
+            if page[0] < 500:
+                break
+        except OSError:
+            pass
+        time.sleep(1)
+    else:
+        raise SystemExit("nothing answers at " + BASE)
     assert page[0] == 200 and b"lastseen-hosted" in page[1] and "content-security-policy" in page[2]
     assert stranger("GET", "/api/items")[0] == 401
     person = {"code": link.rsplit("/", 1)[1], "login": "sam", "name": "Sam", "password": "four green umbrellas"}

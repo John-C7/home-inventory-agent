@@ -6,7 +6,7 @@ from .closet import picture_of
 from .errors import DomainError
 from .worldrepo import SAFE_REV, WorldBusyError
 
-PHONE_SHAPE = 2      # raise it when a copy gains a field: a phone that has an older shape then asks for everything once (spec 064)
+PHONE_SHAPE = 3      # raise it when a copy gains a field: a phone that has an older shape then asks for everything once (spec 064)
 LISTS = {"categories.yaml": "categories", "locations.yaml": "places", "lists.yaml": "lists", "routines.yaml": "routines"}
 
 
@@ -49,7 +49,7 @@ class ChangesMixin:
         """What a phone shows and edits. What a thing cost, and its receipt, stay on the computer."""
         last = doc.get("last_seen")
         return {**{k: doc.get(k) for k in ("id", "name", "brand", "model", "category", "color", "notes", "importance", "photo",
-                                           "home", "owner", "container", "collection")},
+                                           "home", "owner", "container", "collection", "product")},
                 "picture": picture_of(doc),
                 "tags": doc.get("tags") or [], "aliases": doc.get("aliases") or [],
                 **{k: bool(doc.get(k)) for k in ("pinned", "archived", "is_container")},

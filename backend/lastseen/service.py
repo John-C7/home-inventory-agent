@@ -36,6 +36,7 @@ from .lostmode import LostModeMixin, check_session
 from .photos import photo_exists
 from .placeview import PlaceViewMixin
 from .plan import PlanMixin, carry_box
+from .products import ProductsMixin, product
 from .quick import QuickMixin
 from .report import ReportMixin
 from .savegate import SaveGateMixin, saves
@@ -61,14 +62,15 @@ UNUSED_DAYS = 60
 PROTECTED_LOCATIONS = {"home", locator.ELSEWHERE}
 BEHAVIOUR_KEYS = ("stickiness_hours", "search_recall", "slot", "wash_after_wears")
 ITEM_KEYS = ["id", "name", "brand", "model", "category", "category_source", "home", "owner", "tags", "aliases",
-             "color", "importance", "pinned", "notes", "purchase", "wardrobe", "collection", "picture", "pictures",
+             "color", "importance", "pinned", "notes", "purchase", "product", "wardrobe", "collection", "picture", "pictures",
              "is_container", "container", "inventory", "photo", "created_at", "archived", "last_seen"]
 # Left out of the YAML file while empty, so files written before the key existed don't change. `pinned`
 # (spec 030) is `true` or left out; in the projection it's `true` or `null`. `home` (a place id) and `owner` (a
 # person's id; none means it's yours) are spec 034's. `is_container`, `container`, `inventory` are spec 051's.
 # `collection` (desk or none) and `picture` (the picture shown: the cut-out of a thing
-# that isn't clothing, or the version you chose) and `pictures` (versions made of it) are spec 062's.
-OPTIONAL_ITEM_KEYS = {"purchase", "wardrobe", "collection", "picture", "pictures", "pinned", "home", "owner", "is_container", "container", "inventory"}
+# that isn't clothing, or the version you chose) and `pictures` (versions made of it) are spec 062's. `product` (its
+# code and shop links) is spec 067's.
+OPTIONAL_ITEM_KEYS = {"purchase", "product", "wardrobe", "collection", "picture", "pictures", "pinned", "home", "owner", "is_container", "container", "inventory"}
 RECENT_ITEMS = 8
 # A bare place name ("bag") keeps only things it names itself, not things that are there (the place card
 # lists those) or whose category merely lists the word as a keyword (Sports: "bag") (spec 030).
@@ -184,7 +186,7 @@ def _wardrobe(value) -> dict | None:
 
 class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, HistoryMixin, EventsMixin,
             PlaceViewMixin, UndoMixin, LostModeMixin, BelongingsMixin, BulkMixin, ContextMixin, InventoryMixin, ReportMixin,
-            DigitiseMixin, CatalogMixin, StudioMixin, StorageMixin, ChangesMixin, SaveGateMixin):
+            DigitiseMixin, CatalogMixin, StudioMixin, ProductsMixin, StorageMixin, ChangesMixin, SaveGateMixin):
     def __init__(self, data_dir: Path):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -1034,7 +1036,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             "model": _clean(data.get("model")), "category": category, "category_source": source,
             "home": home, "owner": None, "tags": _norm_list(data.get("tags")), "aliases": _norm_list(data.get("aliases")),
             "color": _clean(data.get("color")), "importance": importance, "pinned": None,
-            "notes": _clean(data.get("notes")), "purchase": _purchase(data.get("purchase")),
+            "notes": _clean(data.get("notes")), "purchase": _purchase(data.get("purchase")), "product": product(data.get("product")),
             "wardrobe": _wardrobe(data.get("wardrobe")), "collection": self._collection_value(data.get("collection")),
             "picture": data.get("picture") or None, "pictures": None, "is_container": is_container,
             "container": container_id, "inventory": inventory_doc,
@@ -1082,7 +1084,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                 raise DomainError(422, "validation_error", "importance must be normal or critical.")
             doc["importance"] = patch["importance"]
             changed.append("importance")
-        for key, parse in (("purchase", _purchase), ("wardrobe", _wardrobe), ("inventory", validate_inventory)):
+        for key, parse in (("purchase", _purchase), ("product", product), ("wardrobe", _wardrobe), ("inventory", validate_inventory)):
             if key in patch and parse(patch[key]) != doc.get(key):
                 if key == "purchase":
                     receipt = (parse(patch[key]) or {}).get("receipt_ref")
@@ -1638,7 +1640,8 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
                 last = doc.get("last_seen")
                 loc_words = self.location_path(last["location"])[1:] if last else []
                 serial = (doc.get("purchase") or {}).get("serial") or ""
-                model_str = " ".join(x for x in (doc.get("model"), serial) if x)
+                code = (doc.get("product") or {}).get("code") or ""
+                model_str = " ".join(x for x in (doc.get("model"), serial, code) if x)
                 entries.append(search.make_entry(
                     doc["id"], doc["name"], (last or {}).get("at"),
                     name=doc["name"], brand=doc.get("brand"), aliases=doc.get("aliases"),

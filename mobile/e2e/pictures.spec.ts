@@ -62,9 +62,22 @@ test("without a computer", async ({ page }, info) => {
     await page.goto(`${APP}/add?collection=${into}`);
     await page.getByLabel("What is it?").fill(name);
     if (name === "Coffee mug") await shot("0-add-to-desk");
+    if (name === "Headphones") {
+      await page.getByRole("button", { name: "Product details" }).click();
+      await page.getByLabel("Brand").fill("Lumen Audio");
+      await page.getByLabel("Product code").fill("LA-200");
+      await page.getByLabel("Shop link").fill("https://shop.example.com/la-200");
+      await shot("0-add-details");
+      await page.getByRole("button", { name: "Done" }).click();
+    }
     await page.getByRole("button", { name: where }).first().click();
     await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
   }
+  await page.goto(`${APP}/`);
+  await expect(page.getByRole("button", { name: /^Coffee mug/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Headphones/ }).click();
+  await expect(page.getByRole("button", { name: "Buy again" })).toBeVisible();
+  await shot("0-product");
   await page.goto(`${APP}/`);
   await expect(page.getByRole("button", { name: /^Coffee mug/ })).toBeVisible();
   await shot("0-find");

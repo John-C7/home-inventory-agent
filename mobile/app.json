@@ -33,7 +33,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "To scan the pairing code on your computer.",
+          "cameraPermission": "To scan the pairing code on your computer, and the barcode on a thing.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }

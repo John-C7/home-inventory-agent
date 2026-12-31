@@ -3,7 +3,7 @@
 Home object memory: catalogue + places + git-versioned sightings + search + a probabilistic locator,
 plus a 2D floor plan, a usage tracker, a wardrobe, checklists, events, a browsable commit history, habits learnt from
 history and an assistant pack (one file for a phone's AI chat, and its journal imported back), with a React dashboard.
-Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 037, 039–041, 043, and 046–066 are built;
+Specs in `specs/` are the source of requirements (001–006, 014, 016–018, 020, 021, 023, 027–035, 037, 039–041, 043, and 046–067 are built;
 015, 019 and 022 were retired by 048; 024–026 are planned, and iteration 6 reserves 036, 038, 042, 044 and 045 with no spec folder
 yet: see `docs/roadmap.md`). `docs/architecture.md` explains the modules iteration by iteration; read its "Iteration 5"
 section before changing undo, lost mode, loans, bulk add or the web shell, and "Iteration 6, first slice" before changing
@@ -87,6 +87,9 @@ patterns, the pack, the journal import or Get started.
   `drawings.py`, never passed on as it came. `studio.py` is pure, `studio_packs.py` keeps what went out in
   `data/config/studio.json`. A round always starts from, and is compared with, the original. A result is a proposal until `studio_accept`, and the page never
   says a picture is "the same": the checks can't read lettering. A version's `full` is a blob in use.
+- The real product (067, ADR-0038): lastseen opens no shop address and asks no service. A link is stored only through `products.product` and its rules live in three
+  places (`products.clean_url`, `lib/product.ts`, `mobile/src/core/product.ts`): change `fixtures/links.json` first. What an AI app or a friend is told comes only from
+  `products.about` and `shareText`, never a place, price, note, serial or retailer. An answer is a proposal: nothing ticked, and only empty fields filled.
 - Phones (054, ADR-0026): this computer is a loopback `Host` with no forwarding header; every other request to `/api/` needs a paired
   device's key (a browser's cookie, the app's `Authorization: Bearer`) or the API token (`guard.py`), and both stay out of `COMPUTER_WRITES`.
   `By:` for another device is its paired name, never a header it sends (059, ADR-0031). An answer that holds the git remote goes through `sync.masked`.
@@ -118,5 +121,5 @@ patterns, the pack, the journal import or Get started.
 - Tests use real git and real SQLite in temp dirs (see `tests/conftest.py`). No mocks of the world repo.
 - **Never commit `data/`, real photos of a home, or anything personal.** Screenshots only show the sample home.
 - Learner-owned code: `backend/lastseen/locator.py` is the owner's exercise to rewrite (spec 010). Don't rewrite it unless asked. Propose changes as a diff with reasoning. Tasks tagged [HAND] in `specs/*/tasks.md` are the owner's too.
-- Record non-obvious decisions as ADRs in `docs/adr/` (context, options, decision, consequences, revisit-when). The next free number is 0036; 0008 is reserved for merging duplicates (PROMPTS.md §3). Check the folder before naming one in a plan: the iteration-5 drafts guessed numbers that were taken.
-- Finishing a spec: set its status line to done, record anything that differs from the plan under "Deviations" in its plan.md, add its row to the README table and `docs/roadmap.md`, its modules, data and verbs to `docs/architecture.md`, and any new rule here. Run the full `uv run pytest -q`, `npx tsc -b && npm run build` in `web/`, and `scripts/check-scenarios.sh`.
+- Record non-obvious decisions as ADRs in `docs/adr/` (context, options, decision, consequences, revisit-when). The next free number is 0039; 0008 is reserved for merging duplicates (PROMPTS.md §3). Check the folder before naming one in a plan: the iteration-5 drafts guessed numbers that were taken.
+- Finishing a spec: set its status line to done, record anything that differs from the plan under "Deviations" in its plan.md, add its row to `specs/README.md` and `docs/roadmap.md` (the README only when the feature changes what lastseen is; its demo is `scripts/demo_video.py`), its modules, data and verbs to `docs/architecture.md`, and any new rule here. Run the full `uv run pytest -q`, `npx tsc -b && npm run build` in `web/`, and `scripts/check-scenarios.sh`.

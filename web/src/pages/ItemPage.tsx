@@ -11,6 +11,7 @@ import { LendSheet } from "../components/LendSheet";
 import { LoanBlock } from "../components/LoanLine";
 import { PinToggle } from "../components/PinToggle";
 import { PhotoPick } from "../components/PhotoPick";
+import { ProductPanel } from "../components/ProductPanel";
 import { PlacePicker } from "../components/PlacePicker";
 import { ThingPlate } from "../components/ThingPicture";
 import { Button, CategorySelect, Count, ErrorState, Icon, InlineText, LikelyBars, Mono, Pill, Saved, Skeleton, heatStep, type Tone } from "../components/ui";
@@ -235,6 +236,8 @@ export function ItemPage({ id }: { id: string }) {
           )}
         </section>
       </div>
+
+      <ProductPanel key={it.id} item={it} />
 
       {usage.data && (it.garment || usage.data.total > 0 || showUsage
         ? <UsagePanel u={usage.data} garment={it.garment} />

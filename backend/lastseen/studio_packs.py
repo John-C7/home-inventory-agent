@@ -22,7 +22,7 @@ from datetime import timedelta
 import numpy as np
 from PIL import Image
 
-from . import closet, drawings, studio
+from . import closet, drawings, products, studio
 from .catalog import KINDS, MAX_VERSIONS, SHOWN
 from .errors import DomainError
 from .photos import MAX_BYTES, PhotoError, find_blob, open_upload, store_image
@@ -58,6 +58,7 @@ class StudioMixin:
                 photo, picture = self._original(doc)
                 if photo or picture:
                     things.append(self._lite(doc) | {
+                        "about": bool(products.about(doc)),
                         "improved": any(v["kind"] in NEW and v.get("of") in (None, photo) for v in doc.get("pictures") or []),
                         "original": {"name": doc["name"], "category": doc["category"], "color": doc.get("color") or "",
                                      "photo": photo, "picture": picture}})
@@ -105,6 +106,8 @@ class StudioMixin:
         pack = {"id": new_id("pk", now()), "made_at": iso(now()), "together": together, "whole": bool(data.get("whole")), "items": items}
         if app == "claude":
             pack["app"] = app
+        if data.get("details"):
+            pack["details"] = True
         if data.get("run"):
             pack["run"] = data["run"]
         with settings_lock(self.data_dir):
@@ -118,9 +121,10 @@ class StudioMixin:
 
     def _pack_view(self, pack: dict) -> dict:
         docs = [self.store.item(i["id"]) or {"id": i["id"], "name": i["id"]} for i in pack["items"]]
-        rows = [{"name": d["name"], "color": d.get("color"), **i} for d, i in zip(docs, pack["items"])]
+        rows = [{"name": d["name"], "color": d.get("color"), "about": products.about(d) if pack.get("details") else "", **i}
+                for d, i in zip(docs, pack["items"])]
         claude = pack.get("app") == "claude"
-        return {"id": pack["id"], "app": "claude" if claude else "photos", "together": pack["together"], "whole": pack["whole"],
+        return {"id": pack["id"], "app": "claude" if claude else "photos", "together": pack["together"], "whole": pack["whole"], "details": bool(pack.get("details")),
                 "instructions": drawings.ask([r | self._measured(r["picture"]) | {"tag": closet.garment_tag(r["id"])} for r in rows]) if claude
                 else studio.instructions(rows, pack["together"]),
                 "files": [{"name": name, "url": f"/api/studio/packs/{pack['id']}/files/{n}"} for n, name in enumerate(self._pack_names(pack), 1)],

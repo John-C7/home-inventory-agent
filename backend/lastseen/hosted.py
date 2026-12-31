@@ -35,6 +35,7 @@ from . import phone_api
 from .accounts import SESSION_LONGEST, Accounts
 from .api import create_app
 from .backup import BackupError, export_archive
+from .changes import PHONE_SHAPE
 from .devices import CODE_SECONDS, tidy_code
 from .errors import DomainError
 from .guard import (BAD_HOST, FORBIDDEN, HOME_SCOPE, LOOPBACK, PAIR, SAFE_METHODS, SIGNED_OUT, _refuse, bearer, foreign_write, split_host)
@@ -269,7 +270,7 @@ class Front:
         host = headers.get(b"host", b"").decode("latin-1")
         path, method, name = scope["path"], scope["method"].upper(), split_host(host)[0]
         if path == "/api/health" and name in (*LOOPBACK, self.host):       # a health check asks by a number
-            return await JSONResponse({"ok": True, "api": phone_api.VERSION, "hosted": True})(scope, receive, send)
+            return await JSONResponse({"ok": True, "api": phone_api.VERSION, "shape": PHONE_SHAPE, "hosted": True})(scope, receive, send)
         if name != self.host:
             return await _refuse(send, 400, BAD_HOST | {"detail": f"This lastseen answers at {self.address}."})
         if not path.startswith("/api/"):

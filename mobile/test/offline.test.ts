@@ -3,8 +3,8 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pair } from "../src/core/client";
 import { inCollections } from "../src/core/collections";
-import { HERE } from "../src/core/copy";
-import { Phone, recent } from "../src/core/phone";
+import { HERE, keepsProducts } from "../src/core/copy";
+import { OLDER, Phone, recent } from "../src/core/phone";
 import { type Files, Pictures } from "../src/core/pictures";
 import { fromFirstVersion, fromRows, toRows } from "../src/core/rows";
 import { emptyHome, guess } from "../src/core/start";
@@ -253,7 +253,7 @@ it("SC-064-07: after an update of the computer that tells more, everything is as
   await phone.sync();
   await phone.sync();
   expect(net.sent.filter((s) => s.path === "/api/changes")).toHaveLength(3);
-  expect(phone.state.copy!.shape).toBe(2);
+  expect(phone.state.copy!.shape).toBe(3);
 });
 
 it("SC-064-08: the drawings and colours are the dashboard's, and a name says what kind of thing it is", () => {
@@ -406,4 +406,65 @@ it("SC-064-03: what you added keeps its new name until the copy has it, however 
   const ids = Object.fromEntries(ops.map((o) => [o.id, `t-${o.id}`]));
   expect(Object.keys(recent(ids, ops))).toHaveLength(230);
   expect(Object.keys(recent(ids, []))).toHaveLength(200);
+});
+
+describe("SC-067-09 product details without a network", () => {
+  const samba = "https://www.adidas.co.uk/samba";
+  it("go along with a new thing, change later, and reach the computer once", async () => {
+    const { phone, net } = await fresh();
+    await phone.begin(["Hall"]);
+    const id = await phone.do({ kind: "add", name: "Suede trainers", place: null, brand: "Adidas", product: { code: "B75806" } });
+    const item = () => Object.values(phone.state.items).find((i) => i.name === "Suede trainers")!;
+    expect(item()).toMatchObject({ brand: "Adidas", product: { code: "B75806" } });
+    await phone.do({ kind: "edit", item: `new:${id}`, fields: { model: "Samba OG", product: { code: "B75806", links: [{ url: samba }] } }, was: { model: null, product: { code: "B75806" } } });
+    expect(item()).toMatchObject({ model: "Samba OG", product: { links: [{ url: samba }] } });
+    await join(phone, net, "answer");                                                  // every answer gets lost once
+    net.lose = null;
+    await phone.sync();
+    await phone.sync();
+    const there = (await computer.api("GET", "/api/items")).filter((i: Item) => i.name === "Suede trainers");
+    expect(there).toHaveLength(1);
+    expect(there[0]).toMatchObject({ brand: "Adidas", model: "Samba OG", product: { code: "B75806", links: [{ url: samba }] } });
+    expect(item().product).toEqual(there[0].product);
+    expect(phone.state.ops.filter((o) => o.state === "refused")).toEqual([]);
+    // An edit on what the computer now says is no clash, and nothing is left of it when it's taken away.
+    await phone.do({ kind: "edit", item: item().id, fields: { product: null }, was: { product: item().product } });
+    await phone.sync();
+    expect((await computer.api("GET", `/api/items/${there[0].id}`)).product).toBeNull();
+  });
+  it("are undone, also when there was nothing before, and wait for a computer that can keep them", async () => {
+    const { phone, net } = await fresh();
+    await phone.begin(["Hall"]);
+    const id = await phone.do({ kind: "add", name: "Canvas trainers", place: null });
+    await join(phone, net);
+    await phone.sync();
+    const item = () => Object.values(phone.state.items).find((i) => i.name === "Canvas trainers")!;
+    const edit = await phone.do({ kind: "edit", item: `new:${id}`, fields: { product: { links: [{ url: samba }] } }, was: { product: null } });
+    await phone.sync();
+    expect((await computer.api("GET", `/api/items/${item().id}`)).product).toEqual({ links: [{ url: samba }] });
+    await phone.do({ kind: "undo", of: edit });
+    await phone.sync();
+    expect((await computer.api("GET", `/api/items/${item().id}`)).product).toBeNull();
+    expect(phone.state.ops.filter((o) => o.state === "refused")).toEqual([]);
+
+    // An older computer doesn't say what its copy holds.
+    const client = (phone as unknown as { client: { call: (...a: string[]) => Promise<{ body?: { shape?: number } }> } }).client, call = client.call.bind(client);
+    client.call = async (...a) => { const r = await call(...a); if (a[1] === "/api/health" && r.body) delete r.body.shape; return r; };
+    await phone.do({ kind: "edit", item: item().id, fields: { product: { code: "7" } }, was: { product: null } });
+    await phone.sync();
+    expect(phone.state.problem).toBe(OLDER);
+    expect(phone.state.ops).toMatchObject([{ state: "waiting" }]);
+    client.call = call;
+    await phone.sync();
+    expect((await computer.api("GET", `/api/items/${item().id}`)).product).toEqual({ code: "7" });
+  });
+  it("aren't offered with a computer that doesn't keep them", () => {
+    const copy = emptyHome(new Date());
+    expect([keepsProducts(copy), keepsProducts({ ...copy, here: false, shape: 2 }), keepsProducts({ ...copy, here: false, shape: 3 }), keepsProducts(null)]).toEqual([true, false, true, false]);
+  });
+});
+
+it("SC-067-02 and 10: addresses and what's shared are read and written as on the dashboard", () => {
+  const read = (f: string) => fs.readFileSync(path.resolve(__dirname, f), "utf8");
+  expect(read("../src/core/product.ts")).toBe(read("../../web/src/lib/product.ts"));
 });

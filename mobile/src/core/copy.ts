@@ -55,7 +55,8 @@ export function withMine(copy: Copy, { ops, ids, behind }: Box): Record<string, 
       const id = real(NEW + op.id);
       if (!items[id]) {
         const seen = c.place ? { location: real(c.place), at, source: "manual", photo: null } : null;
-        items[id] = { ...blank(id, c.name, seen), category: c.category ?? guess(c.name), color: c.color ?? null, collection: c.collection ?? null };
+        items[id] = { ...blank(id, c.name, seen), category: c.category ?? guess(c.name), color: c.color ?? null, collection: c.collection ?? null,
+          brand: c.brand ?? null, model: c.model ?? null, product: c.product ?? null };
       }
     } else if (c.kind === "seen") {
       const item = items[real(c.item)];
@@ -74,6 +75,9 @@ export function withMine(copy: Copy, { ops, ids, behind }: Box): Record<string, 
   }
   return items;
 }
+
+/** Whether the other side keeps product details (spec 067): a computer that isn't updated yet would refuse them. */
+export const keepsProducts = (copy: Copy | null) => !!copy?.here || (copy?.shape ?? 0) >= 3;
 
 /** What a thing's fields were, for the ones that `change` touches. */
 export function beforeOf(item: Item, change: Change): Before | undefined {

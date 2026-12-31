@@ -1,3 +1,5 @@
+import type { Product } from "./product";
+
 /** What the computer says, as published in docs/api/phone-v1.json. Only the fields this app uses. */
 
 export interface LastSeen { location: string; at: string; source: string; photo: string | null }
@@ -7,6 +9,8 @@ export interface Item {
   importance: "normal" | "critical"; photo: string | null; home: string | null; owner: string | null; container: string | null;
   /** Spec 062: what you said about the desk, and the picture to show. An older computer doesn't send them. */
   collection?: "desk" | "none" | null; picture?: string | null;
+  /** Spec 067: which product it is. */
+  product?: Product | null;
   tags: string[]; aliases: string[]; pinned: boolean; archived: boolean; is_container: boolean; last_seen: LastSeen | null;
 }
 export interface Place { id: string; name: string; kind: string; parent: string | null; phrase: string; path: string[] }
@@ -33,7 +37,7 @@ export interface Copy {
 export type Change =
   | { kind: "seen"; item: string; place: string }
   | { kind: "not-here"; item: string; place: string }
-  | { kind: "add"; name: string; place: string | null; category?: string; collection?: "desk"; color?: string }
+  | { kind: "add"; name: string; place: string | null; category?: string; collection?: "desk"; color?: string; brand?: string; model?: string; product?: Product }
   | { kind: "edit"; item: string; fields: Partial<Editable>; was: Partial<Editable> }
   /** A picture taken here: `file` is its name in the app's own folder. It's uploaded first, and becomes the thing's photo then. */
   | { kind: "photo"; item: string; file: string }
@@ -43,7 +47,7 @@ export type Change =
 
 /** How a thing looked before you changed it, so that Undo shows it again at once. */
 export type Before = Partial<Editable & Pick<Item, "last_seen">>;
-export type Editable = Pick<Item, "name" | "notes" | "archived" | "photo" | "picture">;
+export type Editable = Pick<Item, "name" | "notes" | "archived" | "photo" | "picture" | "brand" | "model" | "product">;
 
 export interface Clash { now: unknown; yours: unknown }
 

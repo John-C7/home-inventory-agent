@@ -30,6 +30,7 @@ from . import phone_api
 from .guard import HOME_SCOPE, HomeOnly, LocalOnly, access_status, allowed_from_env, bearer
 from .studio_packs import MAX_ZIP
 from .photos import MAX_BYTES, SUFFIXES, PhotoError, find_blob, store_photo
+from .changes import PHONE_SHAPE
 from .errors import AlreadySaved, DomainError
 from .service import World
 from .util import now
@@ -114,6 +115,18 @@ class PurchaseIn(BaseModel):
     receipt_ref: str | None = Field(default=None, max_length=64)          # a photo's sha (spec 039)
 
 
+class LinkIn(BaseModel):
+    url: str = Field(max_length=2000)
+    title: str | None = Field(default=None, max_length=400)
+    similar: bool | None = None
+
+
+class ProductIn(BaseModel):
+    """The real product behind a thing (spec 067)."""
+    code: str | None = Field(default=None, max_length=40)
+    links: list[LinkIn] = Field(default=[], max_length=12)          # products.MAX_LINKS; the words there are better
+
+
 class InventoryIn(BaseModel):
     quantity: StrictInt | None = Field(default=None, ge=0, le=100_000)
     min_quantity: StrictInt | None = Field(default=None, ge=0, le=100_000)
@@ -166,6 +179,9 @@ class GarmentIn(Exact):
     tags: list[str] = Field(default_factory=list, max_length=30)
     photo: str | None = Field(default=None, max_length=64)
     picture: str | None = Field(default=None, max_length=64)
+    brand: str | None = Field(default=None, max_length=80)
+    model: str | None = Field(default=None, max_length=80)
+    product: ProductIn | None = None
 
 
 class GarmentsIn(Exact):
@@ -192,6 +208,7 @@ class StudioPackIn(Exact):
     together: StrictBool = False          # up to four on one sheet
     whole: StrictBool = False             # the whole photo, not only the thing
     app: Literal["photos", "claude"] = "photos"       # an app that makes photos, or Claude, which draws them in code
+    details: StrictBool = False           # say what product each one is (spec 067)
     run: str | None = Field(default=None, pattern=r"^[0-9a-f]{8,32}$")    # packs made with one press, to find them again
 
 
@@ -200,6 +217,28 @@ class KeepRow(Exact):
     photo: str = Field(max_length=64)
     picture: str | None = Field(default=None, max_length=64)
     drawn: StrictBool = False             # a drawing by Claude, not a photo
+
+
+class ProductWordsIn(Exact):
+    items: list[str] = Field(min_length=1, max_length=10)                # products.MAX_THINGS
+    details: StrictBool = False
+    sheet: StrictBool = False             # their photos went out as the quarters of one
+
+
+class ProductAnswerIn(Exact):
+    items: list[str] = Field(min_length=1, max_length=10)
+    text: str = Field(max_length=200_000)                                # products.MAX_ANSWER
+
+
+class ProductRow(LinkIn):
+    item: str = Field(max_length=120)
+    brand: str | None = Field(default=None, max_length=80)
+    model: str | None = Field(default=None, max_length=80)
+    code: str | None = Field(default=None, max_length=40)
+
+
+class ProductRowsIn(Exact):
+    rows: list[ProductRow] = Field(min_length=1, max_length=60)
 
 
 class DrawingsIn(Exact):
@@ -232,6 +271,7 @@ class ItemIn(Exact):
     importance: str | None = None
     photo: str | None = None
     purchase: PurchaseIn | None = None
+    product: ProductIn | None = None
     wardrobe: WardrobeIn | None = None
     is_container: StrictBool | None = None
     container: str | None = Field(default=None, max_length=120)
@@ -255,6 +295,7 @@ class ItemPatch(Exact):
     importance: Literal["normal", "critical"] | None = None
     photo: str | None = None
     purchase: PurchaseIn | None = None
+    product: ProductIn | None = None
     wardrobe: WardrobeIn | None = None
     is_container: StrictBool | None = None
     container: str | None = Field(default=None, max_length=120)
@@ -672,8 +713,8 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     @app.get("/api/health")
     def health(request: Request):
         if request.scope.get("lastseen_remote"):
-            return {"ok": True, "api": phone_api.VERSION}  # another device hears that it's up, not where things are kept
-        return {"ok": True, "api": phone_api.VERSION, "head": world.repo.head(), "data_dir": str(data_dir)}
+            return {"ok": True, "api": phone_api.VERSION, "shape": PHONE_SHAPE}  # another device hears that it's up, not where things are kept
+        return {"ok": True, "api": phone_api.VERSION, "shape": PHONE_SHAPE, "head": world.repo.head(), "data_dir": str(data_dir)}
 
     @app.get("/api/changes")
     def changes(since: str | None = None):
@@ -1392,6 +1433,19 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     @app.post("/api/studio/results", status_code=201)
     def studio_results(file: UploadFile = File(...), pack: str | None = None, drawn: bool = False):
         return world.studio_results(file.file.read(MAX_ZIP + 1), file.filename or "", pack, drawn)
+
+    # ── the real product (spec 067) ─────────────────────────────────────────
+    @app.post("/api/products/words")
+    def product_words(body: ProductWordsIn):
+        return world.product_words(body.model_dump())
+
+    @app.post("/api/products/read")
+    def product_read(body: ProductAnswerIn):
+        return world.product_read(body.model_dump())
+
+    @app.post("/api/products/accept", status_code=201)
+    def product_accept(body: ProductRowsIn):
+        return world.product_accept(body.model_dump())
 
     @app.post("/api/studio/drawings")
     def studio_drawings(body: DrawingsIn):

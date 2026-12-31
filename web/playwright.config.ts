@@ -32,7 +32,7 @@ const hosted = {
   url: `http://127.0.0.1:${HOSTED}/api/health`, reuseExistingServer: false, timeout: 60_000,
 };
 const onSample = { baseURL: `http://127.0.0.1:${SAMPLE}` };
-const screens = /(look|studio|plan|move|report|labels|closet|catalog|phone|settings)\.spec\.ts/;
+const screens = /(look|studio|products|plan|move|report|labels|closet|catalog|phone|settings)\.spec\.ts/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -43,6 +43,7 @@ export default defineConfig({
   use: { baseURL: `http://127.0.0.1:${EMPTY}`, headless: true, screenshot: "only-on-failure", actionTimeout: 8_000 },
   projects: [
     { name: "flow", testMatch: /inventory\.spec\.ts/ },
+    { name: "demo", testMatch: /demo\.spec\.ts/, use: { ...onSample, viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5 } },   // first, while the sample home is as it came
     { name: "desktop", testMatch: screens, use: { ...onSample, viewport: { width: 1280, height: 900 } } },
     { name: "phone", testMatch: screens, use: { ...devices["Pixel 7"], ...onSample, viewport: { width: 390, height: 844 } } },
     { name: "hosted", testMatch: /hosted\.spec\.ts/, use: { baseURL: `http://home.localhost:${HOSTED}`, viewport: { width: 1280, height: 900 } } },

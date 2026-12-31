@@ -2,17 +2,19 @@ import { useMemo, useRef, useState } from "react";
 import { api, ApiError, errorText, useApi } from "../api";
 import { useApp } from "../app-context";
 import { COLOURS, pooled } from "../lib/closet";
+import { typed } from "../lib/product";
 import { undoCommit } from "../lib/undo";
 import { addLabel, collectionWords, countOf } from "../lib/catalog";
 import type { Category, ClosetStatus, CollectionId, Digitised } from "../types";
 import { ThingPicture } from "./ThingPicture";
 import { PhotoPick } from "./PhotoPick";
 import { PlacePicker } from "./PlacePicker";
+import { NO_PRODUCT, type ProductDraft, ProductFields } from "./ProductFields";
 import { Button, CategorySelect, Dialog, Segmented } from "./ui";
 
 const MAX = 60;
 type What = "new" | "picture" | "skip";
-interface Row { key: number; file: string; state: "waiting" | "ready" | "failed"; problem?: string; d?: Digitised; name: string; category: string; color: string; what: What }
+interface Row { key: number; file: string; state: "waiting" | "ready" | "failed"; problem?: string; d?: Digitised; name: string; category: string; color: string; product: ProductDraft; what: What }
 
 const without = (tree: Category[], id: string): Category[] => tree.filter((c) => c.id !== id);
 const only = (tree: Category[], id: string): Category[] => tree.flatMap((c) => (c.id === id ? [c] : only(c.children, id)));
@@ -39,7 +41,7 @@ export default function ClosetAdd({ onClose, collection = "wardrobe" }: { onClos
     const files = [...(list ?? [])].slice(0, MAX - rows.length);
     if (!files.length) return;
     setError(list!.length > files.length ? `lastseen takes ${MAX} photos at a time, so the rest were left out.` : "");
-    const made = files.map((f): Row => ({ key: nextKey.current++, file: f.name, state: "waiting", name: "", category: "", color: "", what: "new" }));
+    const made = files.map((f): Row => ({ key: nextKey.current++, file: f.name, state: "waiting", name: "", category: "", color: "", product: NO_PRODUCT, what: "new" }));
     setRows((rs) => [...rs, ...made]);
     // Two at a time: one is being looked at while the next one uploads.
     await pooled(files, 2, async (file, i) => {
@@ -58,6 +60,8 @@ export default function ClosetAdd({ onClose, collection = "wardrobe" }: { onClos
 
   async function save() {
     if (busy) return;
+    const which = fresh.map((r) => typed(r.product.code, r.product.link)), wrong = which.findIndex((w) => "problem" in w);
+    if (wrong >= 0) return setError(`${fresh[wrong].name.trim()}: ${(which[wrong] as { problem: string }).problem}`);
     setBusy(true);
     setError("");
     try {
@@ -65,7 +69,7 @@ export default function ClosetAdd({ onClose, collection = "wardrobe" }: { onClos
       if (fresh.length) {
         const r = await api.post<{ commit: string | null }>("/api/closet/items", {
           location: place || undefined, collection,
-          items: fresh.map((r) => ({ name: r.name.trim(), category: r.category || undefined, color: r.color.trim(), tags: r.d!.suggestion.tags, photo: r.d!.photo, picture: r.d!.picture })),
+          items: fresh.map((r, n) => ({ ...which[n], brand: r.product.brand.trim() || undefined, model: r.product.model.trim() || undefined, name: r.name.trim(), category: r.category || undefined, color: r.color.trim(), tags: r.d!.suggestion.tags, photo: r.d!.photo, picture: r.d!.picture })),
         });
         commit = r.commit;
         setRows((rs) => rs.filter((x) => !fresh.includes(x)));      // if a picture below fails, these aren't added twice
@@ -118,6 +122,10 @@ export default function ClosetAdd({ onClose, collection = "wardrobe" }: { onClos
                     <CategorySelect categories={choices} emptyLabel={desk ? "Kind: from its name" : undefined} label={`Category of ${r.name || r.file}`} value={r.category} onChange={(category) => set(r.key, { category })} />
                     <input className="input" aria-label={`Colour of ${r.name || r.file}`} placeholder="Colour" list="closet-colours" maxLength={40} value={r.color} onChange={(e) => set(r.key, { color: e.target.value })} />
                   </div>
+                )}
+                {r.what === "new" && (
+                  <details><summary>Product details <span className="sr-only">of {r.name || r.file} </span><span className="muted">(optional)</span></summary>
+                    <ProductFields of={r.name || r.file} value={r.product} onChange={(product) => set(r.key, { product })} /></details>
                 )}
                 {r.what === "new" && hint(r, desk) && <p className="muted small">{hint(r, desk)}</p>}
               </div>

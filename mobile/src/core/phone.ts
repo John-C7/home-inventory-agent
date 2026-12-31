@@ -1,7 +1,7 @@
 import { AWAY, Client, type Computer } from "./client";
 import { collector } from "./collections";
 import { applyChanges, beforeOf, HERE, names, placesWithMine, withMine } from "./copy";
-import { add, CRASHES, drop, hopeless, insist, next, prepare, retry, send, tidy } from "./outbox";
+import { aboutProduct, add, CRASHES, drop, hopeless, insist, next, prepare, retry, send, tidy } from "./outbox";
 import type { Files, Pictures } from "./pictures";
 import { ASIDE, difference, fromRows, type Kept, toRows } from "./rows";
 import { emptyHome, furnitureOf } from "./start";
@@ -41,6 +41,8 @@ export interface State extends Box {
 const NOTHING: Box = { ops: [], ids: {}, behind: 0 };
 const EMPTY: State = { ...NOTHING, ready: false, computer: null, copy: null, items: {}, places: [], local: false, syncing: false, problem: null, unpaired: false, aside: 0 };
 const REMEMBERED = 200;
+/** Nothing is lost: it all waits until the computer can take it. */
+export const OLDER = "What you did here waits: lastseen on your computer can't keep product details yet. Update it there.";
 export const UNREADABLE = "This phone can't read what lastseen keeps on it. Unlock it, or start it again.";
 
 /** You left, or paired again, while this was still going on. */
@@ -270,6 +272,7 @@ export class Phone {
     if (this.state.ops.some((o) => o.state === "waiting" && !o.request)) {
       const r = await client.call("GET", "/api/health");      // whose clock is right, just before a time is sent
       if (r.type === "nothing") return failed(r.why);
+      if (r.type === "ok" && (r.body?.shape ?? 0) < 3 && this.state.ops.some((o) => o.state === "waiting" && !o.request && aboutProduct(o))) return failed(OLDER);
     }
     for (;;) {
       // The request is written down before it's sent: a retry after a crash must be the same one.

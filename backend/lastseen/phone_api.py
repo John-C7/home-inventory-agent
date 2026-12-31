@@ -34,6 +34,7 @@ class _Exact(BaseModel):
 class Health(_Answer):
     ok: bool
     api: int
+    shape: int = 0                                    # what a copy holds (`changes.PHONE_SHAPE`); an older computer doesn't say
 
 
 class Paired(_Answer):
@@ -47,6 +48,17 @@ class LastSeen(_Exact):
     at: str
     source: str
     photo: str | None
+
+
+class LinkCopy(_Exact):
+    url: str
+    title: str | None = None
+    similar: bool | None = None
+
+
+class ProductCopy(_Exact):
+    code: str | None = None
+    links: list[LinkCopy] = []
 
 
 class ItemCopy(_Exact):
@@ -64,6 +76,7 @@ class ItemCopy(_Exact):
     container: str | None
     collection: Literal["desk", "none"] | None
     picture: str | None
+    product: ProductCopy | None
     tags: list[str]
     aliases: list[str]
     pinned: bool

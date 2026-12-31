@@ -10,6 +10,8 @@ import type { Category, Digitised, Item, QuickResult, Suggestion } from "../type
 import { ItemPicker } from "./ItemPicker";
 import { PhotoPick } from "./PhotoPick";
 import { PlacePicker } from "./PlacePicker";
+import { ProductFields } from "./ProductFields";
+import { typed } from "../lib/product";
 import { Button, CategorySelect, Chip, Dialog, flatCategories } from "./ui";
 
 function localNow(): string {
@@ -289,13 +291,15 @@ export function AddItemDialog({ open, onClose, init }: { open: boolean; onClose:
   const [price, setPrice] = useState("");
   const [currency, setCurrency] = useState("EUR");
   const [size, setSize] = useState("");
+  const [product, setProduct] = useState({ code: "", link: "" });
+  const [problem, setProblem] = useState("");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [busy, setBusy] = useState<"" | "save" | "another">("");
   const [photo, setPhoto] = useState<File | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
   function clearThing() {
-    setBrand(""); setModel(""); setCategory(""); setChoosing(false); setAliases(""); setCritical(false); setIsContainer(false); setPrice(""); setSize(""); setPhoto(null);
+    setBrand(""); setModel(""); setCategory(""); setChoosing(false); setAliases(""); setCritical(false); setIsContainer(false); setPrice(""); setSize(""); setPhoto(null); setProduct({ code: "", link: "" }); setProblem("");
     setSuggestions([]);
   }
 
@@ -327,6 +331,9 @@ export function AddItemDialog({ open, onClose, init }: { open: boolean; onClose:
 
   async function save(another: boolean) {
     if (busy || !name.trim()) return;
+    const which = typed(product.code, product.link);
+    if ("problem" in which) return setProblem(which.problem);
+    setProblem("");
     setBusy(another ? "another" : "save");
     try {
       if (price) rememberCurrency(currency);
@@ -346,7 +353,7 @@ export function AddItemDialog({ open, onClose, init }: { open: boolean; onClose:
         importance: critical ? "critical" : "normal",
         is_container: isContainer || undefined,
         purchase: price ? { price: Number(price), currency } : undefined,
-        photo: shot.photo,
+        photo: shot.photo, product: which.product,
         wardrobe: size || shot.picture ? { size: size || undefined, picture: shot.picture } : undefined,
         location: location || undefined,
       });
@@ -412,6 +419,7 @@ export function AddItemDialog({ open, onClose, init }: { open: boolean; onClose:
           <label className="field"><span>Model</span>
             <input className="input" value={model} onChange={(e) => setModel(e.target.value)} /></label>
         </div>
+        <ProductFields make={false} value={{ brand, model, ...product }} onChange={({ code, link }) => { setProduct({ code, link }); setProblem(""); }} />
         <label className="field">
           <span>Other names <em className="muted">(comma separated, helps search)</em></span>
           <input className="input" value={aliases} placeholder="wristwatch, gold watch" onChange={(e) => setAliases(e.target.value)} />
@@ -438,6 +446,7 @@ export function AddItemDialog({ open, onClose, init }: { open: boolean; onClose:
           <input type="checkbox" checked={isContainer} onChange={(e) => setIsContainer(e.target.checked)} />
           Container: holds other items (box, toolbox, pouch — moving it moves its contents)
         </label>
+        {problem && <p className="error small" role="alert">{problem}</p>}
         <div className="form-actions">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button busy={busy === "another"} disabled={!name.trim() || busy === "save"} onClick={() => void save(true)}>Save &amp; add another</Button>

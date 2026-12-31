@@ -28,7 +28,7 @@ function score(asked: string, word: string): number {
 }
 
 const FIELDS: [weight: number, of: (i: Item, category: string) => string][] = [
-  [1, (i) => i.name], [0.95, (i) => i.aliases.join(" ")], [0.7, (i) => `${i.brand ?? ""} ${i.model ?? ""}`],
+  [1, (i) => i.name], [0.95, (i) => i.aliases.join(" ")], [0.7, (i) => `${i.brand ?? ""} ${i.model ?? ""} ${i.product?.code ?? ""}`],
   [0.6, (i) => i.tags.join(" ")], [0.6, (_, c) => c], [0.4, (i) => `${i.color ?? ""} ${i.notes ?? ""}`],
 ];
 

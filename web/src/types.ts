@@ -1,4 +1,5 @@
 import type { QuickRow } from "./lib/quicklog";
+import type { Product } from "./lib/product";
 // Shapes returned by the lastseen API (see specs 001–006).
 
 export interface LastSeen {
@@ -93,6 +94,8 @@ export interface Item {
   notes: string;
   photo: string | null;
   purchase: Purchase | null;
+  /** which product it is: its code and shop links (spec 067) */
+  product?: Product | null;
   wardrobe: WardrobeInfo | null;
   garment: boolean;
   created_at: string;
@@ -518,14 +521,23 @@ export interface CollectionsAnswer { collections: { id: CollectionId; name: stri
 /** GET /api/collections/{id}: the same rows the wardrobe has */
 export interface CollectionAnswer { id: CollectionId; name: string; one: string; many: string; period: string; from: string; to: string; things: Garment[] }
 /** Shop-style pictures (spec 066). */
+export type { Product };
+/** What an AI app's answer says about a thing (spec 067). `brand`, `model` and `code` only when yours is empty. */
+export interface ProductFind {
+  item: string; name: string; similar: boolean; have: boolean; link: { url: string; title: string | null };
+  brand: string | null; model: string | null; code: string | null;
+}
+
 export interface StudioThing extends Lite {
+  /** there are product details to send along (spec 067) */
+  about: boolean;
   improved: boolean;
   /** the photo and cut-out it was added with, to compare with */
   original: { name: string; category: string; color: string; photo: string | null; picture: string | null };
 }
 export interface StudioHome { things: StudioThing[] }
 export type StudioApp = "photos" | "claude";
-export interface StudioPack { id: string; app: StudioApp; together: boolean; instructions: string; files: { name: string; url: string }[]; zip: string; items: { id: string; tag: string; name: string; whole: boolean }[]; whole: boolean }
+export interface StudioPack { id: string; app: StudioApp; together: boolean; details: boolean; instructions: string; files: { name: string; url: string }[]; zip: string; items: { id: string; tag: string; name: string; whole: boolean }[]; whole: boolean }
 
 export interface ClosetStatus { ready: boolean; why: string; download_bytes: number }
 
@@ -1047,6 +1059,8 @@ export interface ReminderItem {
   check_every_days?: number;
   home?: string | null;
   warranty_until?: string;
+  /** where to buy it again (spec 067) */
+  link?: string | null;
   location_id?: string | null;
   location_phrase?: string | null;
 }

@@ -23,6 +23,7 @@ from datetime import datetime, timedelta
 import yaml
 
 from .errors import DomainError
+from .products import shop_of
 from .undo import newest_sighting
 from .util import now, parse_dt
 from .worldrepo import KINDS, SAFE_BY, SAFE_REV, commit_verb, split_message
@@ -43,7 +44,7 @@ _FROM = {"in ": "from ", "at ": "from ", "on ": "from ", "inside ": "from inside
 _COUNT = re.compile(r"\((\d+) items?\)")
 FIELD_WORDS = {"name": "name", "brand": "brand", "model": "model", "color": "colour", "notes": "notes",
                "tags": "tags", "aliases": "other names", "category": "category", "importance": "importance",
-               "purchase": "purchase", "wardrobe": "wardrobe details", "picture": "picture", "pictures": "versions of the picture", "collection": "place in the catalog", "photo": "photo", "archived": "archived",
+               "purchase": "purchase", "product": "product details", "wardrobe": "wardrobe details", "picture": "picture", "pictures": "versions of the picture", "collection": "place in the catalog", "photo": "photo", "archived": "archived",
                "pinned": "pin", "home": "where it lives", "owner": "whose it is",
                "is_container": "container", "container": "inside container", "inventory": "stock & check-up"}
 
@@ -522,7 +523,7 @@ class HistoryMixin:
 
     FIELD_LABELS = (("name", "Name"), ("brand", "Brand"), ("model", "Model"), ("category", "Category"),
                     ("color", "Colour"), ("importance", "Importance"), ("tags", "Tags"), ("aliases", "Other names"),
-                    ("notes", "Notes"), ("purchase", "Purchase"), ("wardrobe", "Wardrobe"),
+                    ("notes", "Notes"), ("purchase", "Purchase"), ("product", "Product"), ("wardrobe", "Wardrobe"),
                     ("picture", "Picture"), ("pictures", "Versions"), ("collection", "Catalog"),
                     ("is_container", "Container"), ("container", "Inside"), ("inventory", "Stock & check-up"),
                     ("photo", "Photo"), ("archived", "Archived"), ("pinned", "Pinned"),
@@ -569,6 +570,9 @@ class HistoryMixin:
                      value.get("serial") and f"S/N {value['serial']}",
                      value.get("warranty_until") and f"warranty {value['warranty_until']}",
                      "a receipt" if value.get("receipt_ref") else None]
+            return " · ".join(p for p in parts if p) or None
+        if key == "product":
+            parts = [value.get("code") and f"code {value['code']}", *(shop_of(l["url"]) for l in value.get("links") or [])]
             return " · ".join(p for p in parts if p) or None
         if key == "wardrobe":
             parts = [value.get("size") and f"size {value['size']}", value.get("material"),

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, APP_HEADER, errorText, useApi } from "../api";
 import { useApp } from "../app-context";
 import { ThingPicture } from "../components/ThingPicture";
+import { FindInShops } from "../components/FindInShops";
 import { PhotoPick } from "../components/PhotoPick";
 import { Button, Chip, ConfirmDialog, Count, EmptyState, ErrorState, Segmented, Skeleton } from "../components/ui";
 import { pooled } from "../lib/closet";
@@ -23,6 +24,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const [style, setStyle] = useState<Style>("single");
   const [size, setSize] = useState<Size>("4");
   const [whole, setWhole] = useState(false);
+  const [details, setDetails] = useState(false);
   const [all, setAll] = useState(false);
   const [packs, setPacks] = useState<StudioPack[]>([]);
   const [at, setAt] = useState(0);
@@ -47,13 +49,14 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const sizes: Size[] = claude ? ["1", "2", "4"] : ["1", "4", "10"];
   const per = sheet ? 4 : Number(sizes.includes(size) ? size : "4");
   const parts = chunks(here, per);
+  const known = things.filter((t) => t.about && here.includes(t.id)).length;
   const done = things.filter((t) => t.improved).length;
 
   async function make() {
     setBusy(true);
     try {
       const made: StudioPack[] = [], id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
-      for (const items of parts) made.push(await api.post<StudioPack>("/api/studio/packs", { items, app, together: sheet, whole, run: id }));
+      for (const items of parts) made.push(await api.post<StudioPack>("/api/studio/packs", { items, app, together: sheet, whole, details, run: id }));
       setPacks(made);
       setParam("run", id);
       setAt(0);
@@ -113,8 +116,10 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
               <div className="field"><span className="label">Photos in one message</span>
                 <Segmented label="Photos in one message" value={sizes.includes(size) ? size : "4"} onChange={setSize} options={sizes.map((id) => ({ id, label: id }))} />
                 <p className="muted small">{claude ? "Fewer in a message leaves more care for each. Choose 1 for a print you love." : "Gemini makes up to 4 pictures from a message, or 10 on its Pro and Ultra plans. Choose 1 if an app mixes them up."}</p></div>)}
-            <label className="check"><input type="checkbox" checked={whole} onChange={(e) => setWhole(e.target.checked)} /> Send the whole photo
-              <span className="muted small">Off, the room behind is cut away first. Turn it on if a sleeve or strap goes missing.</span></label>
+            <label className="check"><input type="checkbox" checked={whole} onChange={(e) => setWhole(e.target.checked)} />
+              <span className="check-words">Send the whole photo <span className="muted small">Off, the room behind is cut away first. Turn it on if a sleeve or strap goes missing.</span></span></label>
+            <label className="check"><input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} />
+              <span className="check-words">Include product details <span className="muted small">Brand, model, material, code and shop link, so the app knows what it's looking at. {here.length ? known ? `${known} of ${here.length} ${here.length === 1 ? "has" : "have"} some. ` : "None of these has any yet: add them on a thing's page. " : ""}Never where it is or what you paid.</span></span></label>
             <div className="form-actions"><Button variant="primary" busy={busy} disabled={!here.length} hint="Choose something first" onClick={() => void make()}>
               {parts.length > 1 ? `Make ${parts.length} packs` : "Make the pack"}</Button></div>
           </section>
@@ -167,7 +172,7 @@ function Pack({ pack, things, open, onWaiting }: { pack: StudioPack; things: Stu
   useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), []);
 
   async function copy(text: string, what: string) {
-    try { await navigator.clipboard.writeText(text); setCopied(what); } catch { setCopied(""); setProblem("Copying was refused. Select the words below and copy them."); }
+    try { await navigator.clipboard.writeText(text); setCopied(what); } catch { setCopied(""); setProblem("Copying was blocked. Select the prompt below and copy it."); }
   }
   function save() {
     for (const f of files ?? []) {
@@ -272,12 +277,12 @@ function Pack({ pack, things, open, onWaiting }: { pack: StudioPack; things: Stu
         <div className="row">
           {canShare && <Button variant="primary" onClick={() => void share()}>Share pictures and words</Button>}
           <Button variant={canShare ? undefined : "primary"} disabled={!files} hint="Still making the pictures" onClick={save}>Save {pack.files.length === 1 ? "the picture" : `the ${pack.files.length} pictures`}</Button>
-          <Button onClick={() => void copy(pack.instructions, "words")}>{copied === "words" ? "Copied" : "Copy the words"}</Button>
+          <Button onClick={() => void copy(pack.instructions, "words")}>{copied === "words" ? "Copied" : "Copy the prompt"}</Button>
           {pack.files.length > 1 && <a className="btn btn-ghost" href={pack.zip} download>As one zip</a>}
         </div>
-        <p className="small">Attach the pictures in {APPS[pack.app].map((a, i) => <span key={a.name}>{i ? " or " : ""}<a href={a.url} target="_blank" rel="noreferrer">{a.name}</a></span>)}, paste the words, and {claude ? "download the file it makes, or copy its code" : "save what it makes"}.</p>
+        <p className="small">Attach the pictures in {APPS[pack.app].map((a, i) => <span key={a.name}>{i ? " or " : ""}<a href={a.url} target="_blank" rel="noreferrer">{a.name}</a></span>)}, paste the prompt, and {claude ? "download the file it makes, or copy its code" : "save what it makes"}.</p>
         <p className="muted small">lastseen sends nothing itself. What you attach goes to that app, under its own privacy rules.{claude && " Four drawings take it a few minutes and use more of your plan than a chat does."}</p>
-        <details><summary>See the words</summary><pre className="studio-words">{pack.instructions}</pre></details>
+        <details><summary>Show the prompt</summary><pre className="studio-words">{pack.instructions}</pre></details>
         {problem && <p className="error small" role="alert">{problem}</p>}
       </section>
 
@@ -326,6 +331,12 @@ function Pack({ pack, things, open, onWaiting }: { pack: StudioPack; things: Stu
               {keep.length > 1 ? `Keep ${keep.length} new pictures` : keep[0]?.r.drawn ? "Keep the drawing" : "Keep the new picture"}</Button></div>
           </>)}
         {saved.length > 0 && <p className="small" role="status">{left.length ? `Still to come: ${left.map((i) => i.name).join(", ")}.` : rows.length ? "" : "That's the whole pack. "}<a href="#/catalog">See the catalog</a></p>}
+      </section>
+
+      <section className="panel" aria-labelledby={`shop-${pack.id}`}>
+        <h2 id={`shop-${pack.id}`} className="panel-title">3. Find {pack.items.length === 1 ? "it" : "them"} in shops <span className="muted small">optional</span></h2>
+        <p className="small">Your app can also search the web for the real {pack.items.length === 1 ? "product" : "products"}, so you can buy again or share the link.</p>
+        <FindInShops items={pack.items.map((i) => i.id)} details={pack.details} sheet={pack.together} />
       </section>
     </div>
   );
