@@ -43,13 +43,14 @@ def picture_of(doc: dict) -> str | None:
 
 def versions_of(doc: dict) -> list[dict]:
     """Every picture lastseen has of a thing, oldest first: the photo, its cut-out, and versions made from them. `shown` is the
-    one you see everywhere."""
+    one you see everywhere. A version whose `sha` is a cut-out may name the picture it was cut from as `full`, and the
+    photo it's a version of as `of` (spec 066)."""
     out: dict[str, dict] = {}
     for sha, kind in ((doc.get("photo"), "photo"), ((doc.get("wardrobe") or {}).get("picture"), "cutout")):
         if sha:
             out.setdefault(sha, {"sha": sha, "kind": kind, "at": None})
     for v in doc.get("pictures") or []:
-        out[v["sha"]] = {"sha": v["sha"], "kind": v["kind"], "at": v.get("at")}
+        out.setdefault(v["sha"], {"sha": v["sha"], "kind": v["kind"], "at": v.get("at")} | {k: v[k] for k in ("full", "of") if v.get(k)})
     if doc.get("picture"):
         out.setdefault(doc["picture"], {"sha": doc["picture"], "kind": "cutout", "at": None})
     shown = picture_of(doc) or doc.get("photo")
@@ -217,6 +218,11 @@ def colour_of(picture: Image.Image, seen: np.ndarray | None = None) -> str:
     if not shares.any():
         return ""
     return _NAMES[int((shares if seen is None else (shares + PIXEL_FLOOR) * seen).argmax())]
+
+
+def nearest_colour(lab: np.ndarray) -> str:
+    """The word for one Lab colour."""
+    return _NAMES[int(np.linalg.norm((_NAMED - lab) * np.array([0.7, 1.0, 1.0], dtype=np.float32), axis=1).argmin())]
 
 
 def own_alpha(img: Image.Image) -> np.ndarray | None:

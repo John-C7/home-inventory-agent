@@ -104,6 +104,7 @@ def referenced_blobs(repo_root: Path) -> set[str]:
         take(doc.get("picture"))                                      # spec 062, and its other versions
         for version in doc.get("pictures") or []:
             take(version.get("sha"))
+            take(version.get("full"))                                 # spec 066
         take((doc.get("last_seen") or {}).get("photo"))
     for log in LOG_DIRS_WITH_PHOTOS:
         for path in sorted((root / log).rglob("*.jsonl")):

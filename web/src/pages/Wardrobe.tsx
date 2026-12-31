@@ -8,6 +8,7 @@ import { daysAgo, money } from "../format";
 import { ALL, closetLine, filterClothes, firstClothes, groupClothes, WASH } from "../lib/closet";
 import { archivedDone, washedDone, woreDone } from "../lib/copy";
 import { setParam, useTitle } from "../lib/route";
+import { studioFor } from "../lib/studio";
 import { undoArchive, undoCommit, useGate } from "../lib/undo";
 import type { Garment, Outfit, Suggestions, Wardrobe } from "../types";
 
@@ -116,6 +117,7 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
           <p className="muted">{closetLine(garments.length, wash)}</p>
         </div>
         <CatalogNav at="#/wardrobe" />
+        <a className="btn" href="#/studio">Improve pictures</a>
         <Button variant="primary" icon="camera" onClick={() => setAdding(true)}>Add from photos</Button>
         <Tabs label="Wardrobe" value={tab} onChange={setTab} idBase="wardrobe" tabs={[
           { id: "clothes", label: "Clothes", count: garments.length },
@@ -283,6 +285,7 @@ export function WardrobePage({ params }: { params: URLSearchParams }) {
                 {day === "today" ? "Wore today" : "Wore yesterday"}</Button>
               <Button size="sm" busy={busy("wash")} onClick={() => go("wash", () => api.post("/api/laundry", { items: ids, washed_at: at() }), washedDone(names, day))}>Washed</Button>
               <Button size="sm" onClick={() => setNaming(true)}>Save as outfit</Button>
+              <a className="btn btn-small bar-wide" href={studioFor(ids)}>Improve pictures</a>
               <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>Clear</Button>
             </>
           )}

@@ -33,6 +33,14 @@ class DigitiseMixin:
     def closet_status(self) -> dict:
         return self.vision.status()
 
+    def _outline(self, flat: Image.Image) -> tuple[np.ndarray | None, str]:
+        """The garment in a photo, and who found it: the model when it's here, else the plain background."""
+        if self.vision.ready:
+            mask = closet.tidy(self.vision.outline(flat))
+            if 0.02 <= float((mask > 0.5).mean()) <= 0.98:
+                return mask, "ai"
+        return closet.plain_mask(flat), "plain"
+
     # ── one photo ───────────────────────────────────────────────────────────
     def digitise(self, data: bytes, collection: str | None = None) -> dict:
         """`collection` is where you're adding it: the shoe rack only gets footwear suggested, and what lies on a desk isn't
@@ -49,12 +57,8 @@ class DigitiseMixin:
         flat = Image.new("RGB", img.size, (255, 255, 255))
         rgba = img.convert("RGBA")
         flat.paste(rgba, (0, 0), rgba)
-        if mask is None and ai:
-            mask, how = closet.tidy(ai.outline(flat)), "ai"
-            if not 0.02 <= float((mask > 0.5).mean()) <= 0.98:
-                mask = None
         if mask is None:
-            mask, how = closet.plain_mask(flat), "plain"
+            mask, how = self._outline(flat)
         picture = None
         if mask is not None:
             try:

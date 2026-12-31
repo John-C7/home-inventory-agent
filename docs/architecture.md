@@ -446,3 +446,10 @@ account (`accounts.py`, a session cookie) or the phone (`<home>.<key>` as a bear
 close) and calls its own `create_app(folder, address=…)`. There `guard.HomeOnly` stands where `LocalOnly` does on a computer: it refuses what
 works on the server's files. `/api/account/*` and pairing are answered by `Front` itself. It serves the dashboard with a `<meta>` that says it's
 hosted, and a content policy. `host_cli.py` is for whoever runs the server. `deploy/` has the container, and CI starts it and uses it once.
+
+## Shop-style pictures (066)
+`studio_packs.py` (a mixin of `World`) makes a pack: what went out is remembered in `data/config/studio.json`, and each picture is made when it's asked for,
+from the original photo. A result is stored as two blobs (the whole picture, and a 480 px cut-out) and compared with the things in that pack; saying yes adds
+an improved version to each in one commit. `studio.py` has the maths and the words, without files. `drawings.py` is the same for Claude, which answers in SVG code: it builds a clean drawing from listed
+shapes only, and the browser makes the picture (`lib/drawing.ts`). In the web app `lib/studio.ts` places all results at once,
+`Studio.tsx` is the page, and `PictureVersions.tsx` chooses which picture shows on a thing's own page.

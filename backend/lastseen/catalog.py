@@ -35,7 +35,7 @@ COLLECTIONS: tuple[Collection, ...] = (
 )
 SHOWN = ("wardrobe", "shoes", "desk")           # the order they're shown in
 BY_ID = {c.id: c for c in COLLECTIONS}
-KINDS = ("cutout", "improved")                  # versions of a picture you can add; the photo is a field of its own
+KINDS = ("cutout", "improved", "drawn")         # versions of a picture you can add; the photo is a field of its own
 MAX_VERSIONS = 8
 CHOICES = ("desk", "none")                      # what `collection` on a thing may say
 
