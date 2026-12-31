@@ -7,7 +7,8 @@ works while the computer sleeps, or without one: it has its own copy of your thi
 
 **Android:** on GitHub, open **Actions**, **Android app**, the newest run on `main`, and download **lastseen-android**. Unpack it and open
 `lastseen.apk` on the phone. Android asks once whether your browser or file app may install apps. The app then runs by itself, without the
-computer and without the internet. A newer file installs over it and keeps your things.
+computer and without the internet. A newer file installs over it and keeps your things. A file is kept for 90 days: if there's none, press
+**Run workflow** there. Did you use lastseen in Expo Go? The installed app starts empty, so let Expo Go send everything to the computer first.
 
 It's signed with the key of Expo's template, which everyone has, so take the file only from this repository's own runs.
 

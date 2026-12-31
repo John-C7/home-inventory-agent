@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write      # only for the pictures of a pull request
+  contents: read
 
 concurrency:
   group: android-${{ github.ref }}
@@ -42,7 +42,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c      # v5
       - name: Build
         working-directory: mobile
         run: |
@@ -62,7 +62,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Try it in aeroplane mode
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d      # v2
         with:
           api-level: 35
           arch: x86_64
@@ -77,14 +77,31 @@ jobs:
           path: mobile/dist/shots/
           if-no-files-found: ignore
           retention-days: 14
-      # So a pull request can show them, like the ones in ci.yml. Not for a fork: its token can't write.
-      - name: Push the pictures to a branch
-        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+
+  # So a pull request can show them, like the ones in ci.yml. A job of its own, so that nothing the app is built from can write here.
+  # Not for a fork: its token can't write.
+  pictures:
+    name: Pictures of the app on a branch
+    needs: android
+    if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        id: shots
+        continue-on-error: true
+        with:
+          name: android-screenshots
+          path: shots
+      - name: Push them
+        if: steps.shots.outcome == 'success'
         env:
           TOKEN: ${{ github.token }}
           BRANCH: screenshots/pr-${{ github.event.number }}-android
         run: |
-          cd mobile/dist/shots || exit 0
+          cd shots
           git init -q --object-format=sha256 .
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

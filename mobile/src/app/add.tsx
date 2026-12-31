@@ -1,5 +1,5 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Image, View } from "react-native";
 import { type CollectionId, COLLECTIONS } from "../core/collections";
 import { guess } from "../core/start";
@@ -12,7 +12,7 @@ import { PlaceList } from "../ui/PlaceList";
 
 /** A new thing: its name, a photo if you like, and where it is. The computer works out the rest, like its category. */
 export default function Add() {
-  const { act } = useUi(), s = usePhone(), given = useLocalSearchParams<{ name?: string; place?: string; collection?: CollectionId }>();
+  const { act, say } = useUi(), busy = useRef(false), s = usePhone(), given = useLocalSearchParams<{ name?: string; place?: string; collection?: CollectionId }>();
   const into = COLLECTIONS.find((c) => c.id === given.collection), here = given.place && s.places.some((p) => p.id === given.place) ? given.place : null;
   const [name, setName] = useState(given.name ?? ""), ok = name.trim().length > 0, [uri, setUri] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);       // said here too: on an iPhone this screen covers the message below
@@ -21,12 +21,13 @@ export default function Add() {
     if (typeof r === "string") setProblem(r); else if (r) { setUri(r.uri); setProblem(null); }
   }
   async function add(place: string | null) {
-    if (!ok) return;
+    if (!ok || busy.current) return;                                  // a second tap would add it twice
+    busy.current = true;
     // "Tee" under Shoe rack is a shoe because you said so; "Hoodie" under Wardrobe has a better category than "Clothing".
     const kind = into?.id === "desk" ? into.add : into && guess(name) === "other" ? into.add : into?.id === "shoes" ? into.add : {};
     const id = await act({ kind: "add", name: name.trim(), place, ...kind }, `Added ${name.trim()}.`);
-    if (!id) return setProblem("It couldn't be written down on this phone. Is its storage full?");
-    if (uri) await files.take(uri).then((file) => phone.do({ kind: "photo", item: `new:${id}`, file })).catch(() => setProblem("The photo couldn't be kept."));
+    if (!id) { busy.current = false; return setProblem("It couldn't be written down on this phone. Is its storage full?"); }
+    if (uri) await files.take(uri).then((file) => phone.do({ kind: "photo", item: `new:${id}`, file })).catch(() => say(`Added ${name.trim()}, but its photo couldn't be kept.`));
     router.back();
   }
   return (

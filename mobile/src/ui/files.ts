@@ -11,13 +11,15 @@ function folder(d: Directory) {
 export const files: Files = {
   async take(uri) {
     const from = new File(uri), name = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}${from.extension || ".jpg"}`;
-    await from.copy(new File(taken(), name));
+    const to = new File(taken(), name);
+    await from.move(to).catch(() => from.copy(to));          // the camera's own copy goes with it
     return name;
   },
   async part(name) {
     const f = new File(taken(), name);
     return f.exists ? f : null;                               // Expo's fetch reads a File itself
   },
+  async kept() { return taken().list().flatMap((f) => (f instanceof File ? [f.name] : [])); },
   async drop(name) { const f = new File(taken(), name); if (f.exists) f.delete(); },
   async seen() { return seen().list().flatMap((f) => (f instanceof File && !f.name.includes(".") ? [f.name] : [])); },
   async fetch(sha, url, headers) {
@@ -31,5 +33,5 @@ export const files: Files = {
   },
   async forget(shas) { for (const s of shas) { const f = new File(seen(), s); if (f.exists) f.delete(); } },
   uri: (where, name) => new File(where === "taken" ? taken() : seen(), name).uri,
-  async clear() { for (const d of [taken(), seen()]) d.delete(); },
+  async clear() { for (const d of [taken(), seen(), new Directory(Paths.cache, "ImagePicker")]) if (d.exists) d.delete(); },
 };

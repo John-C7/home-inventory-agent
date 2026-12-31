@@ -13,15 +13,16 @@ const open = () => opening ??= (async () => {
 })().catch((e: unknown) => { opening = null; throw e; });
 
 const FIRST = ["copy", "outbox", "synced"] as const;
+const forgetFirst = async () => { for (const k of FIRST) if (await kv.getItemAsync(k) !== null) await kv.removeItemAsync(k); };
 
 export const store: Store = {
   async all() {
     const db = await open(), rows = await db.getAllAsync<{ k: string; v: string }>("SELECT k, v FROM kept");
-    if (rows.length) return Object.fromEntries(rows.map((r) => [r.k, r.v]));
+    if (rows.length) { await forgetFirst(); return Object.fromEntries(rows.map((r) => [r.k, r.v])); }
     // The first version of the app kept three large values. They're taken over once.
     const [copy, outbox, synced] = await Promise.all(FIRST.map((k) => kv.getItemAsync(k))), old = fromFirstVersion(copy ?? null, outbox ?? null, synced ?? null);
     if (Object.keys(old).length) await store.write(old);
-    for (const k of FIRST) await kv.removeItemAsync(k);
+    await forgetFirst();                                     // only now: until here they're the only ones
     return old;
   },
   async write(changes) {

@@ -13,7 +13,7 @@ export const furnitureOf = (room: string) => FURNITURE[room] ?? [];
 
 const HOME: Place = { id: "home", name: "Home", kind: "home", parent: null, phrase: "Home", path: ["Home"] };
 export const emptyHome = (now: Date): Copy => ({
-  head: "", syncedAt: now.toISOString(), items: {}, places: [HOME], categories: CATEGORIES, lists: [], routines: [],
+  here: true, head: "", syncedAt: now.toISOString(), items: {}, places: [HOME], categories: CATEGORIES, lists: [], routines: [],
 });
 
 /** A name's words, without a plural s, so "Socks" and "sock" are one. */

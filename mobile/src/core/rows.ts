@@ -1,3 +1,4 @@
+import { emptyHome } from "./start";
 import type { Box, Copy, Item, Op } from "./types";
 
 /** How the phone keeps things: many small rows, so that a move writes a few hundred bytes and not the whole home (ADR-0035). */
@@ -12,6 +13,7 @@ export function toRows({ copy, ops, ids, behind }: Kept): Map<string, unknown> {
   if (behind) rows.set("behind", behind);
   if (copy) {
     rows.set("copy", `${copy.shape ?? 0} ${copy.syncedAt} ${copy.head}`);
+    if (copy.here) rows.set("here", true);
     for (const key of LISTS) rows.set(key, copy[key]);
     for (const item of Object.values(copy.items)) rows.set(`item:${item.id}`, item);
   }
@@ -38,24 +40,25 @@ export function fromRows(found: Record<string, string>): { kept: Kept; broken: s
   const order = String(at.get("order") ?? "").split(" "), place = (o: Op) => (order.indexOf(o.id) + 1 || Infinity);
   const ops = all<Op>("op:").sort((a, b) => place(a) - place(b) || a.at.localeCompare(b.at));
   const [shape, syncedAt, head] = String(at.get("copy") ?? "").split(" ");
-  const list = <K extends (typeof LISTS)[number]>(key: K) => (at.get(key) ?? []) as Copy[K];
   // Something of the copy is missing: without a `head` the computer sends all of it again.
   const whole = !broken.some((k) => !k.startsWith("op:") && k !== "order" && k !== "ids");
-  const copy: Copy | null = at.has("places") ? {
-    head: whole ? head ?? "" : "", shape: Number(shape) || 0, syncedAt: syncedAt || new Date(0).toISOString(),
+  // A home that began here has no computer to ask: what can't be read begins again, and what you did is put on top of it.
+  const here = at.has("here") || broken.includes("here"), start = emptyHome(new Date(0));
+  const list = <K extends (typeof LISTS)[number]>(key: K) => (at.get(key) ?? (here ? start[key] : [])) as Copy[K];
+  const copy: Copy | null = here || at.has("places") ? {
+    ...(here && { here }), head: whole ? head ?? "" : "", shape: Number(shape) || 0, syncedAt: syncedAt || new Date(0).toISOString(),
     items: Object.fromEntries(all<Item>("item:").map((i) => [i.id, i])), places: list("places"), categories: list("categories"), lists: list("lists"), routines: list("routines"),
   } : null;
   return { kept: { copy, ops, ids: (at.get("ids") ?? {}) as Box["ids"], behind: (at.get("behind") ?? 0) as number }, broken };
 }
 export const ASIDE = "unreadable:";
 
-/** The three values the first version of this app kept (spec 061), as rows. */
+/** The three values the first version of this app kept (spec 061), as rows. What can't be read is set aside, and the rest still comes along. */
 export function fromFirstVersion(copy: string | null, outbox: string | null, synced: string | null): Record<string, string> {
-  try {
-    const c = copy ? (JSON.parse(copy) as Copy) : null, box = outbox ? (JSON.parse(outbox) as Box) : { ops: [], ids: {}, behind: 0 };
-    const when = synced ? (JSON.parse(synced) as string) : c?.syncedAt;
-    return difference(new Map(), toRows({ ...box, copy: c && { ...c, syncedAt: when ?? c.syncedAt } })) as Record<string, string>;
-  } catch {
-    return {};
-  }
+  const aside: Record<string, string> = {};
+  const read = <T>(name: string, text: string | null): T | null => {
+    try { return text ? (JSON.parse(text) as T) : null; } catch { aside[`${ASIDE}first.${name}`] = text!; return null; }
+  };
+  const c = read<Copy>("copy", copy), box = read<Box>("outbox", outbox) ?? { ops: [], ids: {}, behind: 0 }, when = read<string>("synced", synced);
+  return { ...aside, ...difference(new Map(), toRows({ ...box, copy: c && { ...c, syncedAt: when ?? c.syncedAt } })) } as Record<string, string>;
 }

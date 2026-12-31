@@ -14,7 +14,7 @@ jest.mock("../src/ui/storage", () => {
   };
 });
 jest.mock("../src/ui/files", () => ({ files: {
-  take: async () => "taken.jpg", part: async () => null, drop: async () => undefined, seen: async () => [], fetch: async () => false, forget: async () => undefined,
+  take: async () => "taken.jpg", part: async () => null, drop: async () => undefined, kept: async () => [], seen: async () => [], fetch: async () => false, forget: async () => undefined,
   uri: (_: string, n: string) => `file:///${n}`, clear: async () => undefined,
 } }));
 jest.mock("expo-image-picker", () => ({

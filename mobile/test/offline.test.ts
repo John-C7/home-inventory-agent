@@ -4,11 +4,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pair } from "../src/core/client";
 import { inCollections } from "../src/core/collections";
 import { HERE } from "../src/core/copy";
-import { Phone } from "../src/core/phone";
+import { Phone, recent } from "../src/core/phone";
 import { type Files, Pictures } from "../src/core/pictures";
 import { fromFirstVersion, fromRows, toRows } from "../src/core/rows";
 import { emptyHome, guess } from "../src/core/start";
-import type { Item } from "../src/core/types";
+import type { Item, Op } from "../src/core/types";
 import { type Computer, Memory, network, startComputer } from "./computer";
 
 /** Spec 064, against the real backend. */
@@ -21,13 +21,19 @@ const newId = () => `offline-operation-${String(++n).padStart(6, "0")}`;
 /** A red shirt on a wall, drawn: enough to cut out. */
 const PHOTO = fs.readFileSync(path.resolve(__dirname, "tee.jpg"));
 
+/** Another picture: a blue disc. */
+const other = async () => Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAB4AHgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDs6KKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiisa/8RW1q/lwL9oYYyVYBR+POTVRi5bCclHc2aK4ubX9QlLYmEasMbUUDH0PX9aqf2he/8/lx/wB/W/xrVUJGTrI7+iuIh1zUIQoFwXVTnDgNn6nr+tbVj4lhmdY7qPyWOBvByuff0H51MqMkNVYs3aKRWV1DIQysMgg5BFLWRqFFFFABRRRQAUUUUAFFFY3iS+a1s1hj4afKk4zhe/48j9aqMeZ2FJ8quUNd1vzt1rZt+76SSD+L2Ht/P6dcCiiu6MVFWRxSk5O7CiiiqJCiiigDX0TWWsWEE5LWzH6mM+o9vb/J69WV1DIQysMgg5BFec10vha+Z1eyfkIN6HHQZ5B/E/zrnrU/tI6KU/ss6KiiiuU6AooooAKKKKACuL8QzGXV5RvDLGAi47ccj8ya7SuA1L/kJXX/AF2f/wBCNb0F7xjWehXooorrOUKKKKACiiigAq1pkxg1K2kDhAJAGY9ADwf0JqrRSaurDTs7no9FFFecd4UUUUAFFFFABXEa9CIdXnCoVViHGe+RyfzzXb1heKLJpreO5iXLRZD4HO31+g/qa1oytIyqq8TlaKKK7TkCiiigAooooAKnsIRcX1vEULq0gDAemef0qCuh8LWTeY95IuEA2xkjqe5H06fiaicuWNy4LmdjpqKKK4DtCiiigAooooAKRlV1KuAysMEEZBFLRQBx+t6M1ixngBa2Y/Uxn0Pt7/5ORXozKrqVcBlYYIIyCK56/wDDId99i6xg4zG5OB7g8n8K6qdbpI550usTmqKtTabewFvMtpQFGWYLlQPqOKq1umnsYNNBRU8NjdXAUw28rqxwGCnb6delbVj4Zfer3rqEGCY0OSfYnt+GamU4x3KUHLYztI0qTUpcnKQKfnf+g9/5V2cMMdvEsUKBEUYAFEMMdvEsUKBEUYAFSVyTm5s6oQUUFFFFZlhRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAf/Z", "base64");
+
 class Folder implements Files {
   taken = new Map<string, Buffer>();
   got = new Map<string, Buffer>();
   asked: string[] = [];
+  /** The next picture taken, when it has to be another one. */
+  next: Buffer | null = null;
   constructor(private go: typeof fetch) {}
-  take = async () => { const name = `p${++n}.jpg`; this.taken.set(name, PHOTO); return name; };
+  take = async () => { const name = `p${++n}.jpg`; this.taken.set(name, this.next ?? PHOTO); return name; };
   part = async (name: string) => { const b = this.taken.get(name); return b ? new File([new Uint8Array(b)], name, { type: "image/jpeg" }) : null; };
+  kept = async () => [...this.taken.keys()];
   drop = async (name: string) => { this.taken.delete(name); };
   seen = async () => [...this.got.keys()];
   fetch = async (sha: string, url: string, headers: Record<string, string>) => {
@@ -46,11 +52,13 @@ async function fresh() {
   const open = async () => { const pictures = new Pictures(files), p = new Phone(store, secrets, newId, net.fetch, undefined, files, pictures); await p.open(); return Object.assign(p, { pictures_: pictures }); };
   return { net, store, secrets, files, open, phone: await open() };
 }
-const join = async (phone: Phone, net: ReturnType<typeof network>) => {
+const join = async (phone: Phone, net: ReturnType<typeof network>, lose: "answer" | null = null) => {
   for (const d of (await computer.api("GET", "/api/devices")).devices) await computer.api("DELETE", `/api/devices/${d.id}`);
   const { code } = await computer.api("POST", "/api/devices/code"), paired = await pair(computer.address, code, "Pixel", net.fetch);
   if (!("computer" in paired)) throw new Error(paired.problem);
+  net.lose = lose;
   await phone.use(paired.computer);
+  net.lose = null;
 };
 const named = (phone: Phone, name: string) => Object.values(phone.state.items).find((i) => i.name === name)!;
 const place = (phone: Phone, name: string) => phone.state.places.find((p) => p.name === name)!;
@@ -110,11 +118,19 @@ describe("SC-064-03 joining a computer later", () => {
     await phone.do({ kind: "add", name: "Climbing shoes", place: place(phone, "Shoe rack").id });
     const lamp = await phone.do({ kind: "add", name: "Attic lamp", place: place(phone, "Drawer").id, collection: "desk", color: "red" });
     await phone.do({ kind: "seen", item: `new:${lamp}`, place: place(phone, "Desk").id });
-    net.lose = "answer";                                                             // every answer is lost once: nothing may be saved twice
-    await join(phone, network() as never).catch(() => undefined);
-    net.lose = null;
-    const later = await open();
-    await join(later, net);
+    await join(phone, net, "answer");
+    // The answer to each change is lost once, one after the other: nothing may be saved twice.
+    let later = phone;
+    for (let left = Infinity; later.state.ops.some((o) => o.state === "waiting") && left > 0;) {
+      left = left === Infinity ? 40 : left - 1;
+      net.lose = "answer";
+      await later.sync();
+      net.lose = null;
+      net.only = 1;                                                                    // that one gets through now, and no other
+      later = await open();
+      await later.sync();
+      net.only = null;
+    }
     await later.sync();
     expect(later.state).toMatchObject({ local: false, problem: null, ops: [] });
     const halls = later.state.places.filter((p) => p.name === "Hall"), shoes = named(later, "Climbing shoes");
@@ -160,7 +176,7 @@ describe("SC-064-04 how it's kept", () => {
     const op = { id: "x", change: { kind: "seen", item: "a", place: "home" }, at: "2026-12-29T00:00:00Z", state: "waiting" };
     const rows = fromFirstVersion(JSON.stringify(copy), JSON.stringify({ ops: [op], ids: { q: "z" }, behind: 5 }), '"2026-12-30T00:00:00Z"');
     expect(fromRows(rows).kept).toMatchObject({ ops: [op], ids: { q: "z" }, behind: 5, copy: { head: "abc", syncedAt: "2026-12-30T00:00:00Z", items: copy.items } });
-    expect(fromFirstVersion("{", null, null)).toEqual({});
+    expect(fromFirstVersion(null, null, null)).toEqual({});
   });
   it("writes and reads the same", () => {
     const kept = { ops: [], ids: {}, behind: 0, copy: { ...emptyHome(new Date(0)), head: "h", shape: 2 } };
@@ -245,4 +261,144 @@ it("SC-064-08: the drawings and colours are the dashboard's, and a name says wha
     expect(read("../src/art"), f).toBe(read("../../web/src/lib"));
   }
   expect(["Black jeans", "USB-C charger", "Running shoes", "Apple Watch", "Zorb"].map(guess)).toEqual(["bottoms", "chargers-cables", "footwear", "wearables", "other"]);
+});
+
+describe("SC-064-04 what goes wrong takes nothing along", () => {
+  it("SC-064-12: a home that's only here comes through a row that can't be read", async () => {
+    const { phone, store, open } = await fresh();
+    await phone.begin(["Hall"]);
+    await phone.do({ kind: "add", name: "Torch", place: place(phone, "Shoe rack").id });
+    let at = "Shoe rack";
+    for (const row of ["places", "here", "copy"]) {
+      store.kept.set(row, "{half");
+      const later = await open();
+      expect(later.state).toMatchObject({ local: true, unpaired: false });
+      expect(named(later, "Torch").last_seen!.location).toBe(place(later, at).id);
+      at = at === "Shoe rack" ? "Entry table" : "Shoe rack";
+      await later.do({ kind: "seen", item: named(later, "Torch").id, place: place(later, at).id });
+    }
+    const last = await open();
+    expect(named(last, "Torch").last_seen!.location).toBe(place(last, at).id);
+    expect(last.state.aside).toBe(3);
+  });
+  it("SC-064-09: a first version that's half unreadable brings the other half, and keeps what it couldn't read", () => {
+    const op = { id: "x", change: { kind: "seen", item: "a", place: "home" }, at: "2026-12-29T00:00:00Z", state: "waiting" };
+    const rows = fromFirstVersion("{half", JSON.stringify({ ops: [op], ids: {}, behind: 0 }), null);
+    expect(fromRows(rows).kept.ops).toEqual([op]);
+    expect(rows["unreadable:first.copy"]).toBe("{half");
+  });
+  it("SC-064-11: a copy without its key is a phone to pair again, not a home that began here", async () => {
+    const { phone, net, secrets, open } = await fresh();
+    await join(phone, net);
+    await secrets.remove("computer");
+    const later = await open();
+    expect(later.state).toMatchObject({ local: false, unpaired: true, computer: null });
+    expect(later.state.items.wallet).toBeTruthy();
+  });
+  it("SC-064-12: a refused place leaves its things, and everything about them goes on", async () => {
+    const { phone, net } = await fresh();
+    await join(phone, net);
+    net.lose = "request";
+    const loft = await phone.do({ kind: "place", name: "Loft", is: "room", parent: "not-there" });
+    const chest = await phone.do({ kind: "place", name: "Chest", is: "zone", parent: `new:${loft}` });
+    const kite = await phone.do({ kind: "add", name: "Kite", place: `new:${chest}` });
+    await phone.do({ kind: "edit", item: `new:${kite}`, fields: { notes: "red" }, was: { notes: "" } });
+    net.lose = null;
+    await phone.sync();
+    expect(phone.state.ops.map((o) => o.state)).toEqual(["refused", "refused", "refused", "refused"]);
+    await phone.retry(loft);                                                          // all the way down
+    await phone.sync();
+    expect(phone.state.ops.map((o) => o.state)).toEqual(["refused", "refused", "refused", "refused"]);
+    await phone.dismiss(loft);
+    await phone.sync();
+    expect(phone.state.ops).toEqual([]);
+    expect(named(phone, "Kite")).toMatchObject({ notes: "red", last_seen: null });
+  });
+  it("SC-064-02: a place made here can be taken back after the computer has it", async () => {
+    const { phone, net } = await fresh();
+    await join(phone, net);
+    const id = await phone.do({ kind: "place", name: "Cellar", is: "room", parent: "home" });
+    await phone.sync();
+    expect(place(phone, "Cellar")).toBeTruthy();
+    await phone.do({ kind: "undo", of: id });
+    await phone.sync();
+    expect(place(phone, "Cellar")).toBeUndefined();
+    expect(phone.state.ops).toEqual([]);
+  });
+});
+
+describe("SC-064-05 photos that go wrong", () => {
+  it("SC-064-12: one the computer chokes on is sent as it is, and after five tries it's put aside", async () => {
+    const { phone, net, files } = await fresh();
+    await join(phone, net);
+    net.crash = /digitise/;
+    await phone.do({ kind: "photo", item: "navy-polo", file: await files.take() });
+    await phone.sync();
+    expect(phone.state.ops).toEqual([]);
+    expect(phone.state.items["navy-polo"]!.photo).toMatch(/^[0-9a-f]{64}$/);
+    net.crash = /digitise|photos/;
+    await phone.do({ kind: "photo", item: "navy-polo", file: await files.take() });
+    await phone.do({ kind: "seen", item: "wallet", place: "office" });
+    for (let i = 0; i < 6; i++) await phone.sync();
+    expect(phone.state.ops.map((o) => [o.change.kind, o.state, o.unsure])).toEqual([["photo", "refused", true]]);
+    expect((await computer.api("GET", "/api/items/wallet")).last_seen.location).toBe("office");
+    net.crash = null;
+    await phone.retry(phone.state.ops[0]!.id);
+    await phone.sync();
+    expect(phone.state.ops).toEqual([]);
+  });
+  it("SC-064-05: undoing the second of two photos gives the first one back", async () => {
+    const { phone, net, files } = await fresh();
+    await join(phone, net);
+    net.lose = "request";
+    await phone.do({ kind: "photo", item: "wallet", file: await files.take() });
+    files.next = await other();
+    const second = await phone.do({ kind: "photo", item: "wallet", file: await files.take() });
+    net.lose = null;
+    await phone.sync();
+    const after = phone.state.items.wallet!.photo;
+    await phone.do({ kind: "undo", of: second });
+    await phone.sync();
+    expect(phone.state.ops).toEqual([]);
+    expect(phone.state.items.wallet!.photo).toMatch(/^[0-9a-f]{64}$/);
+    expect(phone.state.items.wallet!.photo).not.toBe(after);
+    await computer.api("PATCH", "/api/items/wallet", { photo: null });
+  });
+  it("SC-064-06: one the computer lost doesn't stop the others, and nothing arrives after you left", async () => {
+    const files = new Folder((async () => { throw new Error("unused"); }) as never), pictures = new Pictures(files);
+    const things = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, photo: `sha${i}`, archived: false }) as Item);
+    const client = { picture: (sha: string) => ({ url: sha, headers: {} }), call: async () => ({ type: "ok", status: 200, body: {} }) };
+    files.fetch = async (sha) => { files.asked.push(sha); if (Number(sha.slice(3)) < 4) return false; files.got.set(sha, PHOTO); return true; };
+    await pictures.follow(things, client as never);
+    expect(files.got.size).toBe(8);
+    for (let i = 0; i < 5; i++) await pictures.follow(things, client as never);
+    expect(files.asked.filter((s) => s === "sha0")).toHaveLength(3);                  // and it isn't asked for for ever
+    await pictures.clear();
+    let go = () => undefined as void;
+    files.asked = [];
+    files.fetch = async (sha) => { files.asked.push(sha); await new Promise<void>((r) => { const was = go; go = () => { was(); r(); }; }); files.got.set(sha, PHOTO); return true; };
+    const round = pictures.follow(things, client as never);
+    await expect.poll(() => files.asked.length).toBe(4);
+    await pictures.clear();
+    go();
+    await round;
+    expect(files.asked).toHaveLength(4);
+    expect(files.got.size).toBe(0);
+  });
+  it("SC-064-05: a picture that no change names is swept away on opening", async () => {
+    const { phone, files, open } = await fresh();
+    await phone.begin(["Hall"]);
+    const id = await phone.do({ kind: "add", name: "Cap", place: null }), used = await files.take();
+    await phone.do({ kind: "photo", item: `new:${id}`, file: used });
+    await files.take();
+    await open();
+    expect([...files.taken.keys()]).toEqual([used]);
+  });
+});
+
+it("SC-064-03: what you added keeps its new name until the copy has it, however much there was", async () => {
+  const ops = Array.from({ length: 230 }, (_, i) => ({ id: `op${i}`, change: { kind: "add", name: `T${i}`, place: null }, at: "2026-12-31T00:00:00Z", state: "saved" }) as Op);
+  const ids = Object.fromEntries(ops.map((o) => [o.id, `t-${o.id}`]));
+  expect(Object.keys(recent(ids, ops))).toHaveLength(230);
+  expect(Object.keys(recent(ids, []))).toHaveLength(200);
 });

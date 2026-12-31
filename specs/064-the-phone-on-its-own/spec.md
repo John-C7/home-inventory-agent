@@ -31,7 +31,7 @@ transaction, so the copy and the outbox can't disagree after a crash. A row that
 `mobile/src/core/start.json` holds the categories a home begins with. `python -m lastseen.phone_api` writes it together with the API's file.
 
 ## Not yet
-Outfits, laundry, packing lists, routines, lending and reminders are still on the computer only. A home that's only on the phone has no
+Removing a place (Undo does it right after). Outfits, laundry, packing lists, routines, lending and reminders are still on the computer only. A home that's only on the phone has no
 backup: the app says so.
 
 ## Scenarios
@@ -67,3 +67,10 @@ Then  each is fetched once, shown from the phone, and forgotten when no thing ha
 ### SC-064-10 The installed app works in aeroplane mode (manual)
 Then  on an Android emulator without a network it begins a home, keeps a thing over a restart and shows it in the catalog
       (`mobile/e2e/android.py`, run by the "Android app" workflow)
+
+### SC-064-11 A copy without its key
+Given a phone that was restored from a backup, so its key is gone
+Then  it asks to be paired again, and doesn't call the copy a home that only exists here
+
+### SC-064-12 What goes wrong takes nothing along
+Then  a row that can't be read, a refused place, or a picture the computer chokes on costs nothing else of what you did

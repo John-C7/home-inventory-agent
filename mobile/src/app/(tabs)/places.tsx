@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { thingsByPlace, under } from "../../core/places";
 import type { Item, Place } from "../../core/types";
@@ -50,7 +50,7 @@ function Line({ place, things, head }: { place: Place; things: Item[]; head?: bo
 
 /** A button that becomes a field. */
 export function NewPlace({ label, is, parent }: { label: string; is: "room" | "zone" | "spot" | "virtual"; parent: string }) {
-  const { act } = useUi(), [name, setName] = useState<string | null>(null);
+  const { act } = useUi(), [name, setName] = useState<string | null>(null), busy = useRef(false);
   if (name === null) return <Button icon="plus" label={label} onPress={() => setName("")} />;
   const ok = name.trim().length > 0;
   return (
@@ -59,5 +59,10 @@ export function NewPlace({ label, is, parent }: { label: string; is: "room" | "z
       <View style={{ flexDirection: "row", gap: 8 }}><Button kind="main" label="Add" disabled={!ok} onPress={() => void save()} /><Button kind="quiet" label="Cancel" onPress={() => setName(null)} /></View>
     </View>
   );
-  async function save() { if (await act({ kind: "place", name: name!.trim(), is, parent }, `Added ${name!.trim()}.`)) setName(null); }
+  async function save() {
+    if (busy.current) return;
+    busy.current = true;
+    if (await act({ kind: "place", name: name!.trim(), is, parent }, `Added ${name!.trim()}.`)) setName(null);
+    busy.current = false;
+  }
 }

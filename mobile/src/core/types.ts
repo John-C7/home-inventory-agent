@@ -23,6 +23,8 @@ export interface Changes {
 
 /** The phone's own copy of the home, as it was at the commit `head`. Empty: the home began on this phone, and no computer has it yet. */
 export interface Copy {
+  /** It began on this phone (spec 064), and no computer has sent its own yet. */
+  here?: boolean;
   head: string; shape?: number; syncedAt: string; items: Record<string, Item>;
   places: Place[]; categories: Category[]; lists: List[]; routines: Routine[];
 }

@@ -9,7 +9,7 @@ export function add(ops: Op[], id: string, change: Change, at: Date, before?: Be
   if (change.kind !== "undo") return more(ops, change);
   const target = ops.find((o) => o.id === change.of), { what, before: old } = change;
   // Never tried: it's as if it never happened. Otherwise the computer may have it, and has to take it back.
-  if (target && (target.state === "waiting" ? !target.request : target.state === "refused" && !target.unsure)) return drop(ops, target.id);
+  if (target && (!target.request ? target.state !== "saved" : target.state === "refused" && !target.unsure)) return drop(ops, target.id);
   const kept = target?.unsure ? retry(ops, target.id) : ops;       // ask what became of it, then take that back
   if (what?.kind === "photo") return more(kept, { kind: "edit", item: what.item, fields: { photo: old?.photo ?? null, picture: old?.picture ?? null }, was: {} });
   if (what?.kind !== "edit") return more(kept, change);
@@ -32,7 +32,17 @@ export function drop(ops: Op[], id: string): Op[] {
     else if (o.change.kind === "add") kept.push({ ...o, change: { ...o.change, place: null } });
     else gone.push(o.id);
   }
-  return kept;
+  return revive(kept, ops.filter((o) => o.change.kind === "add" && refs(o.change).some((r) => gone.some((g) => r === NEW + g))).map((o) => o.id));
+}
+
+/** Those, and all that was refused only because one of them was, however far down, wait again. */
+function revive(ops: Op[], ids: string[]): Op[] {
+  const back = new Set(ids);
+  return ops.map((o) => {
+    if (o.state !== "refused" || !(back.has(o.id) || (!o.request && refs(o.change).some((r) => r.startsWith(NEW) && back.has(r.slice(NEW.length)))))) return o;
+    back.add(o.id);
+    return { ...o, state: "waiting" as const, crashes: 0, unsure: undefined, why: undefined };
+  });
 }
 
 /** Until a computer has it, everything you did is kept here. A thing's last twenty moves are enough of that. */
@@ -47,8 +57,7 @@ export function tidy(ops: Op[]): Op[] {
 
 /** Once more, and everything that was refused only because of it. The request stays the same, so it's still saved once. */
 export function retry(ops: Op[], id: string): Op[] {
-  return ops.map((o) => (o.state === "refused" && (o.id === id || (needs(o, id) && !o.request))
-    ? { ...o, state: "waiting", crashes: 0, unsure: undefined, why: undefined } : o));
+  return revive(ops, [id]);
 }
 
 /** The next change to send. Always the oldest: later ones may build on it. */
@@ -88,7 +97,7 @@ export function hopeless({ ops, ids }: Box, op: Op): string | null {
   return null;
 }
 
-const CRASHES = 5;
+export const CRASHES = 5;
 
 export type Outcome = "sent" | "refused" | "later" | "not paired";
 

@@ -18,7 +18,7 @@ export default function Start() {
       {choosing ? <>
         <View style={{ gap: 8 }}>
           <T kind="title" accessibilityRole="header">Which rooms do you have?</T>
-          <T colour="ink-2">Each starts with some furniture. You can add and remove places at any time.</T>
+          <T colour="ink-2">Each starts with some furniture. You can add more places at any time.</T>
         </View>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {ROOMS.map((r) => <Choice key={r} label={r} on={rooms.includes(r)} onPress={() => flip(r)} />)}

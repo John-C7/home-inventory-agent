@@ -1,7 +1,7 @@
 import { AWAY, Client, type Computer } from "./client";
 import { collector } from "./collections";
-import { applyChanges, beforeOf, names, placesWithMine, withMine } from "./copy";
-import { add, drop, hopeless, insist, next, prepare, retry, send, tidy } from "./outbox";
+import { applyChanges, beforeOf, HERE, names, placesWithMine, withMine } from "./copy";
+import { add, CRASHES, drop, hopeless, insist, next, prepare, retry, send, tidy } from "./outbox";
 import type { Files, Pictures } from "./pictures";
 import { ASIDE, difference, fromRows, type Kept, toRows } from "./rows";
 import { emptyHome, furnitureOf } from "./start";
@@ -34,10 +34,12 @@ export interface State extends Box {
   problem: string | null;
   /** The computer doesn't know this phone any more. */
   unpaired: boolean;
+  /** Rows that couldn't be read and were set aside. */
+  aside: number;
 }
 
 const NOTHING: Box = { ops: [], ids: {}, behind: 0 };
-const EMPTY: State = { ...NOTHING, ready: false, computer: null, copy: null, items: {}, places: [], local: false, syncing: false, problem: null, unpaired: false };
+const EMPTY: State = { ...NOTHING, ready: false, computer: null, copy: null, items: {}, places: [], local: false, syncing: false, problem: null, unpaired: false, aside: 0 };
 const REMEMBERED = 200;
 export const UNREADABLE = "This phone can't read what lastseen keeps on it. Unlock it, or start it again.";
 
@@ -74,7 +76,7 @@ export class Phone {
       s.items = s.copy ? withMine(s.copy, s) : {};
       s.places = s.copy ? placesWithMine(s.copy, s) : [];
     }
-    s.local = !!s.copy && !s.computer;
+    s.local = !!s.copy?.here && !s.computer;
     this.state = s;
     this.listeners.forEach((f) => f());
   }
@@ -107,11 +109,19 @@ export class Phone {
       try { computer = text ? (JSON.parse(text) as Computer) : null; } catch { await this.secrets.set("computer.unreadable", text!); }
       if (broken.length) {                                   // kept, for someone who can make sense of it
         await this.store.write(Object.fromEntries(broken.flatMap((k) => [[ASIDE + k, found[k]!], [k, null]])));
+        for (const k of broken) { found[ASIDE + k] = found[k]!; delete found[k]; }
       }
+      // What you did here is all there is of a home that never had a computer.
+      if (!kept.copy && !text && kept.ops.length) kept.copy = emptyHome(this.clock());
       this.rows = toRows(kept);
+      for (const k of this.rows.keys()) if (!(k in found)) this.rows.delete(k);
       for (const k of Object.keys(found)) if (!this.rows.has(k) && !k.startsWith(ASIDE)) this.rows.set(k, undefined);
       this.client = computer && new Client(computer.address, computer.key, this.go);
-      this.set({ ...NOTHING, ...kept, ready: true, computer, problem: null });
+      const aside = Object.keys(found).filter((k) => k.startsWith(ASIDE)).length;
+      // A copy of a computer's home without the key to it: the phone was restored, or its keys were reset. It has to be paired again.
+      this.set({ ...NOTHING, ...kept, ready: true, computer, problem: null, aside, unpaired: !computer && !!kept.copy && !kept.copy.here });
+      const used = new Set(kept.ops.flatMap((o) => (o.change.kind === "photo" ? [o.change.file] : [])));
+      if (!broken.length) for (const f of await this.files?.kept().catch(() => []) ?? []) if (!used.has(f)) await this.files?.drop(f).catch(() => undefined);
       await this.pictures?.open().catch(() => undefined);
     } catch (e) {
       this.set({ problem: UNREADABLE });
@@ -123,7 +133,7 @@ export class Phone {
   async begin(rooms: string[]): Promise<void> {
     await this.inLine(async () => {
       if (this.state.copy || this.state.computer) return;
-      let ops: Op[] = [];
+      let ops = this.state.ops;                              // something may still wait here from before
       const place = (name: string, is: "room" | "zone", parent: string) => {
         const id = this.newId();
         ops = add(ops, id, { kind: "place", name, is, parent }, this.clock());
@@ -172,7 +182,7 @@ export class Phone {
       let c = change, before: Before | undefined;
       if (c.kind === "undo") {
         const of = c.of, it = ops.find((o) => o.id === of) ?? this.done.get(of);
-        c = { ...c, commit: c.commit ?? it?.commit, what: it?.change, before: it?.before };
+        c = { ...c, commit: c.commit ?? it?.commit, what: it?.change, before: this.known(it?.before) };
       } else if ("item" in c) {
         const item = items[names(ids)(c.item)];
         before = item && beforeOf(item, c);
@@ -183,6 +193,15 @@ export class Phone {
     });
     void this.sync();
     return id;
+  }
+
+  /** What a thing was before, in the computer's words: a photo that was only here then has a name there now. */
+  private known(before?: Before): Before | undefined {
+    if (!before?.photo?.startsWith(HERE)) return before;
+    const file = before.photo.slice(HERE.length), of = [...this.state.ops, ...this.done.values()].find((o) => o.change.kind === "photo" && o.change.file === file);
+    if (of?.uploaded) return { ...before, ...of.uploaded };
+    // The computer never took that one, so it still has the one before it.
+    return of ? this.known({ ...before, ...of.before }) : { ...before, photo: null, picture: null };
   }
 
   /** Pictures taken here that no change needs any more. */
@@ -268,6 +287,7 @@ export class Phone {
       if (!op) break;
       if (op.change.kind === "photo" && op.state === "waiting" && !op.request) {
         const r = await this.upload(client, op, op.change);
+        if (r.op && r.later) await step(() => this.write({ ops: this.replaced(r.op!) }));
         if (r.later) return failed(r.later, r.unpaired);
         await step(() => this.write({ ops: this.replaced(r.op!) }));
         continue;
@@ -312,15 +332,22 @@ export class Phone {
       return f;
     };
     const item = this.state.items[names(this.state.ids)(c.item)], body = await form();
-    if (!item || !body) return refused("The picture isn't on this phone any more.");
-    const where = collector(this.state.copy?.categories ?? [])(item);
+    if (!item) return refused("The thing it's about isn't there any more.");
+    if (!body) return refused("The picture isn't on this phone any more.");
+    // Cutting out went wrong before, or took too long: then as it is.
+    const where = op.crashes ? null : collector(this.state.copy?.categories ?? [])(item);
     let r = where ? await client.call("POST", `/api/closet/digitise?collection=${where}`, body) : null;
     // One that came already cut out has no photo beside it, so it's both.
     const cut = r?.type === "ok" && (r.body?.photo || r.body?.picture)
       ? { photo: (r.body.photo ?? r.body.picture) as string, picture: (r.body.picture ?? null) as string | null } : null;
     if (cut) return { op: { ...op, uploaded: cut } };
-    if (!r || r.type === "refused" && r.status !== 401) r = await client.call("POST", "/api/photos", (await form())!);
-    if (r.type === "nothing") return { later: r.why };
+    if (!r || r.type === "refused" && r.status !== 401 || r.type === "nothing" && r.crashed) r = await client.call("POST", "/api/photos", (await form())!);
+    if (r.type === "nothing") {
+      const crashes = (op.crashes ?? 0) + Number(!!(r.crashed || r.late));
+      // One picture that always goes wrong mustn't hold up everything after it.
+      if (crashes >= CRASHES) return { op: { ...op, crashes, state: "refused", unsure: true, why: r.why } };
+      return { op: { ...op, crashes }, later: r.why };
+    }
     if (r.type === "refused") return r.status === 401 ? { later: r.body.detail, unpaired: true } : refused(r.body.detail);
     return { op: { ...op, uploaded: { photo: r.body.sha, picture: null } } };
   }
@@ -329,7 +356,8 @@ export class Phone {
 }
 
 /** The newest ones, and all that a waiting change still speaks of. */
-const recent = (ids: Record<string, string>, ops: Op[]) => {
+export const recent = (ids: Record<string, string>, ops: Op[]) => {
+  const here = new Set(ops.map((o) => o.id));                 // the copy doesn't have those yet
   const needed = ops.filter((o) => o.state !== "saved").map((o) => JSON.stringify(o.change)).join(), all = Object.entries(ids);
-  return Object.fromEntries(all.filter(([op], n) => n >= all.length - REMEMBERED || needed.includes(op)));
+  return Object.fromEntries(all.filter(([op], n) => n >= all.length - REMEMBERED || needed.includes(op) || here.has(op)));
 };

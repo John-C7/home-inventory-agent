@@ -9,6 +9,8 @@ export interface Files {
   /** Something `FormData` can send. Null: it's gone. */
   part(name: string): Promise<unknown>;
   drop(name: string): Promise<void>;
+  /** What's in `taken`. */
+  kept(): Promise<string[]>;
   /** What's in `seen`, by id. */
   seen(): Promise<string[]>;
   fetch(sha: string, url: string, headers: Record<string, string>): Promise<boolean>;
@@ -18,7 +20,7 @@ export interface Files {
   clear(): Promise<void>;
 }
 
-const AT_ONCE = 4;
+const AT_ONCE = 4, TRIES = 3;
 
 /** What a thing looks like. */
 export const shownPicture = (i: Item) => i.picture ?? i.photo ?? null;
@@ -29,6 +31,10 @@ export class Pictures {
   private listeners = new Set<() => void>();
   private running: Promise<void> | null = null;
   private todo: { items: Item[]; client: Client } | null = null;
+  /** Goes up when you leave: what was still on its way then mustn't stay. */
+  private turn = 0;
+  /** How often each failed although the computer answered: it may not have it any more. */
+  private failed = new Map<string, number>();
   /** Counts up when there's a new one to show. */
   version = 0;
 
@@ -66,19 +72,25 @@ export class Pictures {
     const wanted = new Set(items.filter((i) => !i.archived).map(shownPicture).filter((s): s is string => !!s && !s.startsWith(HERE)));
     const old = [...this.have].filter((s) => !wanted.has(s));
     if (old.length) { await this.files.forget(old); old.forEach((s) => this.have.delete(s)); }
-    const missing = [...wanted].filter((s) => !this.have.has(s));
+    const missing = [...wanted].filter((s) => !this.have.has(s) && (this.failed.get(s) ?? 0) < TRIES), turn = this.turn;
     let lost = false;
     await Promise.all(Array.from({ length: AT_ONCE }, async () => {
-      for (let sha = missing.shift(); sha && !lost; sha = missing.shift()) {
+      for (let sha = missing.shift(); sha && !lost && turn === this.turn; sha = missing.shift()) {
         const { url, headers } = client.picture(sha);
-        if (await this.files.fetch(sha, url, headers).catch(() => false)) { this.have.add(sha); this.tell(); }
+        if (await this.files.fetch(sha, url, headers).catch(() => false)) {
+          if (turn !== this.turn) { if (!this.have.has(sha)) await this.files.forget([sha]).catch(() => undefined); return; }
+          this.have.add(sha);
+          this.tell();
+        } else if ((await client.call("GET", "/api/health")).type === "ok") this.failed.set(sha, (this.failed.get(sha) ?? 0) + 1);      // only this one
         else lost = true;
       }
     }));
   }
 
   async clear(): Promise<void> {
+    this.turn++;
     this.todo = null;
+    this.failed.clear();
     await this.files.clear();
     this.have.clear();
     this.tell();

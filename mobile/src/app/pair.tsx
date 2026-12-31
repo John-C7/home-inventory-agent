@@ -20,7 +20,7 @@ export default function Pair() {
     setBusy(true); setScanning(false); setProblem(null);
     const r = await pair(at, with_, Constants.deviceName ?? "Phone");
     if (!("computer" in r)) setProblem(r.problem);
-    else if (s.ops.length && s.computer && s.computer.address !== r.computer.address) setOther(r.computer);
+    else if (s.ops.length && !s.local && s.copy && s.computer?.address !== r.computer.address) setOther(r.computer);
     else return keep(r.computer);
     setBusy(false);
     once.current = false;
@@ -53,7 +53,7 @@ export default function Pair() {
     <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
       {problem && <Note tone="crit">{problem}</Note>}
       {busy ? <T>Getting your things…</T> : <Note tone="warn">
-        <T>{s.ops.length === 1 ? "One change on this phone was" : `${s.ops.length} changes on this phone were`} meant for {s.computer?.address}. Is {other.address} the same home, under a new address?</T>
+        <T>{s.ops.length === 1 ? "One change on this phone was" : `${s.ops.length} changes on this phone were`} meant for {s.computer?.address ?? "the computer it was paired with before"}. Is {other.address} the same home{s.computer ? ", under a new address" : ""}?</T>
         <Button label="Yes, send them there" onPress={() => void keep(other)} />
         <Button label="No, forget them" onPress={() => void keep(other, true)} />
       </Note>}

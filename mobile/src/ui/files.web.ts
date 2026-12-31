@@ -6,6 +6,7 @@ const put = (k: string, blob: Blob) => { blobs.set(k, { blob, url: URL.createObj
 export const files: Files = {
   async take(uri) { const name = `${Date.now()}.jpg`; put(name, await (await fetch(uri)).blob()); return name; },
   part: async (name) => blobs.get(name)?.blob ?? null,
+  kept: async () => [],
   drop: async (name) => { blobs.delete(name); },
   seen: async () => [],
   async fetch(sha, url, headers) { const r = await fetch(url, { headers }); if (r.ok) put(sha, await r.blob()); return r.ok; },

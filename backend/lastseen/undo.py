@@ -33,8 +33,9 @@ def is_add(row: dict) -> bool:
 
 
 def is_place_add(row: dict) -> bool:
-    """A `place: add` commit (one place, something drawn, or a template; spec 041): undoing it removes what it made."""
-    return row.get("kind") == "plan" and str(row.get("subject") or "").startswith("place: add ")
+    """A `place: add` commit (one place, something drawn, or a template; spec 041) or a `place: set up` one (rooms set up
+    together, or a place made on a phone; specs 047 and 064): undoing it removes what it made."""
+    return row.get("kind") == "plan" and str(row.get("subject") or "").startswith(("place: add ", "place: set up "))
 
 
 def undo_subject(subject: str) -> str:
