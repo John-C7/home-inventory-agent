@@ -52,6 +52,16 @@ COMPUTER_WRITES = ("/api/admin/", "/api/storage/", "/api/setup/leave-sample", "/
                    "/api/labels/base", "/api/backup")
 
 
+# A home on a server (spec 065). These work on the server's own files, or have it send something to an address you give.
+HOME_SCOPE = "lastseen_home"
+NOT_HOSTED = ("/api/admin/", "/api/storage/", "/api/backup", "/api/system/", "/api/context/setup", "/api/setup/leave-sample",
+              "/api/reminders/dispatch")
+NOT_HOSTED_WRITES = ("/api/reminders/config", "/api/labels/base")
+SIGNED_OUT = {"error": "signed_out", "detail": "Sign in first."}
+NOT_ON_A_SERVER = {"error": "not_hosted", "detail": "That works on the computer lastseen runs on. This one is run for you."}
+SIGN_IN_FOR_THAT = {"error": "computer_only", "detail": "Sign in to lastseen in a browser for that."}
+
+
 def is_remote(host_name: str, headers: dict[bytes, bytes]) -> bool:
     return host_name not in LOOPBACK or any(k in FORWARDED or k.startswith(b"tailscale-") for k in headers)
 
@@ -152,6 +162,36 @@ def origin_allowed(origin: str, host: str) -> bool:
     return str(o_port) == h_port
 
 
+def foreign_write(headers: dict[bytes, bytes], host: str) -> bool:
+    """A change that another site may have sent: without the app's header, or from a page that isn't served from here."""
+    origin = headers.get(b"origin")
+    return (headers.get(HEADER, b"").strip() != b"1" or headers.get(b"sec-fetch-site", b"").lower() == b"cross-site"
+            or (origin is not None and not origin_allowed(origin.decode("latin-1").strip(), host)))
+
+
+class HomeOnly:
+    """In front of one home on a server with several (spec 065). `hosted.Front` has settled who is asking and which home is theirs, and
+    says so in the scope, where no request can write. Here is what can't be done on someone else's computer."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return
+        who = scope.get(HOME_SCOPE)
+        if who is None:
+            return await _refuse(send, 401, SIGNED_OUT)
+        path, reads = scope.get("path", ""), scope.get("method", "GET").upper() in SAFE_METHODS
+        if path.startswith(NOT_HOSTED) or (not reads and path.startswith(NOT_HOSTED_WRITES)):
+            return await _refuse(send, 403, NOT_ON_A_SERVER)
+        if who["device"] and (path == DEVICES or path.startswith(DEVICES + "/")
+                              or (scope.get("method") == "DELETE" and "/pictures/" in path)):
+            return await _refuse(send, 403, SIGN_IN_FOR_THAT)
+        scope["lastseen_remote"], scope["lastseen_by"] = True, who["name"]
+        return await self.app(scope, receive, send)
+
+
 class LocalOnly:
     def __init__(self, app, allowed_hosts: Iterable[str] | None = None, api_token: str | None = None,
                  who: Callable[[str | None], dict | None] = lambda _key: None):
@@ -186,12 +226,9 @@ class LocalOnly:
             if not reads and (path.startswith(COMPUTER_WRITES) or forgets_picture):
                 return await _refuse(send, 403, COMPUTER_ONLY)
         if scope["type"] == "http" and scope.get("method", "GET").upper() not in SAFE_METHODS:
-            origin = headers.get(b"origin")
             if bearer_ok:
                 return await self.app(scope, receive, send)
-            if (headers.get(HEADER, b"").strip() != b"1"
-                    or headers.get(b"sec-fetch-site", b"").lower() == b"cross-site"
-                    or (origin is not None and not origin_allowed(origin.decode("latin-1").strip(), host))):
+            if foreign_write(headers, host):
                 return await _refuse(send, 403, FORBIDDEN)
         return await self.app(scope, receive, send)
 

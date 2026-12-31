@@ -1,0 +1,34 @@
+# lastseen with a certificate of its own (spec 065). How to use it: deploy/README.md
+services:
+  lastseen:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    environment:
+      LASTSEEN_HOST_ADDRESS: https://${LASTSEEN_NAME:?Put LASTSEEN_NAME=home.example.com in deploy/.env}
+      LASTSEEN_HOST_QUOTA_MB: ${LASTSEEN_QUOTA_MB:-5000}
+    volumes:
+      - homes:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    # No ports: only the proxy can reach it.
+
+  proxy:
+    image: caddy:2
+    environment:
+      LASTSEEN_NAME: ${LASTSEEN_NAME}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    depends_on:
+      lastseen:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  homes:
+  certificates:

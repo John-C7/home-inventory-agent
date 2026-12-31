@@ -45,6 +45,8 @@ class Devices:
         self.clock = clock
         self._lock = threading.Lock()
         self._code: tuple[str, float] | None = None
+        self._code_of: str | None = None
+        self.on_code: Callable[[str], None] = lambda code: None      # a server with several homes has to know whose it is (spec 065)
         self._tries = 0
         self._devices: list[dict] = []
         self._seen: tuple | None = None                  # which version of the file `_devices` came from
@@ -96,10 +98,13 @@ class Devices:
             self._refresh()
             return [{k: d.get(k) for k in ("id", "name", "paired_at", "last_used")} for d in self._devices]
 
-    def new_code(self) -> str:
+    def new_code(self, account: str | None = None) -> str:
+        """`account`: who shows it, on a server with accounts. What pairs with it goes when they go."""
         code = "".join(secrets.choice(ALPHABET) for _ in range(8))
         with self._lock:
             self._code, self._tries = (code, self.clock() + CODE_SECONDS), 0
+            self._code_of = account
+        self.on_code(code)
         return f"{code[:4]}-{code[4:]}"
 
     def pair(self, code: str, name: str, old_key: str | None = None) -> tuple[dict, str]:
@@ -123,6 +128,8 @@ class Devices:
                 name = self._own_name(name, kept)
                 key, today = secrets.token_urlsafe(32), date.today().isoformat()
                 device = {"id": secrets.token_hex(4), "name": name, "hash": _hash(key), "paired_at": today, "last_used": today}
+                if self._code_of:
+                    device["account"] = self._code_of
                 self._devices = [*kept, device]
                 self._write()
         return {"id": device["id"], "name": name}, key
@@ -183,3 +190,13 @@ class Devices:
                 raise DomainError(404, "not_found", "That phone isn't paired any more.")
             self._devices = kept
             self._write()
+
+    def remove_of(self, account: str) -> None:
+        """All that were paired with a code this account showed."""
+        with self._lock, self._changing():
+            kept = [d for d in self._devices if d.get("account") != account]
+            if len(kept) != len(self._devices):
+                self._devices = kept
+                self._write()
+            if self._code_of == account:
+                self._code = None

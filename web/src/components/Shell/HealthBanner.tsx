@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { hosted } from "../../lib/host";
 import { api, onAPhone, UNREACHABLE_EVENT } from "../../api";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -51,7 +52,7 @@ export function HealthBanner({ onBack }: { onBack: () => void }) {
   return (
     <div className="banner" role="alert">
       <Icon name="alert" size="sm" />
-      {onAPhone() ? <span>Can't reach your computer. Check that it's on with lastseen running, and that Tailscale is connected here.</span>
+      {hosted ? <span>Can't reach lastseen. This page checks again every 15 seconds.</span> : onAPhone() ? <span>Can't reach your computer. Check that it's on with lastseen running, and that Tailscale is connected here.</span>
         : <span>Can't reach the lastseen API. Start it with <code>make api</code>; this page checks again every 15 seconds.</span>}
       <Button size="sm" busy={checking} onClick={() => void check()}>Check now</Button>
     </div>

@@ -1,5 +1,5 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ApiError, errorText, NOT_PAIRED_EVENT, onAPhone, useApi } from "./api";
+import { api, ApiError, errorText, NOT_PAIRED_EVENT, onAPhone, useApi } from "./api";
 import { AppCtx, type AddItemInit, type ChangeOptions, type Ctx, type LogOptions } from "./app-context";
 import { CommandPalette, ShortcutsDialog } from "./components/CommandPalette";
 import { AddManySheet } from "./components/AddManySheet";
@@ -7,6 +7,7 @@ import { BackupDialog } from "./components/BackupDialog";
 import { BackupBanner } from "./components/NightlyBackup";
 import { AddItemDialog, CheckDialog, LogSightingDialog } from "./components/Dialogs";
 import { HealthBanner } from "./components/Shell/HealthBanner";
+import { SignInScreen } from "./components/SignInScreen";
 import { PairScreen } from "./components/PairScreen";
 import { MoreSheet } from "./components/Shell/MoreSheet";
 import { activeHash } from "./components/Shell/nav";
@@ -14,6 +15,7 @@ import { TabBar } from "./components/Shell/TabBar";
 import { TopBar } from "./components/Shell/TopBar";
 import { Toasts, useToasts } from "./components/Toasts";
 import { EmptyState, ErrorState, Skeleton } from "./components/ui";
+import { hosted, inviteFrom } from "./lib/host";
 import type { PaletteTarget } from "./lib/palette";
 import { codeFrom } from "./lib/pwa";
 import { bump, RefreshCtx, ZERO, type Counters, type Scope } from "./lib/refresh";
@@ -119,14 +121,20 @@ export function App() {
   const [counters, setCounters] = useState<Counters>(ZERO);
   const bumpScopes = useCallback((scopes?: Scope[]) => setCounters((c) => bump(c, scopes)), []);
   // A device the computer doesn't know gets the pairing screen and nothing behind it (spec 054).
-  const [locked, setLocked] = useState(() => onAPhone() && !!codeFrom(location.hash));
+  // On a server (spec 065) it's the sign-in screen, and the first question is whether you're in: null until that's answered.
+  const [locked, setLocked] = useState<boolean | null>(() => (hosted ? !!inviteFrom(location.hash) || null : onAPhone() && !!codeFrom(location.hash)));
+  useEffect(() => {
+    if (locked === null) api.get("/api/account").then(() => setLocked(false), (e: unknown) => setLocked(e instanceof ApiError && e.status === 401));
+  }, [locked]);
   useEffect(() => {
     const lock = () => setLocked(true);
-    const link = () => { if (onAPhone() && codeFrom(location.hash)) setLocked(true); };       // a new code, scanned into an open tab
+    const link = () => { if (hosted ? inviteFrom(location.hash) : onAPhone() && codeFrom(location.hash)) setLocked(true); };       // a new code, scanned into an open tab
     window.addEventListener(NOT_PAIRED_EVENT, lock);
     window.addEventListener("hashchange", link);
     return () => { window.removeEventListener(NOT_PAIRED_EVENT, lock); window.removeEventListener("hashchange", link); };
   }, []);
+  if (locked === null) return null;
+  if (locked && hosted) return <SignInScreen onIn={() => { if (inviteFrom(location.hash)) history.replaceState(null, "", "#/"); setLocked(false); }} />;
   if (locked) return <PairScreen onPaired={() => { if (codeFrom(location.hash)) history.replaceState(null, "", "#/"); setLocked(false); }} />;
   return (
     <RefreshCtx.Provider value={counters}>
@@ -196,7 +204,7 @@ function Shell({ bumpScopes }: { bumpScopes: (scopes?: Scope[]) => void }) {
     setLog({ open: true, itemId, itemName, mode, opts }), [setLog]);
   const openAddItem = useCallback((init?: AddItemInit) => setAdding({ open: true, init: init ?? {} }), [setAdding]);
   const openAddMany = useCallback((init?: { file?: boolean }) => setMany({ open: true, file: !!init?.file }), [setMany]);
-  const openBackup = useCallback(() => setBackup(true), [setBackup]);
+  const openBackup = useCallback(() => (hosted ? (location.hash = "#/settings") : setBackup(true)), [setBackup]);
 
   const ctx: Ctx = useMemo(() => ({
     changed, toast, fail, navigate, openLog, openAddItem, openAddMany, openBackup, gitDetails,

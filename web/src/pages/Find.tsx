@@ -1,3 +1,4 @@
+import { hosted } from "../lib/host";
 import { useEffect, useState } from "react";
 import { api, useApi } from "../api";
 import { useApp } from "../app-context";
@@ -178,10 +179,10 @@ export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTM
             <Button icon="list" onClick={() => openAddMany()}>Add many things at once</Button>
             <Button icon="upload" onClick={() => openAddMany({ file: true })}>Import a CSV</Button>
             <Button onClick={() => openAddItem()}>Add one item</Button>
-            <Button variant="ghost" busy={seeding} onClick={seed}>{seeding ? "Building four weeks of history…" : "Load the sample home"}</Button>
+            {!hosted && <Button variant="ghost" busy={seeding} onClick={seed}>{seeding ? "Building four weeks of history…" : "Load the sample home"}</Button>}
           </>}>
           <p>Get started walks you through your rooms, the places you go, your things and your routines. Or stand in a room
-            and list what's there (“drill, spirit level, two extension leads”), bring in a spreadsheet, or load a sample home.</p>
+            and list what's there (“drill, spirit level, two extension leads”), {hosted ? "or bring in a spreadsheet." : "bring in a spreadsheet, or load a sample home."}</p>
         </EmptyState>
       )}
 

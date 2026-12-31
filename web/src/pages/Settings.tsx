@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AccountSection } from "../components/AccountSection";
+import { hosted } from "../lib/host";
 import { APP_HEADER, api, ApiError, errorText, onAPhone, readActor, saveActor, UNREACHABLE, UNREACHABLE_EVENT, useApi } from "../api";
 import { useApp } from "../app-context";
 import { NightlyBackupSection } from "../components/NightlyBackup";
@@ -44,6 +46,13 @@ import type {
 
 export function SettingsPage() {
   useTitle("Settings");
+  if (hosted) return (
+    <div className="page settings-page">
+      <header className="page-head"><h1>Settings</h1></header>
+      <AccountSection />
+      <IntegrationsSection />
+    </div>
+  );
   return (
     <div className="page settings-page">
       <header className="page-head">

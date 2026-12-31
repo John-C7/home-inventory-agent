@@ -1,7 +1,7 @@
 import { expect, type Page, type TestInfo } from "@playwright/test";
 
 export const H = { "X-Lastseen": "1", "Content-Type": "application/json" };
-export const onPhone = (info: TestInfo) => info.project.name === "phone";
+export const onPhone = (info: TestInfo) => info.project.name.endsWith("phone");
 
 /** Errors a person would never see but we should: collected from the start of a test, checked at its end. */
 export function watchErrors(page: Page, expected?: RegExp): () => void {

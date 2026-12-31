@@ -1,0 +1,13 @@
+# Only what the image is built from. Above all, never anyone's home.
+*
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/lastseen
+!web
+web/node_modules
+web/dist
+web/shots
+web/test-results
+web/e2e
+**/__pycache__
+**/.env*

@@ -1,3 +1,4 @@
+import { hosted } from "../lib/host";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, errorText, useApi } from "../api";
 import { useApp } from "../app-context";
@@ -28,7 +29,7 @@ export function AssistantPage() {
   useTitle("Assistant");
   const [opts, setOpts] = useState<PackOptions>(readPack);
   const patterns = useApi<Patterns>(`/api/patterns?days=${opts.days}`, "all");
-  const setup = useApi<ContextSetup>("/api/context/setup");
+  const setup = useApi<ContextSetup>(hosted ? null : "/api/context/setup");
   const set = (o: Partial<PackOptions>) => setOpts((cur) => {
     const next = { ...cur, ...o };
     writePref(PACK_PREF, JSON.stringify(next));
@@ -40,20 +41,20 @@ export function AssistantPage() {
       <header className="page-head">
         <div className="assistant-intro">
           <h1>Personal AI Agents</h1>
-          <p className="lead muted">Connect any AI agent directly via the live local MCP server or HTTP Agent API, or export
+          <p className="lead muted">{hosted ? <>Export <code>LASTSEEN.md</code> for the chat app you use, and bring back what it noted.</> : <>Connect any AI agent directly via the live local MCP server or HTTP Agent API, or export
             <code>LASTSEEN.md</code> for chat apps on your phone. Storage compaction, backups, reminders, and remote access
-            live in <a href="#/settings">Settings</a>.</p>
+            live in <a href="#/settings">Settings</a>.</>}</p>
         </div>
       </header>
 
-      <AgentBridgePanel />
+      {!hosted && <AgentBridgePanel />}
 
       <Async q={patterns} skeleton={<Skeleton variant="answer" count={1} label="Reading your history" />}>{(p) => (
         <Readiness patterns={p} />
       )}</Async>
 
       <PackPanel opts={opts} set={set} />
-      <PhoneSteps setup={setup.data} />
+      {!hosted && <PhoneSteps setup={setup.data} />}
       <Async q={patterns} skeleton={<Skeleton variant="answer" count={2} label="Finding your habits" />}>{(p) => (
         <Learnt patterns={p} />
       )}</Async>

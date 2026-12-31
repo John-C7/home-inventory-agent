@@ -27,7 +27,7 @@ from . import sync as sync_module
 from . import labels as labels_module
 from . import nightly
 from . import phone_api
-from .guard import LocalOnly, access_status, allowed_from_env, bearer
+from .guard import HOME_SCOPE, HomeOnly, LocalOnly, access_status, allowed_from_env, bearer
 from .photos import MAX_BYTES, SUFFIXES, PhotoError, find_blob, store_photo
 from .errors import AlreadySaved, DomainError
 from .service import World
@@ -534,9 +534,10 @@ def _patch(model: BaseModel) -> dict[str, Any]:
 
 
 def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
-               allowed_hosts: list[str] | None = None, api_token: str | None = None) -> FastAPI:
+               allowed_hosts: list[str] | None = None, api_token: str | None = None, address: str | None = None) -> FastAPI:
     """`allowed_hosts`: names to answer besides 127.0.0.1, localhost and [::1] (default:
-    LASTSEEN_ALLOWED_HOSTS). Writes need the `X-Lastseen: 1` header (SC-040-18/19, ADR-0012)."""
+    LASTSEEN_ALLOWED_HOSTS). `address`: this is one home of several on a server (spec 065), reached there. Writes need the
+    `X-Lastseen: 1` header (SC-040-18/19, ADR-0012)."""
     data_dir = Path(data_dir or os.environ.get("LASTSEEN_DATA")
                     or Path(__file__).resolve().parents[2] / "data")
     world = World(data_dir)
@@ -587,7 +588,10 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
             return await call_next(request)
 
     # Added after it, so it runs before it: `household_actor` signs with the name the guard found.
-    app.add_middleware(LocalOnly, allowed_hosts=allowed_hosts, api_token=api_token, who=devices.who)
+    if address:
+        app.add_middleware(HomeOnly)
+    else:
+        app.add_middleware(LocalOnly, allowed_hosts=allowed_hosts, api_token=api_token, who=devices.who)
 
     @app.exception_handler(DomainError)
     async def _domain(_: Request, exc: DomainError):
@@ -813,9 +817,12 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     # ── QR labels (spec 037) ─────────────────────────────────────────────────
     label_hosts = allowed_from_env(None if allowed_hosts is None else ",".join(allowed_hosts))
 
+    def reached_at() -> dict:
+        return {"base": address, "reach": "ok"} if address else labels_module.load(world.data_dir, label_hosts)
+
     @app.get("/api/labels/base")
     def label_base():
-        return labels_module.load(world.data_dir, label_hosts)
+        return reached_at()
 
     @app.put("/api/labels/base")
     def set_label_base(body: LabelBaseIn):
@@ -824,13 +831,13 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     # ── phones (spec 054); guard.py keeps all but pairing to this computer ───
     @app.get("/api/devices")
     def device_list():
-        base = labels_module.load(world.data_dir, label_hosts)
+        base = reached_at()
         return {"devices": devices.list(), "address": base["base"], "reach": base["reach"]}
 
     @app.post("/api/devices/code", status_code=201)
-    def device_code():
-        base = labels_module.load(world.data_dir, label_hosts)
-        code = devices.new_code()
+    def device_code(request: Request):
+        base = reached_at()
+        code = devices.new_code((request.scope.get(HOME_SCOPE) or {}).get("account"))
         return {"code": code, "link": f"{base['base']}/#/pair/{code}" if base["base"] else None,
                 "expires_in": devices_module.CODE_SECONDS}
 

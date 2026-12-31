@@ -7,6 +7,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
+from . import host_cli
+
 
 def _home() -> Path:
     return Path(os.environ.get("HOME") or Path.home())
@@ -99,7 +101,11 @@ def main(argv: list[str] | None = None) -> None:
     kind.add_argument("--json", action="store_true")
     report.add_argument("--out", type=Path, help="the file to write (default: the terminal)")
     sub.add_parser("mcp", help="run the local stdio MCP server for personal AI agents (spec 052)")
+    host_cli.add_parser(sub)
     args = parser.parse_args(argv)
+
+    if args.cmd == "host":
+        return host_cli.run(args)
 
     if args.data:
         os.environ["LASTSEEN_DATA"] = str(args.data.resolve())

@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { readActor } from "../../api";
+import { hosted } from "../../lib/host";
 import type { Theme } from "../../lib/theme";
 import { Button } from "../ui/Button";
 import { Pill } from "../ui/Chip";
@@ -32,7 +33,7 @@ export function SettingsPopover({ open, setOpen, route, theme, onTheme, gitDetai
             <span>Show git details <span className="muted">(commit and blob ids)</span></span>
           </label>
           <p className="small muted">Saved in this browser only.</p>
-          <div className="popover-actor">
+          {!hosted && <div className="popover-actor">
             {actor ? (
               <>
                 <Pill tone="ok">By: {actor}</Pill>
@@ -43,10 +44,10 @@ export function SettingsPopover({ open, setOpen, route, theme, onTheme, gitDetai
                 No actor set · <a href="#/settings" onClick={() => setOpen(false)}>Set in Settings</a>
               </span>
             )}
-          </div>
+          </div>}
           <div className="popover-actions">
-            <a className="btn btn-quiet btn-small" href="#/settings" onClick={() => setOpen(false)}>Data &amp; settings…</a>
-            <Button variant="quiet" size="sm" icon="box" onClick={() => { setOpen(false); onBackup(); }}>Back up…</Button>
+            <a className="btn btn-quiet btn-small" href="#/settings" onClick={() => setOpen(false)}>{hosted ? "Account…" : "Data & settings…"}</a>
+            {!hosted && <Button variant="quiet" size="sm" icon="box" onClick={() => { setOpen(false); onBackup(); }}>Back up…</Button>}
             <Button variant="quiet" size="sm" icon="keyboard" className="hide-touch" onClick={() => { setOpen(false); onShortcuts(); }}>
               Keyboard shortcuts
             </Button>

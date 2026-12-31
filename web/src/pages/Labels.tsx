@@ -1,3 +1,4 @@
+import { hosted } from "../lib/host";
 import { useId, useMemo, useState } from "react";
 import { api, useApi } from "../api";
 import { useApp } from "../app-context";
@@ -113,7 +114,7 @@ function BaseForm({ setting, base, onSaved }: { setting: Base; base: string | nu
           <p className="small muted">Every code starts with it, so it has to work on your phone. <a href="#/settings">Phone access in Settings</a> shows how to get one.</p>
         </form>
       ) : (
-        <p>Codes open <strong>{base}</strong> <Button size="sm" variant="quiet" onClick={() => setOpen(true)}>Change</Button></p>
+        <p>Codes open <strong>{base}</strong> {!hosted && <Button size="sm" variant="quiet" onClick={() => setOpen(true)}>Change</Button>}</p>
       )}
       {warning && <p className="small label-warning" role="status">{warning}</p>}
     </section>
