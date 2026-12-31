@@ -41,6 +41,10 @@
     :is(.topbar-actions, .topbar-actions > .anchor) > .btn { padding: 0; width: 36px; min-height: 36px; }
     .topbar .popover { left: 0; right: auto; }
     .log-btn { flex: none; }
+    @media (max-width: 1239.98px) {                      /* the narrow menu: the name and both buttons have to fit beside each other */
+      .topbar-head { gap: 0; padding-left: var(--space-1); }
+      :is(.topbar-actions, .topbar-actions > .anchor) > .btn { width: 32px; min-height: 32px; }
+    }
     @media (pointer: coarse) { .nav a { min-height: 44px; } :is(.topbar-actions, .topbar-actions > .anchor) > .btn { width: 44px; min-height: 44px; } }
   }
   @media (max-width: 859.98px) {

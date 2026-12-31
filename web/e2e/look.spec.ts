@@ -67,3 +67,18 @@ test(`${FURNITURE} ${FITS} things are pictures on every page, and nothing runs o
   }
   noErrors();
 });
+
+test("SC-063-05 the menu and All things fit at the widths in between", async ({ page }, info) => {
+  const noErrors = watchErrors(page);
+  await page.goto("/#/items");
+  for (const width of onPhone(info) ? [320, 360, 412] : [860, 1024, 1240]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.locator(".pic .gp").first()).toBeVisible();
+    // The body clips what sticks out, so each part is measured by itself.
+    const out = await page.evaluate(() => [...document.querySelectorAll(".topbar, .topbar-head, .items-actions > *, .item-cards li > *, .toolbar > *")]
+      .filter((e) => e.getBoundingClientRect().right > window.innerWidth + 0.5 || (e.matches(".topbar, .topbar-head") && e.scrollWidth > e.clientWidth + 0.5))
+      .map((e) => e.className || e.tagName));
+    expect(out, `at ${width} px`).toEqual([]);
+  }
+  noErrors();
+});

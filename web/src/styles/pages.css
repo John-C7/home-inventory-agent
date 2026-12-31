@@ -118,7 +118,7 @@
   .toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 16rem); gap: var(--space-2); margin-bottom: var(--space-3); }
   @media (max-width: 559.98px) {
     .toolbar { grid-template-columns: minmax(0, 1fr); }
-    .items-actions { width: 100%; flex-wrap: nowrap; }                                 /* one line on a phone, so the things start higher */
+    .items-actions { width: 100%; }                      /* one line where there's room for it, so the things start higher */
     .items-actions .btn:has(.icon):not(.btn-icon) { padding-inline: var(--space-3); }
     .items-actions .btn:not(.btn-icon) .icon { display: none; }
     .items-actions > :last-child { margin-left: auto; }
@@ -808,6 +808,12 @@
   .item-cards li:last-child { border-bottom: 0; }
   .item-cards li.sel { background: var(--accent-soft); }
   .item-cards .cb { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; cursor: pointer; }
+  @media (max-width: 359.98px) {                         /* no room for both buttons beside the words */
+    .item-cards li { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+    .item-cards li > :nth-child(4) { grid-column: 4; }
+    .item-cards li > :nth-child(5) { grid-column: 4; grid-row: 2; }
+    .item-cards li > :nth-child(-n + 3) { grid-row: 1 / span 2; }
+  }
   .item-card-main { display: grid; gap: var(--space-0); min-width: 0; }
   .item-card-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-weight: 500; }
   .item-card-where { font-size: var(--text-sm); overflow-wrap: anywhere; }

@@ -134,6 +134,7 @@
   :root[data-theme="dark"] { color-scheme: dark; }
 
   @media (min-width: 860px) { :root { --bar-h: 0rem; --rail: 13rem; } }
+  @media (min-width: 860px) and (pointer: coarse) { :root { --rail: 14.5rem; } }      /* its buttons are finger-sized */
   @media (min-width: 1240px) { :root { --rail: 15rem; } }
 
   @media (pointer: coarse) {
