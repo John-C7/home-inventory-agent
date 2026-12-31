@@ -1,4 +1,4 @@
-# ADR-0035: A home can begin on the phone, as an outbox without a computer
+# ADR-0036: A home can begin on the phone, as an outbox without a computer
 
 **Status:** accepted   **Date:** 2026-12-31   **Spec:** 064
 

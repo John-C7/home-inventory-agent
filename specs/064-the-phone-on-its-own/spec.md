@@ -2,7 +2,7 @@
 
 **Repo:** lastseen   **Status:** done   **Date:** 2026-12-31
 **Depends on:** 061 (the phone app), 062 (the catalog), 063 (the new look)
-**Decisions:** ADR-0035
+**Decisions:** ADR-0036
 
 ## Why
 The phone app (061) had to be paired with a computer before it did anything, kept the whole home as one value that was written again

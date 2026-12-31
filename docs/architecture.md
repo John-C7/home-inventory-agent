@@ -434,7 +434,7 @@ wardrobe, the shoe rack and the desk all show. It also adds, shows and removes v
 
 Since 063 the same pictures are everywhere: `ThingPlate` (in `ThingPicture.tsx`) puts a thing on a light plate, small in a row, large beside an answer. Whatever lists things has to send `name`, `category`, `color`, `photo` and `picture`.
 
-## The phone app on its own (064, ADR-0035)
+## The phone app on its own (064, ADR-0036)
 A home that began on the phone is an empty copy (`head: ""`) with everything in the outbox; `use()` (pairing) sends it. `core/rows.ts` turns
 the state into rows and writes the difference in one transaction. `core/start.ts` has the rooms and guesses a category from the backend's
 keywords (`start.json`, generated). `core/pictures.ts` fetches each picture once after a sync. A photo is uploaded first (`upload` in

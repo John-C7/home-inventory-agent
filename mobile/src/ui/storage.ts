@@ -4,7 +4,7 @@ import kv from "expo-sqlite/kv-store";
 import type { Secrets, Store } from "../core/phone";
 import { fromFirstVersion } from "../core/rows";
 
-/** The home and the outbox: small rows in SQLite on the phone (ADR-0035). */
+/** The home and the outbox: small rows in SQLite on the phone (ADR-0036). */
 let opening: Promise<SQLiteDatabase> | null = null;
 const open = () => opening ??= (async () => {
   const db = await openDatabaseAsync("lastseen.db");

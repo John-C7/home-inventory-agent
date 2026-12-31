@@ -1,7 +1,7 @@
 import { emptyHome } from "./start";
 import type { Box, Copy, Item, Op } from "./types";
 
-/** How the phone keeps things: many small rows, so that a move writes a few hundred bytes and not the whole home (ADR-0035). */
+/** How the phone keeps things: many small rows, so that a move writes a few hundred bytes and not the whole home (ADR-0036). */
 export interface Kept extends Box { copy: Copy | null }
 
 /** Everything as rows. A value is the same object as long as it didn't change, so only what changed has to be written. */
