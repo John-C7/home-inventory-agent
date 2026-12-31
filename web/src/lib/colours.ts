@@ -15,6 +15,12 @@ export function colourHex(word: string | null | undefined): string | null {
   const w = (word ?? "").trim().toLowerCase();
   return COLOURS[ALIASES[w] ?? w] ?? null;
 }
+/** The colour a thing's own name says ("Navy hoodie"), for one that has no colour written down. */
+export function colourIn(name: string): string | null {
+  const said = ` ${name.toLowerCase().split(/[^a-z]+/).join(" ")} `;
+  const word = [...Object.keys(COLOURS), ...Object.keys(ALIASES)].filter((w) => said.includes(` ${w} `)).sort((a, b) => b.length - a.length)[0];
+  return word ? colourHex(word) : null;
+}
 /** Dark cloth gets light seams. */
 export function isDark(hex: string): boolean {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];

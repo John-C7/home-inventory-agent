@@ -32,6 +32,10 @@ const camera = (page: Page, info: TestInfo) => async (name: string) => {
   await page.waitForTimeout(400);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(over, `${name} is wider than the phone`).toBeLessThanOrEqual(0);
+  // A plate that shows neither a picture nor a drawing, or a tab whose name is cut off, is easy to miss in a list of files.
+  const small = await page.evaluate(() => [...document.querySelectorAll("svg[viewBox='0 0 100 100']")].filter((e) => { const b = e.getBoundingClientRect(); return b.width < 24 || b.height < 24; }).length);
+  expect(small, `${name} has pictures too small to see`).toBe(0);
+  for (const tab of await page.getByRole("tab").all()) expect(await tab.evaluate((e) => [...e.querySelectorAll("*")].every((x) => x.getBoundingClientRect().bottom <= window.innerHeight + 0.5)), `${name}: a tab's name is cut off`).toBe(true);
   await page.screenshot({ path: `dist/shots/${name}-${info.project.name}.png` });
 };
 
@@ -70,6 +74,7 @@ test("without a computer", async ({ page }, info) => {
   await expect(page.getByRole("button", { name: "Desk, 3 things" })).toBeVisible();
   await shot("0-places");
   await page.goto(`${APP}/this-phone`);
+  await expect(page.getByText("Your home is on this phone")).toBeVisible();
   await shot("0-this-phone");
   expect(errors).toEqual([]);
   expect(asked.filter((u) => u.startsWith("http"))).toEqual([]);

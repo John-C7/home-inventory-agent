@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Garment } from "../types";
+import { colourIn } from "./colours";
 import { ALL, closetLine, colourHex, filterClothes, firstClothes, groupClothes, isDark, pooled, WASH } from "./closet";
 import { addLabel, collectionLine, collectionWords } from "./catalog";
 import { ART_KINDS, artFor, garmentArt } from "./garmentArt";
@@ -72,6 +73,8 @@ describe("the closet", () => {
     expect(colourHex("Navy")).toBe("#1f2d4d");
     expect(colourHex("gray")).toBe(colourHex("grey"));
     expect(colourHex("sparkly")).toBeNull();
+    expect(colourIn("Light blue oxford shirt")).toBe(colourHex("light blue"));      // no colour written down, but its name says one
+    expect(colourIn("Greyhound mug")).toBeNull();
     expect([isDark("#1f2d4d"), isDark("#f4f4f2")]).toEqual([true, false]);
   });
 
