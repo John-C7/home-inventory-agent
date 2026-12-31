@@ -45,6 +45,7 @@ export default defineConfig({
     { name: "flow", testMatch: /inventory\.spec\.ts/ },
     { name: "desktop", testMatch: screens, use: { ...onSample, viewport: { width: 1280, height: 900 } } },
     { name: "phone", testMatch: screens, use: { ...devices["Pixel 7"], ...onSample, viewport: { width: 390, height: 844 } } },
+    { name: "demo", testMatch: /demo\.spec\.ts/, use: { ...onSample, viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5 } },
     { name: "hosted", testMatch: /hosted\.spec\.ts/, use: { baseURL: `http://home.localhost:${HOSTED}`, viewport: { width: 1280, height: 900 } } },
     { name: "hosted-phone", testMatch: /hosted\.spec\.ts/, use: { ...devices["Pixel 7"], baseURL: `http://home.localhost:${HOSTED}`, viewport: { width: 390, height: 844 } } },
   ],
