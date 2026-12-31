@@ -138,9 +138,7 @@ export function FindPage({ searchRef, params }: { searchRef: React.RefObject<HTM
             {EXAMPLES.map((ex) => <Chip key={ex} onClick={() => setQ(ex)}>{ex}</Chip>)}
           </div>
         ) : null}
-        <div className="hero-log">
-          <QuickLog compact label="Or log something" />
-        </div>
+        {!query && <div className="hero-log"><QuickLog compact label="Or log something" /></div>}
       </section>
 
       {hand.length > 0 && !query && (

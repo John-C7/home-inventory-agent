@@ -22,7 +22,7 @@ export function ThingPicture({ item }: { item: Pictured }) {
   );
 }
 
-/** The same on its plate: small in a row, medium in a card, or as wide as where it's put. */
-export function ThingPlate({ item, size, className }: { item: Pictured; size?: "s" | "m"; className?: string }) {
+/** The same on its plate: small in a row, or as wide as where it's put. */
+export function ThingPlate({ item, size, className }: { item: Pictured; size?: "s"; className?: string }) {
   return <span className={["pic", size, className].filter(Boolean).join(" ")}><ThingPicture item={item} /></span>;
 }

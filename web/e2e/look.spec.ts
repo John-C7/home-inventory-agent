@@ -58,6 +58,7 @@ test(`${FURNITURE} ${FITS} things are pictures on every page, and nothing runs o
   for (const [path, ready] of [["items", ".pic .gp"], ["item/navy-polo", ".item-head .pic .gp"], ["today", ".use-tile .pic .gp"], ["organise", "h1"], ["events", "h1"]]) {
     await page.goto(`/#/${path}`);
     await expect(page.locator(ready).first()).toBeVisible();
+    for (const art of await page.locator(ready).all()) if (ready.endsWith(".gp") && await art.isVisible()) expect((await art.boundingBox())!.width).toBeGreaterThan(24);
     await noSideways(page);
     await shot(page, info, `look-${path.split("/")[0]}`);
   }

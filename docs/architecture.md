@@ -432,5 +432,4 @@ fields, and `add_garments` writes what you kept as one commit. In the web app `l
 wardrobe, the shoe rack and the desk all show. It also adds, shows and removes versions of a picture. `Catalog.tsx` is the cabinet,
 `Collection.tsx` the rack and the desk, `ClosetAdd.tsx` adds from photos to any of them, and `lib/thingArt.ts` draws what has no photo.
 
-Since 063 the same pictures are everywhere: `ThingPlate` (in `ThingPicture.tsx`) puts a thing on a light plate, small in a row, medium in
-a card, large beside an answer. Whatever lists things has to send `name`, `category`, `color`, `photo` and `picture`.
+Since 063 the same pictures are everywhere: `ThingPlate` (in `ThingPicture.tsx`) puts a thing on a light plate, small in a row, large beside an answer. Whatever lists things has to send `name`, `category`, `color`, `photo` and `picture`.

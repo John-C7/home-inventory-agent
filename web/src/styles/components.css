@@ -319,9 +319,8 @@
 
   /* What a thing looks like, at any size: a light plate in both themes, so black and white both show. */
   .pic { display: block; flex: none; aspect-ratio: 1; padding: 9%; border-radius: var(--r-md); background: var(--plate); overflow: hidden; }
+  .pic.s { width: 2.75rem; padding: 4px; border-radius: var(--r-sm); }
   .pic:has(> .gp-photo) { padding: 0; }
-  .pic.s { width: 2.75rem; border-radius: var(--r-sm); }
-  .pic.m { width: 4rem; }
 
   /* a few numbers in one strip */
   .tiles { display: flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
