@@ -2,6 +2,7 @@
 
 **Repo:** lastseen   **Status:** draft   **Date:** 2026-09-30
 **Depends on:** 001–006 (MVP), gatehouse M5 (OAuth2/OIDC + JWKS) and M6 (gateway + BFF)
+**Note (2026-12-31):** 065 built the household boundary with accounts of its own, one folder and one app for each home. What's left of this spec is gatehouse as the way to sign in.
 **Used by:** 007–012 (every new endpoint follows the scope table below)
 
 ## Why

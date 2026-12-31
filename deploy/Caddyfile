@@ -1,0 +1,8 @@
+# Caddy gets a certificate for the name by itself, and renews it.
+{$LASTSEEN_NAME} {
+	encode zstd gzip
+	request_body {
+		max_size 26MB
+	}
+	reverse_proxy lastseen:8000
+}

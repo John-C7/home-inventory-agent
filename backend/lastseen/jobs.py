@@ -399,7 +399,7 @@ class JobRunner:
         asked = {j["kind"] for j in (*state["waiting"], state["running"]) if j}
         for kind in KINDS:                  # one by one: a setting that makes no sense stops only its own job
             if kind not in asked and self._safely(f"when to {kind}", lambda k=kind: self._due(k, state["last"])):
-                self._add(kind, {}, "clock")
+                self._add(kind, {"dry_run": False} if kind == "clean" else {}, "clock")
 
     def _due(self, kind: str, all_last: dict) -> bool:
         last = all_last.get(kind) or {}
@@ -416,6 +416,8 @@ class JobRunner:
                         and nightly_due(last, now()))
         if kind == "remind":
             return reminders.is_due(self.world.data_dir, last, self._started_at)
+        if kind == "clean":                 # by itself only on a server, where nobody can ask for it and space is counted (spec 065)
+            return getattr(self.world, "hosted", False) and nightly_due(last, now())
         return False
 
     @staticmethod

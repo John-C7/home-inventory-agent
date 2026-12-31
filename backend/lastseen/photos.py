@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -18,6 +19,8 @@ from .safefile import locked, patiently, write_atomic
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_EDGE = 2560
+MAX_PIXELS = 65_000_000     # what a phone's sharpest setting makes; the largest camera chips make more
+_unpacking = threading.Lock()   # one at a time: the worst of them takes half a gigabyte for a moment
 GRACE_S = 24 * 3600        # clean-up leaves a photo this long: it may not have been saved yet (spec 056)
 SHA_RE = re.compile(r"[0-9a-f]{64}")
 
@@ -86,10 +89,17 @@ def open_upload(data: bytes) -> Image.Image:
         raise PhotoError(413, "photo_too_large", "Photos must be 20 MB or smaller.")
     try:
         img = Image.open(io.BytesIO(data))
-        img.load()
+        if img.width * img.height > MAX_PIXELS:          # a small file can unpack to gigabytes
+            raise PhotoError(413, "photo_too_large", "That picture is over 65 megapixels. Make it smaller first.")
+        with _unpacking:
+            return _upright(img)
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise PhotoError(415, "unsupported_photo",
                          "Upload a JPEG, PNG, WebP or HEIC image.") from exc
+
+
+def _upright(img: Image.Image) -> Image.Image:
+    img.load()
     img = ImageOps.exif_transpose(img)          # keep the orientation, then drop all EXIF
     img.thumbnail((MAX_EDGE, MAX_EDGE))
     return img

@@ -51,7 +51,8 @@ _GIT_FINISH_S = 5.0             # how long a git that outlived its program gets 
 
 GIT_IDENTITY = ["-c", "user.name=lastseen", "-c", "user.email=lastseen@localhost",
                 "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
-                "-c", "core.autocrlf=false", "-c", "core.quotepath=false"]
+                "-c", "core.autocrlf=false", "-c", "core.quotepath=false",
+                "-c", "core.symlinks=false"]          # a link in someone's backup must never lead out of the home (spec 065)
 
 
 SAFE_REV = re.compile(r"[0-9a-f]{7,64}")      # 40 characters, or 64 where git makes SHA-256 repositories (SC-040-29)
@@ -231,6 +232,8 @@ class Transaction:
 
     def _remember(self, rel: str) -> Path:
         path = self.repo.root / rel
+        if ".." in Path(rel).parts or Path(rel).is_absolute():          # an id out of someone's backup (spec 065)
+            raise WorldWriteError(f"not a file of this home: {rel}")
         if not self._originals:
             self.repo._mark_saving()
         if rel not in self._originals:

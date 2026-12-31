@@ -10,7 +10,8 @@ test(`${AT_HAND} Find opens on pictures, and "SC-063-01" answers with one`, asyn
   const hand = page.locator(".hand");
   await expect(hand.first()).toBeVisible();
   expect(await hand.count()).toBeLessThanOrEqual(12);
-  await expect(hand.locator(".pic .gp")).toHaveCount(await hand.count());
+  // Counted again until it agrees: the list grows once what's used often has arrived.
+  await expect.poll(async () => (await hand.count()) - (await hand.locator(".pic .gp").count())).toBe(0);
   await noSideways(page);
   await shot(page, info, "look-find");
   const name = (await hand.first().locator(".hand-name").textContent())!;

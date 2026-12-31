@@ -9,7 +9,7 @@ $ curl -s 'localhost:8000/api/search?q=Steve%20madden%20watch' | jq -r '.results
 Location: Top shelf of the desk, Room 1 · Last seen: Tue 29 Sep 2026, 21:40 · Version 0e0abd6
 ```
 
-![Find: "steve madden watch" answered with the place, when it was last seen, where it was before and where it probably is now](docs/screenshots/find-sample-home.png)
+![Find: "water bottle" answered with the place, when it was last seen, where it was before and where it probably is now](docs/screenshots/find-sample-home.png)
 
 ## What's in it
 
@@ -64,23 +64,21 @@ Location: Top shelf of the desk, Room 1 · Last seen: Tue 29 Sep 2026, 21:40 · 
 | ✅ | [062 The catalog](specs/062-collections/spec.md) | **Catalog** is a cabinet with your wardrobe, your shoe rack and your desk, each filled from photos. Everything without a photo gets a drawing in its own colour, and a thing keeps several versions of its picture ([ADR-0034](docs/adr/0034-a-collection-follows-from-the-category.md)) |
 | ✅ | [063 A new look](specs/063-new-look/spec.md) | Pictures wherever a thing is: on the answer, on Find, in lists, on Today and on each piece of furniture. A menu down the side with every page, cooler colours and a label-like type for places. |
 | ✅ | [064 The phone app on its own](specs/064-the-phone-on-its-own/spec.md) | Start on the phone without a computer or the internet, join one later and everything goes along. Catalog, places and photos on the phone, and a file to install ([ADR-0036](docs/adr/0036-a-home-can-begin-on-the-phone.md)) |
+| ✅ | [065 Several homes on a server](specs/065-hosted/spec.md) | `lastseen host serve` answers for several homes, each with its own people and folder, by invitation. The phone app pairs with it too. In [`deploy/`](deploy/README.md) is a container with a certificate of its own. Local stays the default, and nothing is online. |
 | 🗺️ | [024 Google Timeline](specs/024-google-timeline/spec.md) · [025 Google Calendar](specs/025-google-calendar/spec.md) · [026 Phone & assistants](specs/026-phone-and-assistants/spec.md) | Planned: see the [roadmap](docs/roadmap.md). Timeline exports become suggested events; your events go to a "lastseen" calendar; a local MCP server (which could serve the 046 pack live), and a phone PWA over your tailnet |
 | 🗺️ | Iteration 6: [038, 042, 044+](docs/roadmap.md#iteration-6-planned) | Planned: maintenance and consumables, trips, and more. Each has a ready prompt in [PROMPTS.md](PROMPTS.md#iteration-6) |
 | 📝 | 007–013 | Photo ingest, item enrolment and re-ID, detection, coverage-based negative evidence, place recognition, splats, gatehouse login. See [PROMPTS-perception.md](PROMPTS-perception.md) |
 
 Bills, memberships and renewals are documents, so they live in the sibling project **docpilot** (specs 010 and 011, the commitments tracker).
 
-| ![The floor plan with the Desk open beside it: its shelves, what's on each, and what's probably there too](docs/screenshots/map-plan.png) | ![The Assistant page: readiness, the file for your phone and how to set it up](docs/screenshots/assistant.png) |
+| ![The catalog: a wardrobe, a shoe rack and a desk, with a picture for each thing](docs/screenshots/catalog.png) | ![The wardrobe: one outfit to wear, then shelves of garments drawn in their own colours](docs/screenshots/wardrobe.png) |
 |---|---|
-| ![The wardrobe: one outfit to wear, then shelves of garments drawn in their own colours, each with a short tag](docs/screenshots/wardrobe.png) | ![Events: routines and the timeline](docs/screenshots/events.png) |
-| ![History as a git log: the commit graph, hashes and trailers, and an outing opened as git show with a blob per object it moved](docs/screenshots/history.png) | ![Lists: where each thing is now, Pack ticked and Unpack](docs/screenshots/lists.png) |
-| ![Lost mode: where to look first, on the plan, with Found it here and Not here](docs/screenshots/lost-mode.png) | ![Today: what's out on loan, with Got it back and a reminder to copy](docs/screenshots/loans.png) |
-| ![Add many: "drill, spirit level, two extension leads and a tape measure" checked before anything is added](docs/screenshots/bulk-add.png) | ![Get started on a phone: rooms, furniture, places you go, things and routines](docs/screenshots/get-started.png) |
+| ![Today: what's in use, with a picture for each](docs/screenshots/today.png) | ![Events: routines and the timeline](docs/screenshots/events.png) |
+| ![The floor plan with the Desk open beside it: its shelves and what's on each](docs/screenshots/map-plan.png) | ![Dragging a t-shirt from the wardrobe to a shelf of the TV unit on the floor plan](docs/screenshots/map-move.png) |
+| ![Lost and found: the plan coloured by where past searches ended, the sofa darkest](docs/screenshots/map-lost.png) | ![Contents report: the total you paid, then every thing by room with where it's kept](docs/screenshots/report.png) |
+| ![QR labels: boxes and places ticked, and the sticker sheet they print on](docs/screenshots/labels.png) | ![In a phone's browser: the answer first, with the tab bar and the Log button](docs/screenshots/phone.png) |
 
-| ![Dragging a t-shirt from the wardrobe to a shelf of the TV unit on the floor plan](docs/screenshots/map-move.png) | ![Lost and found: the plan coloured by where past searches ended, the sofa darkest](docs/screenshots/map-lost.png) |
-| ![Contents report: the total you paid, then every thing by room with where it's kept](docs/screenshots/report.png) | ![QR labels: boxes and places ticked, and the sticker sheet they print on](docs/screenshots/labels.png) |
-| ![On a phone: the answer first, with the tab bar and the Log button](docs/screenshots/phone.png) | ![On a phone: dragging a t-shirt onto a shelf of the TV unit, which opened as a list under the finger](docs/screenshots/phone-map.png) |
-|---|---|
+![The phone app: find a thing, the catalog and the places, all kept on the phone](docs/screenshots/phone-app.png)
 
 ## Run it
 

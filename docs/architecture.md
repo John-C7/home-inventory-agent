@@ -439,3 +439,10 @@ A home that began on the phone is an empty copy (`head: ""`) with everything in 
 the state into rows and writes the difference in one transaction. `core/start.ts` has the rooms and guesses a category from the backend's
 keywords (`start.json`, generated). `core/pictures.ts` fetches each picture once after a sync. A photo is uploaded first (`upload` in
 `phone.ts`), then its op becomes a fixed request. `mobile/src/art/` is a copy of the dashboard's drawings, kept the same by a test.
+
+## Several homes on a server (065, ADR-0037)
+`lastseen host serve` runs `hosted.Front`, a small ASGI app. It checks the host name, the size and where a change comes from, then finds the
+account (`accounts.py`, a session cookie) or the phone (`<home>.<key>` as a bearer), takes that home open (`Homes`, at most 24, the idle ones
+close) and calls its own `create_app(folder, address=…)`. There `guard.HomeOnly` stands where `LocalOnly` does on a computer: it refuses what
+works on the server's files. `/api/account/*` and pairing are answered by `Front` itself. It serves the dashboard with a `<meta>` that says it's
+hosted, and a content policy. `host_cli.py` is for whoever runs the server. `deploy/` has the container, and CI starts it and uses it once.

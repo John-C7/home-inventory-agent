@@ -3,6 +3,7 @@ import { api, onAPhone, useApi } from "../api";
 import { useApp } from "../app-context";
 import { Async, Button, ConfirmDialog, Icon, PromptDialog, Skeleton } from "../components/ui";
 import { labelCode } from "../lib/labels";
+import { hosted } from "../lib/host";
 import { isInstalled, useInstall } from "../lib/pwa";
 import { useTitle } from "../lib/route";
 import { copyToClipboard } from "../lib/settings";
@@ -17,7 +18,7 @@ export function PhonePage() {
   return (
     <div className="page phone-page">
       <header className="page-head"><h1>Your phone</h1></header>
-      {onAPhone() ? <OnThePhone /> : <OnTheComputer />}
+      {hosted ? <ForTheApp /> : onAPhone() ? <OnThePhone /> : <OnTheComputer />}
     </div>
   );
 }
@@ -43,6 +44,30 @@ function OnTheComputer() {
     <Async q={q} skeleton={<Skeleton variant="page" label="Looking up your phones" />}>{(p) => (
       <div className="phone-cols">
         <Steps phones={p} code={code} setCode={setCode} reload={q.reload} />
+        <Paired devices={p.devices} reload={q.reload} watching={!!code} onNew={() => setCode(null)} />
+      </div>
+    )}</Async>
+  );
+}
+
+/** On a server (spec 065) a browser signs in, so a code is only for the phone app. */
+function ForTheApp() {
+  const q = useApi<Phones>("/api/devices"), { fail } = useApp();
+  const [code, setCode] = useState<Code | null>(null), [busy, setBusy] = useState(false);
+  async function show() {
+    setBusy(true);
+    try { setCode(await api.post<Code>("/api/devices/code")); } catch (e) { fail(e); } finally { setBusy(false); }
+  }
+  return (
+    <Async q={q} skeleton={<Skeleton variant="page" label="Looking up your phones" />}>{(p) => (
+      <div className="phone-cols">
+        <section className="panel" aria-labelledby="phone-app">
+          <h2 className="panel-title" id="phone-app">Use the phone app with this home</h2>
+          <p>The app keeps its own copy, so it also works without the internet. In it, tap <b>I use lastseen on a computer</b>, then scan this code.</p>
+          {code ? <CodeCard code={code} onEnd={() => setCode(null)} />
+            : <div className="phone-show"><Button variant="primary" icon="phone" busy={busy} onClick={() => void show()}>Show a code</Button></div>}
+          <p className="muted small">In a phone's browser, open {p.address} and sign in as you did here.</p>
+        </section>
         <Paired devices={p.devices} reload={q.reload} watching={!!code} onNew={() => setCode(null)} />
       </div>
     )}</Async>

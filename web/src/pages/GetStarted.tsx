@@ -1,3 +1,4 @@
+import { hosted } from "../lib/host";
 import { useMemo, useState } from "react";
 import { api, useApi } from "../api";
 import { useApp } from "../app-context";
@@ -172,7 +173,7 @@ export function GetStartedPage() {
               <Button variant="primary" icon="arrow" onClick={() => setStep("rooms")}>{fresh ? "Start" : "Add more"}</Button>
             </Card>
           )}
-          {fresh && (
+          {fresh && !hosted && (
             <Card className="start-card">
               <span className="eyebrow">Just looking</span>
               <h2 className="panel-title">Explore a sample home</h2>

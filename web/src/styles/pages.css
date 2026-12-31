@@ -1148,7 +1148,7 @@
   .phone-code-text { font-size: var(--text-xl); font-weight: 500; }
   .phone-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
   .phone-list li { display: flex; align-items: center; gap: var(--space-3); }
-  .phone-list li > span { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+  .phone-list li > span:not(.pill) { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
   .pair-screen { max-width: 24rem; min-height: 100dvh; margin: 0 auto; padding: var(--space-6) var(--space-4); display: grid; align-content: center; gap: var(--space-4); }
   .pair-screen img { border-radius: var(--r-md); }
   .pair-screen h1, .pair-screen p { margin: 0; }

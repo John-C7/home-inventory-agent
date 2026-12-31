@@ -149,6 +149,30 @@ jobs:
         run: git config --global user.name ci && git config --global user.email ci@example.invalid
       - run: cd backend && uv sync --locked && uv run pytest -q tests/test_save_gate.py tests/test_safe_files.py tests/test_jobs.py tests/test_nightly_backup.py tests/test_export_restore.py tests/test_phone_sync.py
 
+  # What a server would run (spec 065): built, started and used once. It goes nowhere from here.
+  container:
+    name: Hosted, in a container
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # This repository uses SHA-256 object ids, which actions/checkout (v5) can't fetch: it always makes a SHA-1 clone.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - run: LASTSEEN_NAME=home.localhost docker compose -f deploy/compose.yaml build
+      - name: Start it (GitHub's machine sometimes still holds port 443 for a moment, so look who has it and try once more)
+        run: |
+          up="docker compose -f deploy/compose.yaml up -d --wait"
+          $up || { sudo ss -ltnp 'sport = :443'; sleep 20; $up; }
+        env:
+          LASTSEEN_NAME: home.localhost
+      - run: python3 deploy/try.py
+      - if: failure()
+        run: LASTSEEN_NAME=home.localhost docker compose -f deploy/compose.yaml logs --tail 80
+
   # The same pictures on a branch of their own (screenshots/pr-N, one commit, replaced every run), so a pull request can
   # show them. Only for pull requests from this repository: a fork's token can't write, and shouldn't.
   pictures:
