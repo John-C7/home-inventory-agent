@@ -315,7 +315,9 @@ export class Phone {
     if (!item || !body) return refused("The picture isn't on this phone any more.");
     const where = collector(this.state.copy?.categories ?? [])(item);
     let r = where ? await client.call("POST", `/api/closet/digitise?collection=${where}`, body) : null;
-    const cut = r?.type === "ok" && r.body?.photo ? { photo: r.body.photo as string, picture: (r.body.picture as string) ?? null } : null;
+    // One that came already cut out has no photo beside it, so it's both.
+    const cut = r?.type === "ok" && (r.body?.photo || r.body?.picture)
+      ? { photo: (r.body.photo ?? r.body.picture) as string, picture: (r.body.picture ?? null) as string | null } : null;
     if (cut) return { op: { ...op, uploaded: cut } };
     if (!r || r.type === "refused" && r.status !== 401) r = await client.call("POST", "/api/photos", (await form())!);
     if (r.type === "nothing") return { later: r.why };

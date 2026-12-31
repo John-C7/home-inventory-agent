@@ -220,7 +220,8 @@ describe("SC-064-05 photos", () => {
     expect(later.pictures_.uri(shown)).toBe(`file:///seen/${shown}`);
     expect(files.asked.filter((s) => s === shown)).toHaveLength(1);
     net.lose = null;
-    await later.do({ kind: "edit", item: "navy-polo", fields: { archived: true }, was: {} });
+    const wearing = Object.values(later.state.items).filter((i) => i.picture === shown).map((i) => i.id);      // the red tee may have the same photo
+    for (const item of wearing) await later.do({ kind: "edit", item, fields: { archived: true }, was: {} });
     await later.sync();
     await expect.poll(() => files.got.has(shown)).toBe(false);
     await computer.api("PATCH", "/api/items/navy-polo", { archived: false });

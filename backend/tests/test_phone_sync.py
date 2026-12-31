@@ -1,10 +1,12 @@
 """Spec 060: a change sent twice is saved once, a phone can ask what changed, and an edit can't quietly undo someone else's."""
+import io
 import json
 import threading
 from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from lastseen import phone_api
 from lastseen.api import create_app
@@ -164,7 +166,7 @@ def test_a_copy_kept_up_to_date_equals_a_fresh_one(client, world):
     mine = copy_of(client)
     assert mine["full"] and mine["since"] is None and mine["head"] == world.repo.head() and len(mine["items"]) > 20
     nothing = client.get("/api/changes", params={"since": mine["head"]}).json()
-    assert nothing == {"since": mine["head"], "head": mine["head"], "full": False, "items": [], "gone": [], "places": None,
+    assert nothing == {"since": mine["head"], "head": mine["head"], "shape": 2, "full": False, "items": [], "gone": [], "places": None,
                        "categories": None, "lists": None, "routines": None}
     moved = see(client, location="office").json()["commit"]
     new = client.get("/api/changes", params={"since": mine["head"]}).json()
@@ -308,6 +310,15 @@ def test_real_answers_match_it(client):
         assert r.status_code < 300, (path, r.text)
         answers[(path, method)] = r.json()
         phone_api.CALLS[(path, method)][0].model_validate(r.json())
+    rooms = {"places": [{"key": "a", "name": "Loft", "kind": "room", "parent": "home"}, {"key": "b", "name": "Shelf", "kind": "zone", "parent": "a"}]}
+    made = [phone.post("/api/setup/places", json=rooms) for _ in range(2)]
+    assert [r.status_code for r in made] == [201, 201] and made[0].json()["ids"] == made[1].json()["ids"]      # sending it twice is harmless
+    answers[("/api/setup/places", "post")] = phone_api.PlacesSaved.model_validate(made[0].json())
+    picture = io.BytesIO()
+    Image.new("RGB", (300, 300), "white").save(picture, "PNG")
+    cut = phone.post("/api/closet/digitise", files={"file": ("tee.png", picture.getvalue(), "image/png")})
+    assert cut.status_code == 201, cut.text
+    answers[("/api/closet/digitise", "post")] = phone_api.Digitised.model_validate(cut.json())
     sha = answers[("/api/sightings", "post")]["commit"]
     phone_api.Saved.model_validate(phone.post(f"/api/commits/{sha}/undo").json())
     phone_api.Paired.model_validate(paired)

@@ -373,15 +373,29 @@
    },
    "Digitised": {
     "additionalProperties": true,
-    "description": "`picture` is the cut-out.",
+    "description": "`picture` is the cut-out, null when nothing could be cut out. `photo` is null for a picture that came already cut out.",
     "properties": {
      "photo": {
-      "title": "Photo",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Photo"
      },
      "picture": {
-      "title": "Picture",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Picture"
      }
     },
     "required": [

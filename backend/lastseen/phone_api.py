@@ -150,9 +150,9 @@ class PlacesSaved(_Answer):
 
 
 class Digitised(_Answer):
-    """`picture` is the cut-out."""
-    photo: str
-    picture: str
+    """`picture` is the cut-out, null when nothing could be cut out. `photo` is null for a picture that came already cut out."""
+    photo: str | None
+    picture: str | None
 
 
 class Match(_Answer):
