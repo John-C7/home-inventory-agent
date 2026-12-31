@@ -49,6 +49,14 @@ test("SC-067-08 details while adding, buy again, share, a pack that names it, an
   await expect(product.getByLabel("Product code")).toHaveValue("B75806-3");
   await expect(product.getByRole("button", { name: labels[1] })).toHaveCount(0);
   await expect(product.getByRole("button", { name: labels[0] })).toBeVisible();
+  // Undo takes back its own change and leaves the one after it.
+  await product.getByLabel("Product code").fill("B75806");
+  await product.getByLabel("Product code").press("Enter");
+  const undo = page.getByRole("button", { name: "Undo" }).first();
+  await expect(undo).toBeVisible();
+  await undo.click();
+  await expect(product.getByLabel("Product code")).toHaveValue("B75806-3");
+  await expect(product.getByRole("button", { name: labels[0] })).toBeVisible();
   await noSideways(page);
   await product.scrollIntoViewIfNeeded();
   await shot(page, info, "product-panel");
