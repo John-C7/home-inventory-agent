@@ -169,6 +169,6 @@ def test_what_belongs_to_the_computer(app):
         "/api/setup/leave-sample", "/api/storage/archive", "/api/storage/blobs/prune", "/api/storage/cache/save", "/api/storage/cache/warm",
         "/api/storage/compact", "/api/storage/sync/configure", "/api/storage/sync/encrypted-bundle", "/api/storage/sync/push"}
     left = {p.split("/")[2] for _, p in changes if p not in only_here}
-    assert left == {"agent", "categories", "checks", "closet", "containers", "context", "commits", "devices", "events", "integrations",
+    assert left == {"agent", "categories", "checks", "closet", "collections", "containers", "context", "commits", "devices", "events", "integrations",
                     "items", "laundry", "lists", "loans", "locations", "lost", "outfits", "photos", "places", "plan", "put-back", "quick",
                     "reminders", "routines", "setup", "sightings", "uses", "wardrobe"}

@@ -210,7 +210,30 @@ def test_nothing_is_lost_by_choosing_the_photo(world):
     assert world.digitise(data(scene("#b8332f", TROUSERS).resize((520, 520))), "desk")["same"]["why"] == "same picture"     # though another one is shown
     r = world.update_item("lamp", {"photo": c["photo"]})                             # a new photo without a cut-out is seen at once
     assert r["cutout"] is None and [v["sha"] for v in r["versions"] if v["shown"]] == [c["photo"]]
-    assert a["picture"] not in [v["sha"] for v in r["versions"]] and b["picture"] in [v["sha"] for v in r["versions"]]
+    assert {a["picture"], b["picture"]} <= {v["sha"] for v in r["versions"]}
+    back = world.update_item("lamp", {"photo": a["photo"], "picture": b["picture"]})    # Undo on the thing's page
+    assert [v["sha"] for v in back["versions"]] == [a["photo"], a["picture"], b["picture"]] and back["cutout"] == b["picture"]
+    world.update_item("lamp", {"picture": c["picture"]})                              # patched to another picture: none forgotten
+    assert a["picture"] in referenced_blobs(world.repo.root)
+
+
+@sc("SC-062-06")
+def test_another_picture_of_the_same_photo_keeps_the_first(world):
+    a, b = (pic(world, x) for x in ("#b8332f", "#1f7a78"))
+    world.add_garments({"items": [{"name": "Lamp", "category": "other", "photo": a["photo"], "picture": a["picture"]}], "collection": "desk"})
+    world.update_item("lamp", {"picture": b["picture"]})
+    assert a["picture"] in referenced_blobs(world.repo.root)
+    with pytest.raises(DomainError):
+        world.remove_version("lamp", a["picture"])
+
+
+@sc("SC-062-06")
+def test_a_new_photo_of_clothes_is_seen_even_when_only_the_photo_was_sent(world):
+    a, b = (pic(world, x) for x in ("#b8332f", "#1f7a78"))
+    world.add_garments({"items": [{"name": "Red tee", "category": "clothing", "photo": a["photo"], "picture": a["picture"]}]})
+    r = world.update_item("red-tee", {"photo": b["photo"]})
+    assert [v["sha"] for v in r["versions"] if v["shown"]] == [b["photo"]]
+    assert world.show_version("red-tee", a["picture"])["cutout"] == a["picture"]
 
 
 @sc("SC-062-02")

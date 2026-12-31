@@ -1115,11 +1115,15 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             doc["photo"] = patch["photo"] or None
             changed.append("photo")
         if (doc.get("photo"), (doc.get("wardrobe") or {}).get("picture")) != old_pictures:
-            # A new photo of it (spec 062): what was shown so far, and the first cut-out, were of the old one.
-            doc["picture"] = None
-            doc["pictures"] = [v for v in doc.get("pictures") or [] if not v.get("first")] or None
+            # A new photo of it (spec 062): what was shown so far was of the old one, so the photo is, unless a cut-out came with it.
+            # The versions stay, so undoing this loses nothing.
+            cutout = (doc.get("wardrobe") or {}).get("picture")
+            doc["picture"] = doc.get("photo") if cutout and cutout == old_pictures[1] and doc.get("photo") != old_pictures[0] else None
+            doc["pictures"] = [{k: x for k, x in v.items() if k != "first"} for v in doc.get("pictures") or []] or None
         if "picture" in patch and (patch["picture"] or None) != doc.get("picture"):
             self._check_photo(patch["picture"])
+            if doc.get("photo") == old_pictures[0]:
+                doc["pictures"] = self._keep_first(doc) or None          # another picture of the same photo: the first one stays
             doc["picture"] = patch["picture"] or None
         if doc.get("picture") != old_shown:
             changed.append("picture")
