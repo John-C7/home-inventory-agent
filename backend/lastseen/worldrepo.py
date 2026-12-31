@@ -51,7 +51,8 @@ _GIT_FINISH_S = 5.0             # how long a git that outlived its program gets 
 
 GIT_IDENTITY = ["-c", "user.name=lastseen", "-c", "user.email=lastseen@localhost",
                 "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
-                "-c", "core.autocrlf=false", "-c", "core.quotepath=false"]
+                "-c", "core.autocrlf=false", "-c", "core.quotepath=false",
+                "-c", "core.symlinks=false"]          # a link in someone's backup must never lead out of the home (spec 065)
 
 
 SAFE_REV = re.compile(r"[0-9a-f]{7,64}")      # 40 characters, or 64 where git makes SHA-256 repositories (SC-040-29)

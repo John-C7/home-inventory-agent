@@ -36,13 +36,13 @@ All under `/api/account`, only on a server.
 something to an address you give, answers `403 not_hosted`: admin, storage, backups, sync, reminder webhooks, the labels' address.
 
 ## Limits
-20 tries in 10 minutes from one network for signing in, joining and pairing, and 30 for one name. 25 MB for a request, 5 GB for a home.
+20 tries in 10 minutes from one network for signing in, joining and pairing, and 30 for one name. 25 MB for a request, 50 megapixels for a picture (a JPEG may have more), 5 GB for a home. Photos that nothing uses go each night.
 24 homes ready at once; the next one closes the one that was idle longest.
 
 ## Not yet
 - It runs nowhere. A host, a name and the first start are the owner's.
 - Mail: so no "forgot my password" by yourself (whoever runs the server gives a new one), and invitations are links you send.
-- Deleting an account or a home from the app, a second step when signing in, and signing in through gatehouse (013).
+- A list of open invitations. Deleting an account or a home from the app, a second step when signing in, and signing in through gatehouse (013).
 - Homes aren't encrypted on the server: whoever runs it can read them.
 - More than one server at a time.
 

@@ -168,7 +168,7 @@ class Devices:
             d = self._find(key)
             if d and d.get("last_used") != date.today().isoformat():
                 self._note_use(d["id"])
-            return {"id": d["id"], "name": d["name"]} if d else None
+            return {"id": d["id"], "name": d["name"], **({"account": d["account"]} if d.get("account") else {})} if d else None
 
     def _note_use(self, device_id: str) -> None:
         """Only the "last used" day, so it is skipped rather than waited for: the phone is paired either way."""
@@ -190,6 +190,11 @@ class Devices:
                 raise DomainError(404, "not_found", "That phone isn't paired any more.")
             self._devices = kept
             self._write()
+
+    def has_code(self) -> bool:
+        """One is on someone's screen just now."""
+        with self._lock:
+            return self._code is not None and self.clock() <= self._code[1]
 
     def remove_of(self, account: str) -> None:
         """All that were paired with a code this account showed."""

@@ -21,6 +21,7 @@ test(`${SCREENS} ${PEOPLE} join with an invitation, add a thing, invite someone,
   await noSideways(page);
   await shot(page, info, "host-join");
   await page.getByRole("button", { name: "Join" }).click();
+  await expect(page.locator("#root")).toContainText("Add one item");
   await page.getByRole("button", { name: "Add one item" }).click();
   const adding = page.getByRole("dialog");
   await adding.getByLabel("Name", { exact: false }).first().fill("Blue umbrella");

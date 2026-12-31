@@ -193,7 +193,7 @@ class ItemIn(Exact):
     tags: list[str] = []
     aliases: list[str] = []
     color: str | None = None
-    notes: str | None = None
+    notes: str | None = Field(default=None, max_length=20_000)
     importance: str | None = None
     photo: str | None = None
     purchase: PurchaseIn | None = None
@@ -541,6 +541,7 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     data_dir = Path(data_dir or os.environ.get("LASTSEEN_DATA")
                     or Path(__file__).resolve().parents[2] / "data")
     world = World(data_dir)
+    world.hosted = bool(address)
     jobs = jobs_module.JobRunner(world)
 
     @asynccontextmanager
@@ -601,9 +602,11 @@ def create_app(data_dir: Path | None = None, web_dist: Path | None = None,
     async def _world(_: Request, exc: WorldWriteError):
         if isinstance(exc, WorldBusyError):
             return JSONResponse({"error": "busy", "detail": str(exc)}, 503)
-        return JSONResponse({"error": "world_write_failed",
-                             "detail": "The change couldn't be saved to the world repo. Nothing was changed.",
-                             "git": str(exc)}, 503)
+        body = {"error": "world_write_failed", "detail": "The change couldn't be saved to the world repo. Nothing was changed."}
+        if address:                                   # git's own words name the server's folders
+            log.error("lastseen: a change couldn't be saved: %s", exc)
+            return JSONResponse(body, 503)
+        return JSONResponse(body | {"git": str(exc)}, 503)
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, exc: RequestValidationError):

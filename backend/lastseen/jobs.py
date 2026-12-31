@@ -248,7 +248,7 @@ class JobRunner:
     def add(self, kind: str) -> None:
         """Do it when there's time. Nobody waits for it, so it's tried again if it fails."""
         if self._thread and self._thread.is_alive():
-            self._add(kind, {}, "clock")
+            self._add(kind, {"dry_run": False} if kind == "clean" else {}, "clock")
 
     def _add(self, kind: str, args: dict, by: str, answer: dict | None = None) -> dict:
         job = {"id": f"j_{secrets.token_hex(4)}", "kind": kind, "args": args, "by": by, "asked_at": iso(now()), "tries": 0}
@@ -416,6 +416,8 @@ class JobRunner:
                         and nightly_due(last, now()))
         if kind == "remind":
             return reminders.is_due(self.world.data_dir, last, self._started_at)
+        if kind == "clean":                 # by itself only on a server, where nobody can ask for it and space is counted (spec 065)
+            return getattr(self.world, "hosted", False) and nightly_due(last, now())
         return False
 
     @staticmethod

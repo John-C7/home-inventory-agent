@@ -2,7 +2,7 @@
 
 For several homes, each with its own people (spec 065). On your own computer nothing changes: `make api` is still all you need.
 
-**It isn't running anywhere yet.** You need three things that this repository can't bring: a small server with a disk that stays (1 GB of
+**It isn't running anywhere yet.** You need three things that this repository can't bring: a small server with a disk that stays (2 GB of
 memory is enough for a few homes), a name that points at it, and Docker on it.
 
 ```sh

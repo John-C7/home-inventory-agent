@@ -27,7 +27,7 @@ export function AccountSection() {
           void run("password", async () => {
             await api.post("/api/account/password", { old, new: fresh });
             setOld(""); setFresh("");
-            toast("You have a new password. Other browsers have to sign in again.");
+            toast("You have a new password. Other browsers have to sign in again. Phones stay paired.");
           });
         }}>
           <input type="text" autoComplete="username" value={me.login} readOnly hidden />

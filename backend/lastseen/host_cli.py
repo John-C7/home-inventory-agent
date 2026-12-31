@@ -8,6 +8,7 @@ import secrets
 import shutil
 import sys
 import tempfile
+import time
 from getpass import getpass
 from pathlib import Path
 
@@ -61,7 +62,9 @@ def _serve(args, folder: Path, address: str) -> None:
     if not address:
         sys.exit(f"Say how it's reached: --address https://home.example.com, or {ADDRESS}.")
     megabytes = os.environ.get(QUOTA, "")
-    for left in (folder / "tmp").iterdir():                 # by a server that was stopped halfway
+    for left in (folder / "tmp").iterdir():                 # by a server that was stopped halfway, not by a backup that runs now
+        if time.time() - left.stat().st_mtime < 24 * 3600:
+            continue
         shutil.rmtree(left, ignore_errors=True) if left.is_dir() else left.unlink(missing_ok=True)
     front = Front(folder, address, quota=int(megabytes) * 1024 ** 2 if megabytes.isdigit() else MOST)
     if front.web is None:

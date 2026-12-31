@@ -14,12 +14,13 @@ from PIL import Image
 from lastseen import accounts as accounts_module
 from lastseen import hosted
 from lastseen.accounts import DAY, INVITE_SECONDS, Accounts, check_password, hash_password
-from lastseen.backup import export_archive, restore_archive
+from lastseen.backup import BackupError, _clone, export_archive, restore_archive
 from lastseen.cli import main as cli
 from lastseen.errors import DomainError
 from lastseen.hosted import COOKIE, Front, Limit, network_of
 from lastseen.seed import seed
 from lastseen.service import World
+from lastseen.worldrepo import GIT_IDENTITY
 
 sc = pytest.mark.scenario
 ADDRESS = "https://home.example.com"
@@ -292,12 +293,12 @@ def test_too_much_is_refused(front, monkeypatch):
     assert a.post("/api/photos", content=b"x" * 200_001).status_code == 413
 
     def drip():
-        for _ in range(30):
-            yield b"x" * 10_000
+        yield b"x" * 10
     r = a.post("/api/items", content=drip(), headers={"Content-Type": "application/json"})      # doesn't say how long it is
-    assert r.status_code >= 400
+    assert (r.status_code, r.json()["error"]) == (411, "length_required")
     front.quota = 0
     assert a.post("/api/photos", content=b"x" * 150_000).json()["error"] == "home_full"
+    front.quota = front.homes.take(front.accounts.by_login("sam")["home"]).used() - 1
     assert a.post("/api/items", json={"name": "Small"}).status_code == 201
 
 
@@ -427,3 +428,108 @@ def test_local_is_as_it_was(client):
     code = "import sys, lastseen.main; print('lastseen.hosted' in sys.modules)"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env={"LASTSEEN_DATA": str(client.app.state.world.data_dir), "PATH": "/usr/bin:/bin"})
     assert out.stdout.strip() == "False", out.stderr
+
+
+# ── what the review found ───────────────────────────────────────────────────
+def _held(front, person, path, body: bytes, before_the_rest, **headers):
+    """A request whose body arrives in two halves, with something happening in between."""
+    import anyio
+    sent, parts = [], [body[:5], body[5:]]
+    cookie = "; ".join(f"{k}={v}" for k, v in person.cookies.items())
+    scope = {"type": "http", "method": "POST", "path": path, "raw_path": path.encode(), "query_string": b"", "scheme": "https", "http_version": "1.1",
+             "client": ("127.0.0.1", 1), "server": ("home.example.com", 443), "root_path": "",
+             "headers": [(b"host", b"home.example.com"), (b"cookie", cookie.encode()), (b"x-lastseen", b"1"), (b"content-type", b"application/json"),
+                         (b"content-length", str(len(body)).encode()), *((k.encode(), v.encode()) for k, v in headers.items())]}
+
+    async def receive():
+        if not parts:
+            await anyio.sleep_forever()
+        if len(parts) == 1:
+            await anyio.to_thread.run_sync(before_the_rest)
+        part = parts.pop(0)
+        return {"type": "http.request", "body": part, "more_body": bool(parts)}
+
+    async def send(m):
+        sent.append(m)
+    anyio.run(front, scope, receive, send)
+    return sent[0]["status"], b"".join(m.get("body", b"") for m in sent[1:])
+
+
+@sc("SC-065-05")
+def test_what_a_removed_person_began_does_not_let_them_back(front):
+    a = join(front, "sam")
+    b = join(front, "kim", code=a.post("/api/account/invites").json()["code"])
+    who = b.get("/api/account").json()["id"]
+    status, body = _held(front, b, "/api/devices/code", b'{"a": 1234567}', lambda: a.delete(f"/api/account/people/{who}"), **{"x-lastseen-op": "o" * 20})
+    assert status == 201                                                                        # it was theirs to ask when they asked
+    r = browser(front).post("/api/devices/pair", json={"code": json.loads(body)["code"], "name": "P", "app": True})
+    assert r.status_code == 403 and a.get("/api/devices").json()["devices"] == []
+    c = join(front, "eve", code=a.post("/api/account/invites").json()["code"])
+    p = phone(front, c)
+    front.accounts.remove(front.accounts.by_login("sam")["home"], front.accounts.by_login("eve")["id"])      # and their phones couldn't be removed just then
+    assert p.get("/api/changes").status_code == 401
+
+
+@sc("SC-065-03")
+def test_a_backup_with_a_link_in_it_is_refused(tmp_path):
+    w = World(tmp_path / "mine")
+    w.create_item({"name": "Lamp"})
+    git = lambda *a: subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@x", *a], cwd=tmp_path / "mine" / "world", check=True, capture_output=True, text=True)      # noqa: E731
+    w.store.close()
+    git("config", "core.symlinks", "true")
+    (tmp_path / "mine" / "world" / "items" / "theirs.yaml").symlink_to("/etc/hostname")
+    git("add", "-A"), git("commit", "-qm", "item: add Theirs")
+    bundle = tmp_path / "w.bundle"
+    git("bundle", "create", str(bundle), "--all")
+    with pytest.raises(BackupError, match="plain file"):
+        _clone(bundle, tmp_path / "there")
+    assert not list((tmp_path / "there").glob("items/*"))
+    assert "core.symlinks=false" in GIT_IDENTITY                                                # and an older commit can't bring one back either
+
+
+@sc("SC-065-04")
+def test_a_small_file_cannot_take_all_the_memory(front):
+    a = join(front, "sam")
+    bomb = io.BytesIO()
+    Image.new("1", (13_000, 13_000)).save(bomb, "PNG")
+    for path in ("/api/photos", "/api/closet/digitise"):
+        r = a.post(path, files={"file": ("p.png", bomb.getvalue(), "image/png")})
+        assert (r.status_code, r.json()["error"]) == (413, "photo_too_large")
+    big = io.BytesIO()
+    Image.new("RGB", (9_000, 6_000), "red").save(big, "JPEG")
+    assert max(a.post("/api/photos", files={"file": ("p.jpg", big.getvalue(), "image/jpeg")}).json()[k] for k in ("width", "height")) == 2560
+    assert browser(front).post("/api/account/sign-in", content=b" " * 20_000).status_code == 413
+
+
+@sc("SC-065-07")
+def test_a_download_leaves_nothing_behind(front):
+    a = join(front, "sam")
+    a.post("/api/items", json={"name": "Umbrella"})
+    for headers in ({"Range": "bytes=zz"}, {"Range": "bytes=999999999-"}, {"Range": "bytes=0-10"}, {}):
+        r = a.get("/api/account/export", headers=headers)
+        assert r.status_code == 200 and r.content[:2] == b"\x1f\x8b"
+        assert not list((front.folder / "tmp").iterdir()) and not front._sending
+    front._sending.add(front.accounts.by_login("sam")["home"])
+    assert a.get("/api/account/export").status_code == 409
+
+
+@sc("SC-065-04")
+def test_what_git_says_stays_on_the_server(front):
+    a = join(front, "sam")
+    a.post("/api/items", json={"name": "Umbrella"})
+    world = front.homes.take(front.accounts.by_login("sam")["home"]).world
+
+    def fails(*_a, **_k):
+        from lastseen.worldrepo import WorldWriteError
+        raise WorldWriteError(f"fatal: {front.folder}/index.lock")
+    world.repo.transaction = fails
+    r = a.post("/api/items", json={"name": "Kite"})
+    assert r.status_code == 503 and str(front.folder) not in r.text
+
+
+@sc("SC-065-04")
+def test_photos_nothing_uses_go_by_themselves(front, client):
+    from lastseen.jobs import JobRunner
+    join(front, "sam").get("/api/items")
+    home = front.homes.take(front.accounts.by_login("sam")["home"])
+    assert home.jobs._due("clean", {}) and not JobRunner(client.app.state.world)._due("clean", {})
