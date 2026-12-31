@@ -19,6 +19,7 @@ import threading
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable
+from html.parser import HTMLParser
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -56,6 +57,32 @@ SECURITY = [
     (b"referrer-policy", b"no-referrer"), (b"x-frame-options", b"DENY"), (b"cross-origin-resource-policy", b"same-origin"),
     (b"permissions-policy", b"geolocation=(), microphone=()"),
 ]
+
+
+class _Scripts(HTMLParser):
+    found: list[str]
+    inside = False
+
+    def handle_starttag(self, tag, attrs):
+        self.inside = tag == "script" and "src" not in dict(attrs)
+        if self.inside:
+            self.found.append("")
+
+    def handle_data(self, data):
+        if self.inside:
+            self.found[-1] += data
+
+    def handle_endtag(self, tag):
+        self.inside = False
+
+
+def _inline_scripts(html: str) -> list[str]:
+    """The scripts written in our own page: the policy lets only these run."""
+    p = _Scripts()
+    p.found = []
+    p.feed(html)
+    p.close()
+    return p.found
 
 
 class Limit:
@@ -227,7 +254,7 @@ class Front:
             html = (dist / "index.html").read_text(encoding="utf-8")
             self.page = html.replace("<head>", '<head>\n    <meta name="lastseen-hosted" content="1" />', 1).encode()
             own = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(s.encode()).digest()).decode() + "'"
-                           for s in re.findall(r"<script>(.*?)</script>", html, re.S))
+                           for s in _inline_scripts(html))
             self.policy = (f"default-src 'self'; script-src 'self' {own}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
                            "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'").encode()
 
