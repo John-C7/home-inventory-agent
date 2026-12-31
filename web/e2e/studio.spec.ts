@@ -28,7 +28,7 @@ test("a pack goes out, its pictures come back to the right things, and Undo work
   await page.getByRole("button", { name: "Make the pack" }).click();
   await expect(page.locator(".studio-files img")).toHaveCount(2);
   await expect(page.getByRole("button", { name: "Save the 2 pictures" })).toBeEnabled();
-  await page.getByText("See the words").click();
+  await page.getByText("Show the prompt").click();
   await expect(page.locator(".studio-words")).toContainText(names[0]);
   await noSideways(page);
   await shot(page, info, "studio-pack");

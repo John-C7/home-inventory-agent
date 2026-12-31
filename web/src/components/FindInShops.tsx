@@ -22,9 +22,9 @@ export function FindInShops({ items, details, sheet = false }: { items: string[]
     try {
       const got = now ?? (await api.post<{ words: string }>("/api/products/words", { items, details, sheet })).words;
       setWords({ for: key, text: got });
-      await copyToClipboard(got, "Copying was refused. Select the words below and copy them.");
+      await copyToClipboard(got, "Copying was blocked. Select the prompt below and copy it.");
       setCopied(key);
-    } catch (e) { setProblem(e instanceof ApiError ? e.detail : e instanceof Error && e.name === "NotAllowedError" ? "Copying was refused. Select the words below and copy them." : errorText(e)); }
+    } catch (e) { setProblem(e instanceof ApiError ? e.detail : e instanceof Error && e.name === "NotAllowedError" ? "Copying was blocked. Select the prompt below and copy it." : errorText(e)); }
     finally { setBusy(""); }
   }
   async function read() {
@@ -34,7 +34,7 @@ export function FindInShops({ items, details, sheet = false }: { items: string[]
       const got = await api.post<{ found: ProductFind[]; missing: string[]; refused: number }>("/api/products/read", { items, text });
       const fresh = got.found.filter((f) => !f.have);
       setRows(fresh.map((find) => ({ find, keep: false })));
-      setSaid([got.missing.length && `Nothing good found for ${got.missing.join(", ")}.`, got.found.length > fresh.length && "The links you already have are left out.",
+      setSaid([got.missing.length && `No good match for ${got.missing.join(", ")}.`, got.found.length > fresh.length && "Links you already have are left out.",
         got.refused && `${got.refused} ${got.refused === 1 ? "line" : "lines"} couldn't be used.`].filter(Boolean).join(" "));
       if (fresh.length) setText("");
     } catch (e) { setProblem(e instanceof ApiError ? e.detail : errorText(e)); } finally { setBusy(""); }
@@ -54,19 +54,19 @@ export function FindInShops({ items, details, sheet = false }: { items: string[]
   return (
     <div className="find-shops">
       <ol className="small">
-        <li>Copy the words, and paste them {items.length === 1 ? "with its photo" : "in the chat that has the photos"}.</li>
-        <li>Copy the whole answer, and paste it here.</li>
+        <li>Copy the prompt and paste it {items.length === 1 ? "into a chat, with its photo" : "into the chat that has the photos"}.</li>
+        <li>Copy the whole answer and paste it below.</li>
       </ol>
-      <div className="row"><Button busy={busy === "words"} onClick={() => void copy()}>{copied === key ? "Copied" : "Copy the search words"}</Button></div>
-      {now && <details><summary>See the words</summary><pre className="studio-words">{now}</pre></details>}
-      <label className="field" htmlFor={id}><span>The answer</span>
+      <div className="row"><Button busy={busy === "words"} onClick={() => void copy()}>{copied === key ? "Copied" : "Copy the prompt"}</Button></div>
+      {now && <details><summary>Show the prompt</summary><pre className="studio-words">{now}</pre></details>}
+      <label className="field" htmlFor={id}><span>Its answer</span>
         <textarea id={id} className="input studio-code" rows={3} spellCheck={false} placeholder={'{"id": "ls…'} value={text} onChange={(e) => setText(e.target.value)} /></label>
-      <div className="row"><Button busy={busy === "read"} disabled={!text.trim()} hint="Paste the answer first" onClick={() => void read()}>Read the answer</Button></div>
+      <div className="row"><Button busy={busy === "read"} disabled={!text.trim()} hint="Paste its answer first" onClick={() => void read()}>Show the results</Button></div>
       {problem && <p className="error small" role="alert">{problem}</p>}
       {said && <p className="small" role="status">{said}</p>}
       {rows.length > 0 && (
         <>
-          <p className="small">Open each page and look before you keep it. AI apps sometimes make addresses up.</p>
+          <p className="small">Open each page before you keep it: AI apps sometimes invent links.</p>
           <ul className="find-rows">{rows.map(({ find: f, keep: on }, n) => {
             const fills = [f.brand && `brand ${f.brand}`, f.model && `model ${f.model}`, f.code && `code ${f.code}`].filter(Boolean).join(", ");
             return (
@@ -74,11 +74,11 @@ export function FindInShops({ items, details, sheet = false }: { items: string[]
                 <label className="check"><input type="checkbox" checked={on} aria-label={`Keep ${shopOf(f.link.url)} for ${f.name}`}
                   onChange={(e) => setRows((rs) => rs.map((r, i) => (i === n ? { ...r, keep: e.target.checked } : r)))} />
                   <span><b>{f.name}</b> {f.similar && <Pill tone="warn">similar</Pill>}<br />{f.link.title ?? shopOf(f.link.url)}
-                    <span className="muted small"> · {shopOf(f.link.url)}{fills && `. Fills in ${fills}`}</span></span></label>
+                    <span className="muted small"> · {shopOf(f.link.url)}{fills && `. Also adds ${fills}`}</span></span></label>
                 <a className="btn btn-small" href={f.link.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${shopOf(f.link.url)} for ${f.name}`}>Open</a>
               </li>);
           })}</ul>
-          <div className="form-actions"><Button variant="primary" busy={busy === "keep"} disabled={!keep.length} hint="Tick the ones that are right" onClick={() => void accept()}>
+          <div className="form-actions"><Button variant="primary" busy={busy === "keep"} disabled={!keep.length} hint="Tick the correct ones first" onClick={() => void accept()}>
             {keep.length > 1 ? `Keep ${keep.length} links` : "Keep the link"}</Button></div>
         </>)}
     </div>

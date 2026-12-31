@@ -172,7 +172,7 @@ function Pack({ pack, things, open, onWaiting }: { pack: StudioPack; things: Stu
   useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), []);
 
   async function copy(text: string, what: string) {
-    try { await navigator.clipboard.writeText(text); setCopied(what); } catch { setCopied(""); setProblem("Copying was refused. Select the words below and copy them."); }
+    try { await navigator.clipboard.writeText(text); setCopied(what); } catch { setCopied(""); setProblem("Copying was blocked. Select the prompt below and copy it."); }
   }
   function save() {
     for (const f of files ?? []) {
@@ -277,12 +277,12 @@ function Pack({ pack, things, open, onWaiting }: { pack: StudioPack; things: Stu
         <div className="row">
           {canShare && <Button variant="primary" onClick={() => void share()}>Share pictures and words</Button>}
           <Button variant={canShare ? undefined : "primary"} disabled={!files} hint="Still making the pictures" onClick={save}>Save {pack.files.length === 1 ? "the picture" : `the ${pack.files.length} pictures`}</Button>
-          <Button onClick={() => void copy(pack.instructions, "words")}>{copied === "words" ? "Copied" : "Copy the words"}</Button>
+          <Button onClick={() => void copy(pack.instructions, "words")}>{copied === "words" ? "Copied" : "Copy the prompt"}</Button>
           {pack.files.length > 1 && <a className="btn btn-ghost" href={pack.zip} download>As one zip</a>}
         </div>
-        <p className="small">Attach the pictures in {APPS[pack.app].map((a, i) => <span key={a.name}>{i ? " or " : ""}<a href={a.url} target="_blank" rel="noreferrer">{a.name}</a></span>)}, paste the words, and {claude ? "download the file it makes, or copy its code" : "save what it makes"}.</p>
+        <p className="small">Attach the pictures in {APPS[pack.app].map((a, i) => <span key={a.name}>{i ? " or " : ""}<a href={a.url} target="_blank" rel="noreferrer">{a.name}</a></span>)}, paste the prompt, and {claude ? "download the file it makes, or copy its code" : "save what it makes"}.</p>
         <p className="muted small">lastseen sends nothing itself. What you attach goes to that app, under its own privacy rules.{claude && " Four drawings take it a few minutes and use more of your plan than a chat does."}</p>
-        <details><summary>See the words</summary><pre className="studio-words">{pack.instructions}</pre></details>
+        <details><summary>Show the prompt</summary><pre className="studio-words">{pack.instructions}</pre></details>
         {problem && <p className="error small" role="alert">{problem}</p>}
       </section>
 

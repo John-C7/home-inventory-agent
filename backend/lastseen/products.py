@@ -101,23 +101,23 @@ def words(rows: list[dict], sheet: bool = False) -> str:
         what = r["name"] + (f" ({colour})" if colour and colour.lower() not in r["name"].lower() else "")
         lines.append(f"{n}. id ls{r['tag']}: {what}" + (f"; {r['about']}" if r.get("about") else ""))
     shown = [r for r in rows if r.get("photo")]
-    where = ("There's no photo, so go by the words." if not shown else "Its photo is in this chat." if one
-             else "They're on one picture in this chat, in this order: top left, top right, bottom left, bottom right." if sheet
+    where = ("There is no photo, so use the description." if not shown else "Its photo is in this chat." if one
+             else "They are in one picture in this chat, in this order: top left, top right, bottom left, bottom right." if sheet
              else "Their photos are in this chat, in this order." if len(shown) == len(rows)
              else "The photos in this chat are, in this order: " + ", ".join(r["name"] for r in shown) + ".")
-    look = ("- Start from the photo: logo, label, lettering, stitching, sole, buttons, shape. Then search by brand, model or code, and by what you see.\n" if shown
+    look = ("- Start with the photo: logo, label, lettering, stitching, sole, buttons and shape. Then search by brand, model or code, and by what you see.\n" if shown
             else "- Search by brand, model or code, and by the name and colour.\n")
     return (f"Search the web for {'this thing' if one else f'these {len(rows)} things'} I own, so I can buy {'it' if one else 'them'} again or show a friend. "
             f"{where}\n\n" + "\n".join(lines) + "\n\n"
-            "How to look\n"
+            "How to search\n"
             f"{look}"
-            "- Prefer the brand's own product page, then a shop that has it now.\n"
-            '- "same" only if you\'re sure that it is this very product in this colour. "similar" if you\'re not sure, or it isn\'t sold any more and this is the '
-            'closest. "none" if you find nothing good: that\'s better than a guess.\n'
-            "- Give only an address that you opened in this search. Never write one from memory.\n\n"
-            "What to give me\n"
-            f"One code block with one line for each thing, up to three lines if there are good choices, exactly in this form, and leave empty what you don't know:\n{_FORM}\n"
-            "After it, one short sentence for each thing: what made you sure.")
+            "- Prefer the brand's own product page, then a shop that has it in stock.\n"
+            '- Use "same" only when you are sure it is this exact product in this colour. Use "similar" when you are unsure, or when it is no longer sold and this is the '
+            'closest match. Use "none" when nothing fits: that is better than a guess.\n'
+            "- Give only links that you opened during this search. Never write one from memory.\n\n"
+            "Your answer\n"
+            f"One code block with one line per thing, or up to three if there are several good matches. Use exactly this form, and leave unknown values empty:\n{_FORM}\n"
+            "Below it, one short sentence per thing on what convinced you.")
 
 
 def _objects(text: str) -> list[dict]:

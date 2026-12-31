@@ -94,7 +94,7 @@ def test_the_search_words(world, shoes):
     told = world.product_words({"items": [shoes], "details": True})["words"]
     assert "Adidas" in told and "Asha" not in told and "4321" not in told
     # What it says about the photos is so.
-    assert "There's no photo" in plain and "Start from the photo" not in plain
+    assert "There is no photo" in plain and "Start with the photo" not in plain
     a, b = add(world, WEAR[:2])
     assert "Its photo is in this chat" in world.product_words({"items": [a]})["words"]
     assert "in this order." in world.product_words({"items": [a, b]})["words"] and "top left" in world.product_words({"items": [a, b], "sheet": True})["words"]

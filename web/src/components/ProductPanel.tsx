@@ -126,13 +126,13 @@ function FindDialog({ item, onClose }: { item: Item; onClose: () => void }) {
     } catch (e) { fail(e, save); } finally { setBusy(false); }
   }
   return (
-    <Dialog open wide title={`Find ${item.name} in shops`} onClose={onClose} lead="lastseen looks nothing up itself. Search yourself, or let your own AI app do it.">
+    <Dialog open wide title={`Find ${item.name} in shops`} onClose={onClose} lead="Search the web yourself, or let your AI app do it.">
       <div className="form">
-        <div><a className="btn" href={searchUrl(item)} target="_blank" rel="noopener noreferrer">Search the web for it</a></div>
-        <h3>Or ask your AI app</h3>
-        <p className="small">Gemini, ChatGPT or Claude, with web search on. What you paste goes to that app, under its own privacy rules.</p>
+        <div><a className="btn" href={searchUrl(item)} target="_blank" rel="noopener noreferrer">Search the web</a></div>
+        <h3>Ask your AI app</h3>
+        <p className="small">Use Gemini, ChatGPT or Claude with web search on. What you paste there follows that app's privacy rules.</p>
         {(item.photo || item.cutout) && <div className="row"><Button busy={busy} onClick={() => void save()}>Save its photo</Button>
-          {whole && <span className="small muted">It's the whole photo, with the room in it.</span>}</div>}
+          {whole && <span className="small muted">This is the whole photo, including the room.</span>}</div>}
         {known && <label className="check"><input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} />
           <span className="check-words">Include product details <span className="muted small">Brand, model, material and code. Never where it is or what you paid.</span></span></label>}
         <FindInShops items={[item.id]} details={details} />

@@ -65,14 +65,14 @@ test("SC-067-08 details while adding, buy again, share, a pack that names it, an
   // your own AI app looks, by hand
   await product.getByRole("button", { name: "Find it in shops…" }).click();
   const find = page.getByRole("dialog");
-  await expect(find.getByRole("link", { name: "Search the web for it" })).toHaveAttribute("href", /google\.com\/search\?q=Adidas/);
-  await find.getByRole("button", { name: "Copy the search words" }).click();
-  await find.getByText("See the words").click();
+  await expect(find.getByRole("link", { name: "Search the web" })).toHaveAttribute("href", /google\.com\/search\?q=Adidas/);
+  await find.getByRole("button", { name: "Copy the prompt" }).click();
+  await find.getByText("Show the prompt").click();
   const words = (await find.locator(".studio-words").textContent())!, tag = /id (ls[0-9a-f]{7}): /.exec(words)![1];
   expect(words).not.toContain("Adidas");
   const row = (more: object) => JSON.stringify({ id: tag, match: "same", title: "Samba OG", brand: "Adidas", model: "Samba OG", code: "B75806", url: "https://brand.example.com/samba-og", ...more });
-  await find.getByLabel("The answer").fill(`Here you are:\n\`\`\`json\n${row({})}\n${row({ match: "similar", url: "https://third.example.com/a" })}\n${row({ url: "javascript:alert(1)" })}\n\`\`\``);
-  await find.getByRole("button", { name: "Read the answer" }).click();
+  await find.getByLabel("Its answer").fill(`Here you are:\n\`\`\`json\n${row({})}\n${row({ match: "similar", url: "https://third.example.com/a" })}\n${row({ url: "javascript:alert(1)" })}\n\`\`\``);
+  await find.getByRole("button", { name: "Show the results" }).click();
   await expect(find.getByRole("status")).toContainText("1 line couldn't be used");
   const keep = find.getByLabel(`Keep brand.example.com for ${name}`);
   await expect(keep).not.toBeChecked();
@@ -97,7 +97,7 @@ test("SC-067-08 details while adding, buy again, share, a pack that names it, an
   await box.check();
   await shot(page, info, "studio-details");
   await page.getByRole("button", { name: "Make the pack" }).click();
-  await page.getByText("See the words").click();
+  await page.getByText("Show the prompt").click();
   await expect(page.locator(".studio-words")).toContainText("Lumen Plain 5");
   await expect(page.getByRole("heading", { name: /3\. Find it in shops/ })).toBeVisible();
   await noSideways(page);
