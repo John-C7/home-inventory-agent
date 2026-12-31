@@ -32,7 +32,7 @@ export function groupClothes(garments: Garment[]): Group[] {
   const groups = new Map<string, Group>();
   for (const g of garments) {
     const id = g.item.category;
-    const group = groups.get(id) ?? { id, name: g.item.category_path.slice(1).join(" › ") || "Other clothes", garments: [] };
+    const group = groups.get(id) ?? { id, name: g.item.category_path.slice(1).join(" › ") || (g.item.category_path[0] === "Clothing" ? "Other clothes" : g.item.category_path[0] ?? "Other"), garments: [] };
     group.garments.push(g);
     groups.set(id, group);
   }

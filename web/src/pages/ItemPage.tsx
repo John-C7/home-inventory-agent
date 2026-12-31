@@ -13,6 +13,7 @@ import { PlacePicker } from "../components/PlacePicker";
 import { Button, CategorySelect, Count, ErrorState, Icon, InlineText, LikelyBars, Mono, Pill, Saved, Skeleton, heatStep, type Tone } from "../components/ui";
 import { ago, CHANGE_LABEL, day, daysAgo, findPlace, money, SOURCE_LABEL, when } from "../format";
 import { answerPlan, checkedWords, touchedWords } from "../lib/answer";
+import { collectionWords } from "../lib/catalog";
 import { archivedDone, placeWords } from "../lib/copy";
 import { eligibleTargetContainers } from "../lib/itemsFilter";
 import { cameFromApp, useTitle } from "../lib/route";
@@ -106,8 +107,13 @@ export function ItemPage({ id }: { id: string }) {
         await patch({ photo: d.photo, wardrobe: { ...(it!.wardrobe ?? blank), picture: d.picture } }, said, "photo");
         return;
       }
+      if (it!.in_collection === "desk") {
+        const d = await api.post<Digitised>("/api/closet/digitise?collection=desk", form);
+        await patch({ photo: d.photo, picture: d.picture }, said, "photo");
+        return;
+      }
       const { sha } = await api.post<{ sha: string }>("/api/photos", form);
-      await patch({ photo: sha }, said, "photo");
+      await patch({ photo: sha, ...(it!.picture ? { picture: null } : {}) }, said, "photo");
     });
   }
 
@@ -139,7 +145,7 @@ export function ItemPage({ id }: { id: string }) {
       {back}
       <header className="item-head">
         <div className="item-head-main">
-          <p className="crumb">{it.category_path.join(" › ")}{it.tag && <> · <span className="plate-tag" title="This garment's tag in the wardrobe">{it.tag}</span></>}{it.archived && <> · <Pill tone="warn">archived</Pill></>}</p>
+          <p className="crumb">{it.category_path.join(" › ")}{it.tag && <> · <span className="plate-tag" title="Its tag in the catalog: type it in a search box to find it">{it.tag}</span></>}{it.in_collection && <> · <a href={collectionWords(it.in_collection).hash}>{collectionWords(it.in_collection).name}</a></>}{it.archived && <> · <Pill tone="warn">archived</Pill></>}</p>
           <div className="title-line">
             <InlineText value={it.name} label={`Rename ${it.name}`} required maxLength={80} inputClassName="title-input"
               onSave={(next) => patch({ name: next }, `Renamed ${it.name} to ${next}`, "name")}>
@@ -151,7 +157,7 @@ export function ItemPage({ id }: { id: string }) {
           <DetailsLine brand={it.brand} model={it.model} color={it.color} saved={saved === "line"}
             onSave={(next) => patch(next, `Saved the details of ${it.name}`, "line")} />
         </div>
-        {it.wardrobe?.picture ? <img className="thumb cutout" src={`/api/photos/${it.wardrobe.picture}`} alt="" />
+        {it.cutout ? <img className="thumb cutout" src={`/api/photos/${it.cutout}`} alt="" />
           : it.photo && <img className="thumb" src={`/api/photos/${it.photo}`} alt="" />}
       </header>
 
@@ -491,10 +497,21 @@ export function ItemPage({ id }: { id: string }) {
               <span>Photo <Saved show={saved === "photo"} /></span>
               <div className="photo-field">
                 <PhotoPick size="sm" busy={busy === "photo"} label={it.photo ? "Change photo" : "Add photo"} onPick={(f) => void upload(f)} />
-                {(it.photo || it.wardrobe?.picture) && <Button size="sm" variant="ghost" onClick={() => void patch({ photo: null, ...(it.wardrobe?.picture ? { wardrobe: { ...it.wardrobe, picture: null } } : {}) }, `Removed the photo of ${it.name}`, "photo")}>Remove</Button>}
+                {(it.photo || it.cutout) && <Button size="sm" variant="ghost" onClick={() => void patch({ photo: null, ...(it.picture ? { picture: null } : {}), ...(it.wardrobe?.picture ? { wardrobe: { ...it.wardrobe, picture: null } } : {}) }, `Removed the photo of ${it.name}`, "photo")}>Remove</Button>}
                 <span className="small muted">Location data is removed from photos.</span>
               </div>
             </div>
+            {!it.garment && (
+              <label className="field"><span>In the catalog <Saved show={saved === "collection"} /></span>
+                <select className="select" value={it.collection ?? ""} onChange={(e) => {
+                  const collection = e.target.value || null;
+                  void patch({ collection }, collection === "desk" ? `${it.name} is on the desk` : collection === "none" ? `${it.name} is off the desk` : `${it.name} goes by its category`, "collection");
+                }}>
+                  <option value="">By its category{!it.collection && (it.in_collection === "desk" ? " (on the desk)" : " (not in it)")}</option>
+                  <option value="desk">On the desk</option>
+                  <option value="none">Not on the desk</option>
+                </select></label>
+            )}
             <label className="field"><span>Other names</span>
               <input className="input" defaultValue={it.aliases.join(", ")} key={`a-${it.version.commit}`}
                 onKeyDown={blurOnEnter}

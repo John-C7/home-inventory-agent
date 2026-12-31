@@ -52,6 +52,8 @@ function page<P extends object>(load: () => Promise<React.ComponentType<P>>): Lo
   return Object.assign(LoadedPage, { load: get });
 }
 const AssistantPage = page(() => import("./pages/Assistant").then((m) => m.AssistantPage));
+const CatalogPage = page(() => import("./pages/Catalog").then((m) => m.CatalogPage));
+const CollectionPage = page(() => import("./pages/Collection").then((m) => m.CollectionPage));
 const CategoriesPage = page(() => import("./pages/Categories").then((m) => m.CategoriesPage));
 const EventsPage = page(() => import("./pages/Events").then((m) => m.EventsPage));
 const GetStartedPage = page(() => import("./pages/GetStarted").then((m) => m.GetStartedPage));
@@ -73,7 +75,7 @@ const WardrobePage = page(() => import("./pages/Wardrobe").then((m) => m.Wardrob
 
 /** Once Find has settled, fetch the pages people open next, one at a time, so opening them doesn't wait. */
 function warmUp(): () => void {
-  const next = [TodayPage.load, WardrobePage.load, MapPage.load, ItemsPage.load, ItemPage.load];
+  const next = [CatalogPage.load, TodayPage.load, WardrobePage.load, CollectionPage.load, MapPage.load, ItemsPage.load, ItemPage.load];
   let timer = 0;
   const step = () => { const load = next.shift(); if (load) void load().catch(() => undefined).then(() => { timer = window.setTimeout(step, 150); }); };
   timer = window.setTimeout(step, 1500);
@@ -285,6 +287,8 @@ function pageFor(route: Route, searchRef: React.RefObject<HTMLInputElement | nul
   else if (path === "#/" || path === "#") page = <FindPage key={nav} searchRef={searchRef} params={params} />;
   else if (path === "#/items") page = <ItemsPage key={nav} params={params} />;
   else if (path === "#/today") page = <TodayPage key={nav} params={params} />;
+  else if (path === "#/catalog") page = <CatalogPage key={nav} />;
+  else if (path === "#/shoes" || path === "#/desk") page = <CollectionPage key={nav} id={path === "#/shoes" ? "shoes" : "desk"} />;
   else if (path === "#/wardrobe") page = <WardrobePage key={nav} params={params} />;
   else if (path === "#/map") page = <MapPage key={nav} params={params} />;
   else if (path === "#/lists") page = <ListsPage key={nav} />;

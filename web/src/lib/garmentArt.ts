@@ -61,8 +61,10 @@ const WORDS: [RegExp, ArtKind][] = [
 ];
 const BY_CATEGORY: Record<string, ArtKind> = { tops: "tee", bottoms: "trousers", outerwear: "jacket", footwear: "sneaker" };
 
-/** Which drawing a garment gets: from its name, else from its category. */
-export function artFor(name: string, category?: string | null): ArtKind {
+/** What a garment's name, else its category, says to draw. Null: neither says. */
+export function garmentKind(name: string, category?: string | null): ArtKind | null {
   const text = name.toLowerCase();
-  return WORDS.find(([re]) => re.test(text))?.[1] ?? BY_CATEGORY[category ?? ""] ?? "hanger";
+  return WORDS.find(([re]) => re.test(text))?.[1] ?? BY_CATEGORY[category ?? ""] ?? null;
 }
+/** Which drawing a garment gets. */
+export const artFor = (name: string, category?: string | null): ArtKind => garmentKind(name, category) ?? "hanger";
