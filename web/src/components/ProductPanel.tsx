@@ -57,7 +57,8 @@ export function ProductPanel({ item }: { item: Item }) {
   }
   async function setCode(code: string) {
     const set = (to: string | null | undefined): Change => (now) => ({ ...(to && { code: to }), ...(now?.links && { links: now.links }) });
-    await save(set(tidy(code)), `Saved the product code of ${item.name}`, (was) => set(was?.code));
+    const to = tidy(code);
+    await save(set(to), `Saved the product code of ${item.name}`, (was) => (now) => ((now?.code ?? "") === (to ?? "") ? set(was?.code)(now) : now));
   }
   async function share() {
     const text = shareText(item);
@@ -82,7 +83,8 @@ export function ProductPanel({ item }: { item: Item }) {
             <span><a href={cleanUrl(l.url) ?? undefined} target="_blank" rel="noopener noreferrer">{l.title ?? shopOf(l.url)}</a>{l.title && <span className="muted small"> {shopOf(l.url)}</span>} {l.similar && <Pill tone="warn">similar</Pill>}</span>
             {!item.archived && <span className="row">
               <Button size="sm" variant="ghost" aria-label={l.similar ? `${shopOf(l.url)} has the very same one` : `${shopOf(l.url)} has only a similar one`}
-                onClick={() => void save((now) => put(now, { ...l, similar: !l.similar }), l.similar ? "Marked as the same product" : "Marked as similar", () => (now) => put(now, l))}>{l.similar ? "It's the same" : "Only similar"}</Button>
+                onClick={() => void save((now) => put(now, { ...l, similar: !l.similar }), l.similar ? "Marked as the same product" : "Marked as similar",
+              () => (now) => (now?.links?.some((x) => x.url === l.url) ? put(now, l) : now))}>{l.similar ? "It's the same" : "Only similar"}</Button>
               <Button size="sm" variant="ghost" aria-label={`Remove the link to ${shopOf(l.url)}`} onClick={() => void save((now) => without(now, l.url), `Removed the link to ${shopOf(l.url)}`, () => (now) => put(now, l))}>Remove</Button>
             </span>}
           </li>))}</ul>)}
