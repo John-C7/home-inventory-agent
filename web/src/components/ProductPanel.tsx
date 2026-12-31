@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../api";
 import { useApp } from "../app-context";
 import { cleanUrl, linkOf, MAX_LINKS, searchUrl, shareText, shopOf, withLink } from "../lib/product";
@@ -6,26 +6,30 @@ import { copyToClipboard } from "../lib/settings";
 import type { Item, Product, StudioPack } from "../types";
 import { FindInShops } from "./FindInShops";
 import { ScanCode } from "./ProductFields";
-import { Button, Dialog, Pill, Saved } from "./ui";
+import { Button, Dialog, Pill } from "./ui";
 
 /** Which product a thing is: buy it again, send it to a friend, and the links and code behind that (spec 067). */
-export function ProductPanel({ item, saved, patch }: { item: Item; saved: boolean; patch: (body: Record<string, unknown>, message: string, key: string, was: Record<string, unknown>) => Promise<boolean> }) {
-  const { toast, fail } = useApp();
+export function ProductPanel({ item }: { item: Item }) {
+  const { toast, fail, changed } = useApp();
   const [link, setLink] = useState(""), [problem, setProblem] = useState(""), [finding, setFinding] = useState(false);
   const p = item.product, links = p?.links ?? [], buy = linkOf(p);
-  // Saves go one after another, each on what the one before left: leaving the code field and pressing Add are two at once.
-  const latest = useRef(p ?? null), line = useRef<Promise<unknown>>(Promise.resolve()), [saving, setSaving] = useState(0);
-  useEffect(() => { if (!saving) latest.current = p ?? null; }, [p, saving]);
-  function save(change: (now: Product | null) => Product | null, message: string): Promise<boolean> {
-    setSaving((n) => n + 1);
-    const done = line.current.then(async () => {
-      const was = latest.current, next = change(was), product = next?.code || next?.links?.length ? next : null;
-      const ok = await patch({ product }, message, "product", { product: was });
-      if (ok) latest.current = product;
-      return ok;
-    }).finally(() => setSaving((n) => n - 1));
+  // One after another, each on what lastseen holds at that moment: leaving the code field and pressing Add are two at once, and what's on
+  // the page may be a moment old. So no button is switched off meanwhile: that would lose the press that left the field.
+  const line = useRef<Promise<unknown>>(Promise.resolve()), at = `/api/items/${encodeURIComponent(item.id)}`;
+  function inLine<T>(step: () => Promise<T>): Promise<T> {
+    const done = line.current.then(step);
     line.current = done.catch(() => undefined);
     return done;
+  }
+  async function save(change: (now: Product | null) => Product | null, message: string): Promise<boolean> {
+    try {
+      await inLine(async () => {
+        const was = (await api.get<Item>(at)).product ?? null, next = change(was);
+        await api.patch(at, { product: next?.code || next?.links?.length ? next : null });
+        changed(message, { scopes: ["items"], undo: { run: () => inLine(() => api.patch(at, { product: was })), done: `Put ${item.name} back as it was.`, scopes: ["items"] } });
+      });
+      return true;
+    } catch (e) { fail(e, () => save(change, message)); return false; }
   }
 
   async function add(text = link) {
@@ -49,7 +53,7 @@ export function ProductPanel({ item, saved, patch }: { item: Item; saved: boolea
 
   return (
     <section className="panel product-panel" aria-labelledby="product-title">
-      <h2 className="panel-title" id="product-title">The product <Saved show={saved} /></h2>
+      <h2 className="panel-title" id="product-title">The product</h2>
       <div className="row">
         {buy && <a className="btn btn-primary" href={buy} target="_blank" rel="noopener noreferrer">Buy again</a>}
         <Button onClick={() => void share()}>Share</Button>
@@ -60,9 +64,9 @@ export function ProductPanel({ item, saved, patch }: { item: Item; saved: boolea
           <li key={l.url}>
             <span><a href={cleanUrl(l.url) ?? undefined} target="_blank" rel="noopener noreferrer">{l.title ?? shopOf(l.url)}</a>{l.title && <span className="muted small"> {shopOf(l.url)}</span>} {l.similar && <Pill tone="warn">similar</Pill>}</span>
             {!item.archived && <span className="row">
-              <Button size="sm" variant="ghost" disabled={saving > 0} aria-label={l.similar ? `${shopOf(l.url)} has the very same one` : `${shopOf(l.url)} has only a similar one`}
+              <Button size="sm" variant="ghost" aria-label={l.similar ? `${shopOf(l.url)} has the very same one` : `${shopOf(l.url)} has only a similar one`}
                 onClick={() => void save((now) => withLink(now, { ...l, similar: !l.similar }), l.similar ? "Marked as the same product" : "Marked as similar")}>{l.similar ? "It's the same" : "Only similar"}</Button>
-              <Button size="sm" variant="ghost" disabled={saving > 0} aria-label={`Remove the link to ${shopOf(l.url)}`} onClick={() => void save((now) => ({ ...now, links: now?.links?.filter((x) => x.url !== l.url) }), `Removed the link to ${shopOf(l.url)}`)}>Remove</Button>
+              <Button size="sm" variant="ghost" aria-label={`Remove the link to ${shopOf(l.url)}`} onClick={() => void save((now) => ({ ...now, links: now?.links?.filter((x) => x.url !== l.url) }), `Removed the link to ${shopOf(l.url)}`)}>Remove</Button>
             </span>}
           </li>))}</ul>)}
       {!item.archived && (
@@ -71,7 +75,7 @@ export function ProductPanel({ item, saved, patch }: { item: Item; saved: boolea
             <label htmlFor="product-link">Shop link</label>
             <span className="product-add"><input id="product-link" className="input" inputMode="url" maxLength={2000} placeholder="https://…" autoCapitalize="none" spellCheck={false}
               value={link} onChange={(e) => { setLink(e.target.value); setProblem(""); }} aria-describedby={problem ? "product-problem" : undefined} />
-              <Button type="submit" busy={saving > 0} disabled={!link.trim()}>Add</Button></span>
+              <Button type="submit" disabled={!link.trim()}>Add</Button></span>
             {problem && <p id="product-problem" className="error small" role="alert">{problem}</p>}
           </form>
           <div className="field">

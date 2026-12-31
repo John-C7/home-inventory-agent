@@ -34,6 +34,21 @@ test("SC-067-08 details while adding, buy again, share, a pack that names it, an
   await product.getByRole("button", { name: "other.example.org has only a similar one" }).click();
   await expect(product.getByLabel("Product code")).toHaveValue("B75806-2");
   await expect(product.getByText("similar", { exact: true })).toBeVisible();
+  // Two at once, on a page that hasn't caught up: the second may not bring the first back.
+  const labels = ["Remove the link to other.example.org", "Remove the link to extra.example.net"];
+  await product.getByLabel("Shop link").fill("extra.example.net/x");
+  await product.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(product.getByRole("button", { name: labels[1] })).toBeEnabled();
+  await page.route("**/api/items/*", async (route) => { if (route.request().method() === "GET") await new Promise((r) => setTimeout(r, 400)); await route.continue(); });
+  await product.getByRole("button", { name: labels[1] }).click();
+  await product.getByLabel("Product code").fill("B75806-3");
+  await product.getByLabel("Product code").press("Enter");
+  await expect(product.getByRole("button", { name: labels[1] })).toHaveCount(0);
+  await page.unroute("**/api/items/*");
+  await page.reload();
+  await expect(product.getByLabel("Product code")).toHaveValue("B75806-3");
+  await expect(product.getByRole("button", { name: labels[1] })).toHaveCount(0);
+  await expect(product.getByRole("button", { name: labels[0] })).toBeVisible();
   await noSideways(page);
   await product.scrollIntoViewIfNeeded();
   await shot(page, info, "product-panel");

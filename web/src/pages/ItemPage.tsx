@@ -79,9 +79,9 @@ export function ItemPage({ id }: { id: string }) {
 
   /** An edit, with Undo that puts the old values back (they're on screen already; spec 028), and "Saved"
    * next to the field for two seconds (spec 029). Resolves true when it saved. */
-  async function patch(body: Record<string, unknown>, message: string, key = "", was?: Record<string, unknown>): Promise<boolean> {
+  async function patch(body: Record<string, unknown>, message: string, key = ""): Promise<boolean> {
     const current = it as unknown as Record<string, unknown>;
-    const before = was ?? Object.fromEntries(Object.keys(body).map((k) => [k, current[k] ?? null]));
+    const before = Object.fromEntries(Object.keys(body).map((k) => [k, current[k] ?? null]));
     try {
       const r = await api.patch<{ commit: string | null }>(`/api/items/${id}`, body);
       changed(message, { scopes: ["items"], undo: r.commit ? undoPatch(id, before, it!.name) : undefined });
@@ -92,7 +92,7 @@ export function ItemPage({ id }: { id: string }) {
       }
       return true;
     } catch (e) {
-      fail(e, () => patch(body, message, key, was));
+      fail(e, () => patch(body, message, key));
       return false;
     }
   }
@@ -237,7 +237,7 @@ export function ItemPage({ id }: { id: string }) {
         </section>
       </div>
 
-      <ProductPanel key={it.id} item={it} saved={saved === "product"} patch={patch} />
+      <ProductPanel key={it.id} item={it} />
 
       {usage.data && (it.garment || usage.data.total > 0 || showUsage
         ? <UsagePanel u={usage.data} garment={it.garment} />
