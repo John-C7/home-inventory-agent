@@ -21,8 +21,9 @@ from . import locator, search, taxonomy
 from .belongings import BelongingsMixin, check_person_name
 from .bulk import BulkMixin
 from .cache import WorldCache
-from .closet import garment_tag
+from .closet import garment_tag, picture_of, versions_of
 from .changes import ChangesMixin
+from .catalog import CatalogMixin
 from .context import ContextMixin
 from .digitise import DigitiseMixin
 from .errors import DomainError
@@ -59,12 +60,14 @@ UNUSED_DAYS = 60
 PROTECTED_LOCATIONS = {"home", locator.ELSEWHERE}
 BEHAVIOUR_KEYS = ("stickiness_hours", "search_recall", "slot", "wash_after_wears")
 ITEM_KEYS = ["id", "name", "brand", "model", "category", "category_source", "home", "owner", "tags", "aliases",
-             "color", "importance", "pinned", "notes", "purchase", "wardrobe",
+             "color", "importance", "pinned", "notes", "purchase", "wardrobe", "collection", "picture", "pictures",
              "is_container", "container", "inventory", "photo", "created_at", "archived", "last_seen"]
 # Left out of the YAML file while empty, so files written before the key existed don't change. `pinned`
 # (spec 030) is `true` or left out; in the projection it's `true` or `null`. `home` (a place id) and `owner` (a
 # person's id; none means it's yours) are spec 034's. `is_container`, `container`, `inventory` are spec 051's.
-OPTIONAL_ITEM_KEYS = {"purchase", "wardrobe", "pinned", "home", "owner", "is_container", "container", "inventory"}
+# `collection` (desk or none) and `picture` (the picture shown: the cut-out of a thing
+# that isn't clothing, or the version you chose) and `pictures` (versions made of it) are spec 062's.
+OPTIONAL_ITEM_KEYS = {"purchase", "wardrobe", "collection", "picture", "pictures", "pinned", "home", "owner", "is_container", "container", "inventory"}
 RECENT_ITEMS = 8
 # A bare place name ("bag") keeps only things it names itself, not things that are there (the place card
 # lists those) or whose category merely lists the word as a keyword (Sports: "bag") (spec 030).
@@ -180,7 +183,7 @@ def _wardrobe(value) -> dict | None:
 
 class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, HistoryMixin, EventsMixin,
             PlaceViewMixin, UndoMixin, LostModeMixin, BelongingsMixin, BulkMixin, ContextMixin, InventoryMixin, ReportMixin,
-            DigitiseMixin, StorageMixin, ChangesMixin, SaveGateMixin):
+            DigitiseMixin, CatalogMixin, StorageMixin, ChangesMixin, SaveGateMixin):
     def __init__(self, data_dir: Path):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -1031,7 +1034,8 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             "home": home, "owner": None, "tags": _norm_list(data.get("tags")), "aliases": _norm_list(data.get("aliases")),
             "color": _clean(data.get("color")), "importance": importance, "pinned": None,
             "notes": _clean(data.get("notes")), "purchase": _purchase(data.get("purchase")),
-            "wardrobe": _wardrobe(data.get("wardrobe")), "is_container": is_container,
+            "wardrobe": _wardrobe(data.get("wardrobe")), "collection": self._collection_value(data.get("collection")),
+            "picture": data.get("picture") or None, "pictures": None, "is_container": is_container,
             "container": container_id, "inventory": inventory_doc,
             "photo": data.get("photo") or None,
             "created_at": iso(when or now()), "archived": False, "last_seen": None,
@@ -1039,6 +1043,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         self._check_photo(doc["photo"])
         self._check_photo((doc["purchase"] or {}).get("receipt_ref"))
         self._check_photo((doc["wardrobe"] or {}).get("picture"))
+        self._check_photo(doc["picture"])
         if first:
             # The item and its first sighting are one commit, the ADR-0007 way: the item file is
             # written once, with its last_seen, next to the sightings line.
@@ -1056,6 +1061,7 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         if was:
             self._check_clash(doc, patch, was)
         changed = []
+        old_pictures = (doc.get("photo"), (doc.get("wardrobe") or {}).get("picture"))
         for key in ("name", "brand", "model", "color", "notes"):
             if key in patch and _clean(patch[key]) != doc.get(key):
                 doc[key] = _clean(patch[key])
@@ -1107,6 +1113,16 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
             self._check_photo(patch["photo"])
             doc["photo"] = patch["photo"] or None
             changed.append("photo")
+        if "picture" in patch and (patch["picture"] or None) != doc.get("picture"):       # spec 062
+            self._check_photo(patch["picture"])
+            doc["picture"] = patch["picture"] or None
+            changed.append("picture")
+        elif ("photo" in changed or "wardrobe" in changed) and (doc.get("pictures") or doc.get("picture")) and self.is_garment(doc["category"]) \
+                and (doc.get("photo"), (doc.get("wardrobe") or {}).get("picture")) != old_pictures:
+            doc["picture"] = None               # a new photo of it: the version chosen before was of the old one
+        if "collection" in patch and self._collection_value(patch["collection"]) != doc.get("collection"):
+            doc["collection"] = self._collection_value(patch["collection"])
+            changed.append("collection")
         for key, check in (("home", self._home_value), ("owner", self._owner_value)):     # spec 034
             if key in patch:
                 value = check(patch[key])
@@ -1545,7 +1561,8 @@ class World(PlanMixin, UsageMixin, WardrobeMixin, ListsMixin, QuickMixin, Histor
         contents_count = (ev.get("contents_counts") or {}).get(doc["id"], 0) if doc.get("is_container") else 0
         return {
             **item_doc(doc),
-            "tag": garment_tag(doc["id"]) if self.is_garment(doc["category"]) else None,
+            "tag": garment_tag(doc["id"]) if self.collection_of(doc) else None,
+            "in_collection": self.collection_of(doc), "cutout": picture_of(doc), "versions": versions_of(doc),
             "category_path": self.category_path(doc["category"]),
             "garment": self.is_garment(doc["category"]),
             "location": self.location_view(last["location"]) if last else None,

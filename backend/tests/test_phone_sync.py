@@ -1,6 +1,7 @@
 """Spec 060: a change sent twice is saved once, a phone can ask what changed, and an edit can't quietly undo someone else's."""
 import json
 import threading
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,6 +9,7 @@ from fastapi.testclient import TestClient
 from lastseen import phone_api
 from lastseen.api import create_app
 from lastseen.service import World
+from lastseen.util import iso, now
 
 from .conftest import app_client
 
@@ -261,8 +263,9 @@ def test_two_edits_queued_on_one_phone_follow_each_other(client, world, tmp_path
 @sc("SC-060-06")
 def test_what_happened_last_is_where_a_thing_is(client, world):
     """Changes from a phone arrive late. When they happened comes along, for every call it can queue."""
-    see(client, None, location="office", seen_at="2026-12-28T18:00:00+00:00")
-    early, lid = "2026-12-28T12:00:00+00:00", client.get("/api/lists").json()[0]["id"]
+    late, early = (iso(now() + timedelta(minutes=m)) for m in (-1, -2))        # after everything in the sample, whatever the day
+    see(client, None, location="office", seen_at=late)
+    lid = client.get("/api/lists").json()[0]["id"]
     client.patch(f"/api/lists/{lid}", json={"items": ["wallet"], "target": "bag"})
     sent = [("/api/sightings", {"item": "wallet", "location": "bag", "seen_at": early}),
             ("/api/sightings/bulk", {"items": ["wallet"], "location": "bag", "seen_at": early}),

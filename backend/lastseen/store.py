@@ -110,7 +110,8 @@ LIST_TABLES = ("categories", "locations", "outfits", "lists", "routines")
 # 12: the same tables. Homes whose git makes SHA-256 repositories had commits missing from the index: rebuild once (SC-040-29)
 # 13: ops, the ids of changes that must not be saved twice (spec 060)
 # 14: ops know their items (spec 061)
-SCHEMA_VERSION = "14"
+# 15: items know their `picture` and `collection` (spec 062)
+SCHEMA_VERSION = "15"
 
 
 class Store:

@@ -12,7 +12,6 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 
-from .closet import garment_tag
 from .errors import DomainError
 from .savegate import saves
 from .usage import _day, names_line, streak, window
@@ -153,35 +152,7 @@ class WardrobeMixin:
     def wardrobe(self, period: str = "30d", day: str | None = None) -> dict:
         anchor = _day(day)
         start, end = window(period, anchor)
-        garments = self.garments()
-        uses: dict[str, list[dict]] = defaultdict(list)
-        for u in self.store.uses():
-            uses[u["item"]].append(u)
-        last_wash: dict[str, str] = {}
-        for w in self.store.washes():
-            last_wash[w["item"]] = w["washed_at"]
-
-        rows = []
-        for g in garments:
-            us = uses.get(g["id"], [])
-            worn_days = sorted({u["day"] for u in us})
-            in_period = sum(1 for u in us if start.isoformat() <= u["day"] <= end.isoformat())
-            since = last_wash.get(g["id"])
-            since_wash = sum(1 for u in us if not since or parse_dt(u["used_at"]) > parse_dt(since))
-            eff = self.effective(g["category"])
-            limit = eff["wash_after_wears"]
-            price = (g.get("purchase") or {}).get("price")
-            last = worn_days[-1] if worn_days else None
-            rows.append({
-                "item": self._lite(g), "tag": garment_tag(g["id"]), "slot": eff["slot"], "wardrobe": g.get("wardrobe"),
-                "purchase": g.get("purchase"), "wears_period": in_period, "wears_total": len(us),
-                "last_worn": last,
-                "days_since_worn": (anchor - date.fromisoformat(last)).days if last else None,
-                "cost_per_wear": round(price / len(us), 2) if price and us else None,
-                "laundry": {"state": laundry_state(since_wash, limit), "wears_since_wash": since_wash,
-                            "limit": limit or None, "last_washed": since},
-            })
-        rows.sort(key=lambda r: (r["item"]["category_path"], r["item"]["name"].lower()))
+        rows = self.thing_rows(self.garments(), anchor, start, end)
 
         worn = [r for r in rows if r["wears_period"]]
         by_cat: dict[str, dict] = {}
@@ -196,7 +167,7 @@ class WardrobeMixin:
             if (r["purchase"] or {}).get("price"):
                 value[r["purchase"]["currency"]] += r["purchase"]["price"]
         # Days in a row with a wear or an outfit logged (spec 032), ending today, or yesterday before today's.
-        worn_days = {u["day"] for us in uses.values() for u in us if u.get("source") in ("worn", "outfit")}
+        worn_days = {u["day"] for u in self.store.uses() if u.get("source") in ("worn", "outfit")}
         return {
             "period": period, "from": start.isoformat(), "to": end.isoformat(),
             "season": season_of(anchor), "garments": rows, "wear_streak": streak(worn_days, anchor),

@@ -60,6 +60,8 @@ class ItemCopy(_Exact):
     home: str | None
     owner: str | None
     container: str | None
+    collection: Literal["desk", "none"] | None
+    picture: str | None
     tags: list[str]
     aliases: list[str]
     pinned: bool

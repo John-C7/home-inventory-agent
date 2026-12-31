@@ -2,6 +2,7 @@
 clashes with one made in the meantime, and the answer to a change that was sent twice."""
 from __future__ import annotations
 
+from .closet import picture_of
 from .errors import DomainError
 from .worldrepo import SAFE_REV, WorldBusyError
 
@@ -47,7 +48,8 @@ class ChangesMixin:
         """What a phone shows and edits. What a thing cost, and its receipt, stay on the computer."""
         last = doc.get("last_seen")
         return {**{k: doc.get(k) for k in ("id", "name", "brand", "model", "category", "color", "notes", "importance", "photo",
-                                           "home", "owner", "container")},
+                                           "home", "owner", "container", "collection")},
+                "picture": picture_of(doc),
                 "tags": doc.get("tags") or [], "aliases": doc.get("aliases") or [],
                 **{k: bool(doc.get(k)) for k in ("pinned", "archived", "is_container")},
                 "last_seen": {k: last.get(k) for k in ("location", "at", "source", "photo")} if last else None}
